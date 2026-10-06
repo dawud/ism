@@ -4,6 +4,7 @@ module DNS.Migration.PulseSend
 open Pulse.Lib.Pervasives
 module A = Pulse.Lib.Array
 module R = Pulse.Lib.Reference
+module B = Pulse.Lib.Box
 module S = FStar.Seq
 module SP = FStar.Seq.Properties
 module G = FStar.Ghost
@@ -17,17 +18,49 @@ open Pulse.Lib.Array
 module SZ = FStar.SizeT
 module T = DNS.QUIC.TableModel
 
+let idle (slot:send_slot) (issued:U64.t) : slprop =
+  B.pts_to slot {issued = issued; active = None}
+
+fn create_slot (floor:U64.t)
+requires emp
+returns slot:send_slot
+ensures idle slot floor
+{
+  let slot = B.alloc {issued = floor; active = None};
+  fold idle slot floor;
+  slot
+}
+
+fn destroy_slot (slot:send_slot) (#issued:G.erased U64.t)
+requires idle slot issued
+ensures emp
+{
+  unfold idle slot issued;
+  B.free slot;
+}
+
+fn reject_idle_notification (slot:send_slot) (n:notification) (outcome:outcome)
+  (#issued:G.erased U64.t)
+requires idle slot issued
+returns accepted:bool
+ensures idle slot issued ** pure (not accepted)
+{
+  false
+}
+
 let pending (slot:send_slot) (d:descriptor) (bytes:S.seq U8.t) : slprop =
   A.pts_to d.data bytes ** pure (U32.v d.length <= S.length bytes)
 
 let reserved_connection (slot:send_slot) (cp:R.ref M.connection_context)
   (d:descriptor) (saved:P.stream_context) (c:M.connection_context)
   (slots pool:S.seq M.slot) (state:M.snapshot) : slprop =
-  exists* (index:U32.t).
-    R.pts_to slot (Some {send = d; index = index}) **
+  exists* (control:send_state).
+    B.pts_to slot control **
     connection_owned cp c slots pool state ** pure (
-      M.table_ok c slots pool /\ U32.v index < U32.v c.M.cc_num /\
-      S.index slots (U32.v index) == d.context /\
+      Some? control.active /\ control.issued == d.generation /\
+      (Some?.v control.active).send == d /\
+      M.table_ok c slots pool /\ U32.v (Some?.v control.active).index < U32.v c.M.cc_num /\
+      S.index slots (U32.v (Some?.v control.active).index) == d.context /\
       state d.context == saved /\ saved.P.sc_id == d.stream_id)
 
 let lemma_reserved_swap (slots:S.seq M.slot) (count reserved removed:nat)
@@ -74,34 +107,41 @@ fn begin_send (slot:send_slot) (cp:R.ref M.connection_context)
   (response:A.array U8.t) (length:U32.t) (id:U64.t) (fin:bool)
   (#bytes:G.erased (S.seq U8.t)) (#c:G.erased M.connection_context)
   (#slots #pool:G.erased (S.seq M.slot)) (#state:G.erased M.snapshot)
-requires idle_resources slot cp response bytes c slots pool state
+  (#issued:G.erased U64.t)
+requires idle_resources slot cp response bytes c slots pool state issued
 requires pure (M.table_ok c slots pool /\ U32.v length <= S.length bytes)
 returns result:option descriptor
 ensures (match result with
-  | None -> idle_resources slot cp response bytes c slots pool state
+  | None -> idle_resources slot cp response bytes c slots pool state issued
   | Some d -> pending slot d bytes **
       reserved_connection slot cp d ((G.reveal state) d.context) c slots pool state ** pure (
       d.stream_id == id /\ d.data == response /\ d.length == length /\ d.fin == fin /\
+      U64.v d.generation == U64.v issued + 1 /\
       (exists (j:nat). j < U32.v c.M.cc_num /\ j < S.length slots /\
         S.index slots j == d.context /\
         ((G.reveal state) d.context).P.sc_id == id /\
         (forall (k:nat). k < j ==> ((G.reveal state) (S.index slots k)).P.sc_id <> id))))
-ensures pure (None? result <==>
+ensures pure (None? result <==> exhausted issued \/
   (forall (j:nat). j < U32.v c.M.cc_num /\ j < S.length slots ==>
     ((G.reveal state) (S.index slots j)).P.sc_id <> id))
 {
+  unfold idle slot issued;
+  let control = B.op_Bang slot;
   let current = !cp;
   let found = M.find_stream cp id;
-  if (U32.lt found current.M.cc_num) {
+  if (U32.lt found current.M.cc_num && not (exhausted control.issued)) {
     A.pts_to_len current.M.cc_active;
     let context = current.M.cc_active.(SZ.uint32_to_sizet found);
-    let d = {stream_id = id; data = response; length = length; fin = fin; context = context};
-    slot := Some {send = d; index = found};
+    let generation = U64.add control.issued 1uL;
+    let d : descriptor = {stream_id = id; data = response; length = length; fin = fin;
+      context = context; generation = generation};
+    B.op_Colon_Equals slot {issued = generation; active = Some {send = d; index = found}};
     rewrite A.pts_to response bytes as A.pts_to d.data bytes;
     fold pending slot d bytes;
     fold reserved_connection slot cp d ((G.reveal state) context) c slots pool state;
     Some d
   } else {
+    fold idle slot issued;
     None
   }
 }
@@ -115,9 +155,9 @@ returns result:descriptor
 ensures reserved_connection slot cp d saved c slots pool state ** pure (result == d)
 {
   unfold reserved_connection slot cp d saved c slots pool state;
-  let stored = !slot;
+  let stored = B.op_Bang slot;
   fold reserved_connection slot cp d saved c slots pool state;
-  (Some?.v stored).send
+  (Some?.v stored.active).send
 }
 
 fn find_while_pending (slot:send_slot) (cp:R.ref M.connection_context) (id:U64.t)
@@ -163,8 +203,8 @@ ensures exists* (count:U32.t) (order:S.seq M.slot).
   pure (other_close_result d c slots pool state id closed count order)
 {
   unfold reserved_connection slot cp d saved c slots pool state;
-  let stored = !slot;
-  let reservation = Some?.v stored;
+  let stored = B.op_Bang slot;
+  let reservation = Some?.v stored.active;
   let current = !cp;
   if (U64.eq id reservation.send.stream_id) {
     fold reserved_connection slot cp d saved ({c with M.cc_num = current.M.cc_num}) slots pool state;
@@ -177,9 +217,9 @@ ensures exists* (count:U32.t) (order:S.seq M.slot).
       close_index cp found;
       lemma_reserved_swap slots (U32.v current.M.cc_num) (U32.v reservation.index) (U32.v found);
       let index = (if U32.eq reservation.index last then found else reservation.index);
-      slot := Some {send = reservation.send; index = index};
-      rewrite R.pts_to slot (Some {send = reservation.send; index = index}) as
-        R.pts_to slot (Some {send = d; index = index});
+      B.op_Colon_Equals slot {issued = stored.issued; active = Some {send = reservation.send; index = index}};
+      rewrite B.pts_to slot ({issued = stored.issued; active = Some {send = reservation.send; index = index}}) as
+        B.pts_to slot ({issued = d.generation; active = Some {send = d; index = index}});
       fold reserved_connection slot cp d saved ({c with M.cc_num = last})
         (SP.swap slots (U32.v found) (U32.v last)) pool state;
       true
@@ -190,33 +230,33 @@ ensures exists* (count:U32.t) (order:S.seq M.slot).
   }
 }
 
-(* Matching ID is a modeled notification, not evidence of transport quiescence.
-   Truthful completion/drop after transport release remains a caller obligation.
-   This API does not address same-ID replay/generation protection. *)
+(* Both ID and generation must match. Rejected notifications preserve every
+   resource. Truthful completion/drop after release remains a caller obligation. *)
 fn finish_send (slot:send_slot) (cp:R.ref M.connection_context)
-  (completion_id:U64.t) (outcome:outcome)
+  (n:notification) (outcome:outcome)
   (#d:G.erased descriptor) (#bytes:G.erased (S.seq U8.t))
   (#saved:G.erased P.stream_context) (#c:G.erased M.connection_context)
   (#slots #pool:G.erased (S.seq M.slot)) (#state:G.erased M.snapshot)
 requires pending slot d bytes ** reserved_connection slot cp d saved c slots pool state
 returns accepted:bool
-ensures pure (accepted <==> completion_id == d.stream_id)
+ensures pure (accepted <==> matches n d)
 ensures (if accepted then
   exists* (count:U32.t) (order:S.seq M.slot).
-    R.pts_to slot None ** A.pts_to d.data bytes **
+    idle slot d.generation ** A.pts_to d.data bytes **
     connection_owned cp ({c with M.cc_num = count}) order pool state **
     pure (close_result d c slots pool state count order /\ (G.reveal state) d.context == saved)
   else pending slot d bytes ** reserved_connection slot cp d saved c slots pool state)
 {
   unfold reserved_connection slot cp d saved c slots pool state;
-  let stored = !slot;
-  let reservation = Some?.v stored;
-  if (U64.eq completion_id reservation.send.stream_id) {
+  let stored = B.op_Bang slot;
+  let reservation = Some?.v stored.active;
+  if (matches n reservation.send) {
     unfold pending slot d bytes;
     let current = !cp;
     close_index cp reservation.index;
     lemma_removed_absent slots (U32.v current.M.cc_num) (U32.v reservation.index);
-    slot := None;
+    B.op_Colon_Equals slot {issued = reservation.send.generation; active = None};
+    fold idle slot d.generation;
     true
   } else {
     fold reserved_connection slot cp d saved c slots pool state;

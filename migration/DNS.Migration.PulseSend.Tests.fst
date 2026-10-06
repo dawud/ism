@@ -60,10 +60,11 @@ fn cannot_complete_idle (slot:E.send_slot) (cp:R.ref M.connection_context)
   (response:A.array FStar.UInt8.t) (#bytes:G.erased (S.seq FStar.UInt8.t))
   (#c:G.erased M.connection_context) (#slots #pool:G.erased (S.seq M.slot))
   (#state:G.erased M.snapshot)
-requires E.idle_resources slot cp response bytes c slots pool state
-ensures E.idle_resources slot cp response bytes c slots pool state
+  (#issued:G.erased FStar.UInt64.t)
+requires E.idle_resources slot cp response bytes c slots pool state issued
+ensures E.idle_resources slot cp response bytes c slots pool state issued
 {
-  let duplicate = E.finish_send slot cp 0uL E.SendCompleted;
+  let duplicate = E.finish_send slot cp {E.notified_id = 0uL; E.notified_generation = 0uL} E.SendCompleted;
   ()
 }
 
@@ -80,7 +81,7 @@ ensures emp
   table.(1sz) <- b;
   T.own_pair a b;
   let mut conn = {M.cc_active = table; M.cc_num = 2ul; M.cc_capacity = 2ul};
-  let mut slot : option E.reservation = None;
+  let slot = E.create_slot 0uL;
   let mut query = [| 0x17uy; 12sz |];
   let mut response = [| 0x79uy; 20sz |];
   let mut unrelated = 42ul;
@@ -103,12 +104,12 @@ ensures emp
           let source = query.(11sz);
           let other_message = msg_b.(15sz);
           assert (pure (source == 0x17uy /\ other_message == 0x79uy));
-          let rejected = E.finish_send slot conn 18446744073709551615uL outcome;
+          let rejected = E.finish_send slot conn {E.notified_id = 18446744073709551615uL; E.notified_generation = d.E.generation} outcome;
           assert (pure (not rejected));
           if (rejected) { unreachable(); } else {
             let same = E.inspect_pending slot conn;
             assert (pure (same == d));
-            let completed = E.finish_send slot conn 0uL outcome;
+            let completed = E.finish_send slot conn (E.notification_for d) outcome;
             assert (pure completed);
             if (completed) {
               with returned_bytes. assert A.pts_to d.E.data returned_bytes;
@@ -116,8 +117,7 @@ ensures emp
               let active = table.(0sz);
               let retired = table.(1sz);
               let current = !conn;
-              let idle = !slot;
-              assert (pure (active == b /\ retired == a /\ current.M.cc_num == 1ul /\ None? idle));
+              assert (pure (active == b /\ retired == a /\ current.M.cc_num == 1ul));
               let hi = response.(0sz);
               let lo = response.(1sz);
               let body = response.(13sz);
@@ -132,10 +132,10 @@ ensures emp
                 Some d2 -> {
                   let second_view = E.inspect_pending slot conn;
                   assert (pure (second_view.E.data == response /\ second_view.E.length == 0ul /\ not second_view.E.fin));
-                  let stale_id = E.finish_send slot conn 0uL outcome;
+                  let stale_id = E.finish_send slot conn {E.notified_id = 0uL; E.notified_generation = d2.E.generation} outcome;
                   assert (pure (not stale_id));
                   if (stale_id) { unreachable(); } else {
-                    let second_done = E.finish_send slot conn 18446744073709551615uL outcome;
+                    let second_done = E.finish_send slot conn (E.notification_for d2) outcome;
                     assert (pure second_done);
                     if (second_done) {
                       with reused_bytes. assert A.pts_to d2.E.data reused_bytes;
@@ -144,6 +144,7 @@ ensures emp
                       let response_byte = response.(0sz);
                       let sentinel = !unrelated;
                       assert (pure (empty.M.cc_num == 0ul /\ response_byte == 0xa5uy /\ sentinel == 43ul));
+                      E.destroy_slot slot;
                       T.release_pair a b;
                       let old_a = !a;
                       let old_b = !b;

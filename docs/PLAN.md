@@ -155,10 +155,12 @@ Execute these milestones in order, keeping the stable build available:
    response storage from a guarded connection resource, permitting unrelated
    lookup/open/close and tracking the reserved context through compaction.
    Completion removes that context even if a duplicate ID moves ahead of it;
-   truthful transport release remains trusted. Next address notification identity
-   and replay obligations before
-   send C extraction/integration, then port worker/shell boundaries,
-   followed by the remaining surfaces above; this is not M4 completion.
+   truthful transport release remains trusted. DR-0027 adds sealed, non-wrapping
+   per-slot generations, same-ID replay rejection and idle-duplicate handling.
+   Next review/extract/integrate the send C boundary, including callback routing,
+   namespace retirement, allocation and truthful-release obligations; then port
+   worker/shell boundaries, followed by the remaining surfaces above; this is
+   not M4 completion.
 5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,
    `make everparse-verify`, `make extract`, `make c-compile-smoke`,
    `make c-link-smoke`, and all existing `msquic-runtime-*-smoke` gates with the

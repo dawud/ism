@@ -36,7 +36,8 @@ CANDIDATE_RESPONSE_MODULES = DNS.QUIC.StreamModel DNS.QUIC.ResponseModel DNS.Mig
 CANDIDATE_SEND_FILES = migration/DNS.Migration.PulseSend.fsti \
                        migration/DNS.Migration.PulseSend.fst \
                        migration/DNS.Migration.PulseSend.Tests.fst \
-                       migration/DNS.Migration.PulseSend.Reservation.Tests.fst
+                       migration/DNS.Migration.PulseSend.Reservation.Tests.fst \
+                       migration/DNS.Migration.PulseSend.Identity.Tests.fst
 .PHONY: candidate-send-verify
 candidate-send-verify: candidate-multiplexer-verify candidate-response-verify
 	@mkdir -p $(CANDIDATE_OBJ_DIR)/send

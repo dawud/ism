@@ -45,10 +45,11 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/transport/DNS.QUIC.ResponseModel.Tests.fst` | verify | Zero/max length, exact/short capacity, uint32 rejection and prefix byte boundaries | Stable and candidate verification-only regressions |
 | `migration/DNS.Migration.PulseResponse.fst` | candidate-verify+extract | Real separated source/destination ownership; exact framing, source preservation and no writes on rejection | M4 framing proof/C port and response-enabled integration lane; descriptor/completion ownership remains open |
 | `migration/DNS.Migration.PulseResponse.Tests.fst` | candidate-verify | Owned-array framing, failure, input/tail preservation, maximum length and unrelated frame regressions | Candidate imperative proof tests; not extracted |
-| `migration/DNS.Migration.PulseSend.fsti` | candidate-verify | Separate sealed buffer and guarded connection resources; exact descriptor/context identity, unrelated table operations, mismatch preservation and exact reserved-context completion | M4 proof-only interface backed by the required checked implementation; not a trusted axiom |
-| `migration/DNS.Migration.PulseSend.fst` | candidate-verify | Real slot/buffer/table/context ownership; first-match begin, guarded lookup/open/close, cursor preservation through compaction, exact reserved-context removal and current snapshot preservation | M4 serialized per-stream reservation; external quiescence and notification replay remain trusted/unproved; not extracted or integrated |
+| `migration/DNS.Migration.PulseSend.fsti` | candidate-verify | Sealed idle/buffer and guarded connection resources; non-wrapping generation, exact descriptor/context identity, unrelated table operations, notification matching and exact reserved-context completion | M4 proof-only interface backed by the required checked implementation; not a trusted axiom |
+| `migration/DNS.Migration.PulseSend.fst` | candidate-verify | Real Box/array/table/context ownership; protected generation lifecycle, first-match begin, guarded lookup/open/close, exact reserved-context removal and current snapshot preservation | M4 serialized per-stream reservation and same-live-slot replay rejection; external quiescence/routing/namespace retirement remain trusted; not extracted or integrated |
 | `migration/DNS.Migration.PulseSend.Tests.fst` | candidate-verify | Framing-to-send, mismatch, completion/drop and ownership reuse regressions | Candidate proof-only clients of the sealed interface |
 | `migration/DNS.Migration.PulseSend.Reservation.Tests.fst` | candidate-verify | Unrelated close/reopen during send, reservation guards, moved cursor, duplicate-ID identity and negative context/control ownership regressions | Candidate proof-only interleaving tests; not concurrent execution or C tests |
+| `migration/DNS.Migration.PulseSend.Identity.Tests.fst` | candidate-verify | General older-generation rejection, same-ID/context/buffer reuse, mixed completion/drop, idle duplicates, wrong/future identities, exhaustion and negative idle/pending lifecycle tests | Candidate proof-only replay tests scoped to a live slot; not cross-slot routing or runtime callback proofs |
 | `src/transport/DNS.QUIC.MsQuicIngress.fst` | verify+extract | Authenticated fragment liveness/length, context-buffer disjointness and mutation bounds; authentication/borrow tokens are unit | M3 shell bypasses legacy data wrapper via reviewed C ABI; full wrapper port remains M4; no stronger MsQuic claim |
 | `src/transport/DNS.QUIC.MsQuicEgress.fst` | verify+extract | Live response buffer, length bound and exact descriptor pointer/ID/length/FIN; no proof of runtime send completion | Stable ABI retained; Pulse send proof slice is not selected at runtime |
 | `src/transport/DNS.QUIC.MsQuicSendCompletion.fst` | verify+extract | Live descriptor and connection/table preconditions; cleanup delegates to close; runtime completion is trusted | M4 table-enabled shell delegates cleanup to Pulse close through trusted C; descriptor/ownership proof port remains open |
@@ -149,20 +150,22 @@ outside these jobs; whole-project candidate compatibility remains M4/M5.
 
 ## M4 send ownership contract correspondence (proof-only)
 
-DR-0025 adds a checked sealed interface; DR-0026 refines it to allow guarded
-serialized table operations during a send. Neither selects a C implementation.
+DR-0025 adds a checked sealed interface; DR-0026 permits guarded serialized table
+operations during a send; DR-0027 adds protected per-slot generation identity.
+None selects a send C implementation.
 `candidate-send-verify` checks the interface, its implementation, then client
-regressions; `candidate-check` requires it. These four roots are never extracted.
+regressions; `candidate-check` requires it. These five roots are never extracted.
 
 | Obligation | Stable/runtime boundary | Pulse send proof API |
 | --- | --- | --- |
-| Descriptor | Stable egress states exact pointer, ID, length and FIN; code/preconditions unchanged | `begin_send` returns those exact fields plus the first matching context reference; missing ID leaves resources unchanged |
+| Descriptor | Stable egress states exact pointer, ID, length and FIN; code/preconditions unchanged | `begin_send` returns those exact fields plus the first matching context reference and a generation exactly one greater than the previous issued generation; missing ID or exhausted identity space leaves resources unchanged |
+| Identity lifecycle | Runtime callback/borrow handling remains trusted and unchanged | Abstract idle ownership hides the counter between sends. Supported Box allocation creates a new slot at a chosen floor; only idle destruction frees it. No reset/reseed API; maximum generation is issued once and then begin rejects without wrapping |
 | Pending storage | Unit borrow tokens do not enforce immutability; shell/runtime responsible | Abstract implemented `pending` owns response bytes; separate `reserved_connection` guards table/context/control ownership and a cursor linked to the reserved context |
 | Unrelated operations | Shell supports serialized stream events | Guarded lookup/open/close require no response ownership. Open preserves active contexts and duplicate/full rejection. Close rejects the reserved ID; otherwise first-match close updates the reservation cursor as needed |
-| Mismatch | Tested C single-slot rejection; no new runtime theorem | Returns false with exactly the same buffer and guarded-connection resources |
-| Completion/drop | Stable completion has a weak postcondition; external callback trusted | Matching modeled ID removes the originally reserved context using its current cursor, not a fresh first-ID lookup. Returns bytes/slot/table ownership and preserves all current context values, including unrelated updates |
+| Mismatch/replay | Tested C single-slot rejection; no new runtime theorem | ID and generation must both match. Any mismatch returns false with exactly the same buffer and guarded-connection resources. Older-generation notifications cannot release a newer send, even with the same ID/context/buffer. Idle duplicates return false without changing the issued generation |
+| Completion/drop | Stable completion has a weak postcondition; external callback trusted | Matching modeled ID/generation removes the originally reserved context using its current cursor, not a fresh first-ID lookup. Returns bytes/table ownership and sealed idle ownership at that generation; preserves all current context values, including unrelated updates |
 | Concurrency/domain | Serialized runtime supports other stream events subject to shell rules | One pending send per guarded connection; only guarded serialized table APIs are exposed, not arbitrary context writes, new ingress/worker APIs, multi-send or parallel synchronization. All contexts sharing the reserved ID are protected from ID-based close until completion |
-| External release | Truthful MsQuic notification and no premature recycling required | Still required: matching ID is not quiescence evidence, and no same-ID replay/generation protection is proved |
+| External release/namespace | Truthful MsQuic notification, correct routing and no premature recycling required | Still required: matching identity is not quiescence/authenticity evidence. The proof covers one live slot, not cross-slot or recreated-slot replay. Callbacks must retain their identity, route to their original slot, and be drained/retired before slot destruction |
 
 Positive regressions compose framing with exact descriptor inspection, missing-ID
 and mismatched-completion rejection, both outcomes, table permutation, unchanged
@@ -173,10 +176,18 @@ missing/reserved-ID rejection and a duplicate ID moved ahead of the reservation.
 Expected-error clients check that direct response writes, table close and a
 second begin cannot consume sealed resources, and that idle resources cannot
 complete another send; raw reserved-context/control mutation is also rejected.
-These are test-only negative checks, not admissions.
+Identity regressions cover same-ID/context/buffer reuse with all completion/drop
+pairs, general rejection of any older generation, wrong ID, future generation,
+idle duplicates, missing-ID non-consumption and the final usable generation
+followed by repeated no-wrap rejection. Idle counter mutation and destruction
+while pending are also rejected by ownership checking. These are test-only
+negative checks, not admissions.
 No new runtime adapter or axiom is introduced; stable/mixed runtime paths remain
-unchanged. Address notification identity/replay before send
-C extraction/integration and asynchronous lifetime claims.
+unchanged. Unlike the earlier proof slices, the candidate now allocates/frees
+the control box through the supported Pulse Box library. No deprecated reference
+allocator is used. Review C allocation/failure/teardown, callback identity
+retention/routing and namespace retirement before send C integration; external
+transport release and end-to-end asynchronous lifetime remain unproved.
 
 ## M4 response framing contract correspondence
 
@@ -653,3 +664,42 @@ freedom or full DNS semantics. M4/M5 remain open.
   writes, new ingress/worker APIs, concurrent synchronization or runtime ownership.
   Notification identity/replay, transport quiescence and send C integration remain
   open; the stable toolchain and runtime selection are unchanged.
+
+## M4 send-notification identity proof evidence (2026-10-06)
+
+- Fresh pinned-container `make candidate-check
+  CANDIDATE_LANE=candidate-v2026.09.13-identity-final` passed: all shared/pilot/
+  send proofs, inventory, strict C extraction and stream/table/response/value
+  smokes. The table gate retains 15,520 comparisons; the response gate retains
+  240 direct/ABI byte comparisons. All three C handoff manifests were regenerated.
+- The pinned candidate checks the send interface, implementation and all three
+  client modules. Production proofs retain the default SMT resource limit;
+  lifecycle regression sequences use 100, like the existing send/table tests.
+  All five send roots remain proof-only, with implementation verification before
+  clients and no new admission, assumed ownership primitive or runtime adapter.
+- Generation advancement is a universal begin postcondition, not merely a test
+  observation. A checked general client preserves both sealed resources for any
+  older generation and either outcome. Concrete traces reuse the same stream ID,
+  context and response array, exercise all four completion/drop pairs, reject
+  wrong IDs and future generations, and reject duplicates before/after sends.
+- Exhaustion tests show that a missing ID does not consume the final generation,
+  `UINT64_MAX` can complete/drop normally, and repeated subsequent starts reject
+  without wrap, byte mutation or table cleanup. Existing framing, compaction,
+  duplicate-ID reordering and unrelated-lifecycle regressions still pass.
+- Eight expected ownership-error clients are required. The two new tests forbid
+  idle counter mutation and pending-slot destruction. Unannotated temporary
+  audit clients fail specifically for missing `Box.pts_to` and `idle` ownership
+  (error 228), respectively, not syntax or unrelated inference errors.
+- Stable-container `make verify` and `make extract c-compile-smoke c-link-smoke`
+  passed, including EverParse generation/verification. Existing extraction
+  warning 250, KaRaMeL warning 15 and macro-redefinition debt remain. No stable
+  source, C adapter, public ABI, runtime selection or toolchain pin was changed.
+- All 53 migration guard tests and `git diff --check` pass. The updated inventory
+  covers 56 files and 19 candidate roots, including the new identity regressions;
+  guards require the new root and exclude it from both extraction paths.
+- DR-0027 records the limited namespace: per live slot, not across slot
+  destruction/recreation or misrouted callbacks. Supported Box allocation/free
+  replaces the proof-only caller-owned control reference; allocation/failure and
+  teardown mapping need C review. Transport quiescence, routing/namespace
+  retirement and send integration remain external/open. Mixed-runtime/MsQuic
+  suites and hosted CI were not rerun for this proof-only slice.

@@ -119,8 +119,13 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     while pending, with sealed response ownership and a guarded table invariant
     tracking the exact reserved context through compaction. Verify interleavings,
     duplicate-ID reordering and reserved context/control guards. See DR-0026.
-  - [ ] Address notification identity/replay obligations, then extract/integrate the
-    send API through a reviewed C-only boundary and all C/MsQuic gates.
+  - [x] Verify notification identity/replay within a live slot: sealed generations,
+    no wrap/reset, same-ID reuse, stale and idle duplicates, and exhaustion.
+    DR-0027 records callback routing/namespace retirement and truthful release
+    as external obligations, not proved transport properties.
+  - [ ] Extract/integrate the send API through a reviewed C-only boundary,
+    retaining notification identity, auditing allocation/teardown and callback
+    routing/namespace retirement, and passing all C/MsQuic gates.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

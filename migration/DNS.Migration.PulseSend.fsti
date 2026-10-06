@@ -4,6 +4,7 @@ module DNS.Migration.PulseSend
 open Pulse.Lib.Pervasives
 module A = Pulse.Lib.Array
 module R = Pulse.Lib.Reference
+module B = Pulse.Lib.Box
 module S = FStar.Seq
 module SP = FStar.Seq.Properties
 module G = FStar.Ghost
@@ -20,12 +21,48 @@ type descriptor = {
   length: U32.t;
   fin: bool;
   context: M.slot;
+  generation: U64.t;
 }
 
 noeq
 type reservation = { send:descriptor; index:U32.t }
-type send_slot = R.ref (option reservation)
+noeq
+type send_state = { issued:U64.t; active:option reservation }
+type send_slot = B.box send_state
 type outcome = | SendCompleted | SendDropped
+
+type notification = { notified_id:U64.t; notified_generation:U64.t }
+let notification_for (d:descriptor) : notification =
+  {notified_id = d.stream_id; notified_generation = d.generation}
+let matches (n:notification) (d:descriptor) : bool =
+  U64.eq n.notified_id d.stream_id && U64.eq n.notified_generation d.generation
+let exhausted (issued:U64.t) : bool = U64.eq issued 18446744073709551615uL
+
+(* Generations are scoped to one live slot. The caller must route callbacks to
+   their original slot, and retire that callback namespace before destroying it.
+   Identity is not authentication or evidence that transport released storage. *)
+val idle ([@@@mkey] slot:send_slot) (issued:U64.t) : slprop
+
+(* A fresh slot may reserve an unused prefix, including for exhaustion tests.
+   This is not persistent identity. No operation resets a live slot's floor. *)
+fn create_slot (floor:U64.t)
+requires emp
+returns slot:send_slot
+ensures idle slot floor
+
+fn destroy_slot (slot:send_slot) (#issued:G.erased U64.t)
+requires idle slot issued
+ensures emp
+
+fn reject_idle_notification (slot:send_slot) (n:notification) (outcome:outcome)
+  (#issued:G.erased U64.t)
+requires idle slot issued
+returns accepted:bool
+ensures idle slot issued ** pure (not accepted)
+
+let older_notification_rejected (n:notification) (d:descriptor)
+  : Lemma (requires (U64.v n.notified_generation < U64.v d.generation))
+          (ensures (not (matches n d))) = ()
 
 [@@pulse_unfold]
 let connection_owned (cp:R.ref M.connection_context) (c:M.connection_context)
@@ -35,8 +72,8 @@ let connection_owned (cp:R.ref M.connection_context) (c:M.connection_context)
 [@@pulse_unfold]
 let idle_resources (slot:send_slot) (cp:R.ref M.connection_context)
   (response:A.array U8.t) (bytes:S.seq U8.t) (c:M.connection_context)
-  (slots pool:S.seq M.slot) (state:M.snapshot) : slprop =
-  R.pts_to slot None ** A.pts_to response bytes ** connection_owned cp c slots pool state
+  (slots pool:S.seq M.slot) (state:M.snapshot) (issued:U64.t) : slprop =
+  idle slot issued ** A.pts_to response bytes ** connection_owned cp c slots pool state
 
 (* Both predicates have checked implementations, not assumed ownership axioms.
    pending owns only the response storage. The independent guarded connection
@@ -96,19 +133,21 @@ fn begin_send (slot:send_slot) (cp:R.ref M.connection_context)
   (response:A.array U8.t) (length:U32.t) (id:U64.t) (fin:bool)
   (#bytes:G.erased (S.seq U8.t)) (#c:G.erased M.connection_context)
   (#slots #pool:G.erased (S.seq M.slot)) (#state:G.erased M.snapshot)
-requires idle_resources slot cp response bytes c slots pool state
+  (#issued:G.erased U64.t)
+requires idle_resources slot cp response bytes c slots pool state issued
 requires pure (M.table_ok c slots pool /\ U32.v length <= S.length bytes)
 returns result:option descriptor
 ensures (match result with
-  | None -> idle_resources slot cp response bytes c slots pool state
+  | None -> idle_resources slot cp response bytes c slots pool state issued
   | Some d -> pending slot d bytes **
       reserved_connection slot cp d ((G.reveal state) d.context) c slots pool state ** pure (
       d.stream_id == id /\ d.data == response /\ d.length == length /\ d.fin == fin /\
+      U64.v d.generation == U64.v issued + 1 /\
       (exists (j:nat). j < U32.v c.M.cc_num /\ j < S.length slots /\
         S.index slots j == d.context /\
         ((G.reveal state) d.context).P.sc_id == id /\
         (forall (k:nat). k < j ==> ((G.reveal state) (S.index slots k)).P.sc_id <> id))))
-ensures pure (None? result <==>
+ensures pure (None? result <==> exhausted issued \/
   (forall (j:nat). j < U32.v c.M.cc_num /\ j < S.length slots ==>
     ((G.reveal state) (S.index slots j)).P.sc_id <> id))
 
@@ -149,20 +188,19 @@ ensures exists* (count:U32.t) (order:S.seq M.slot).
   reserved_connection slot cp d saved ({c with M.cc_num = count}) order pool state **
   pure (other_close_result d c slots pool state id closed count order)
 
-(* Matching ID is a modeled notification, not evidence of transport quiescence.
-   Truthful completion/drop after transport release remains a caller obligation.
-   This API does not address same-ID replay/generation protection. *)
+(* Both ID and generation must match. Rejected notifications preserve every
+   resource. Truthful completion/drop after release remains a caller obligation. *)
 fn finish_send (slot:send_slot) (cp:R.ref M.connection_context)
-  (completion_id:U64.t) (outcome:outcome)
+  (n:notification) (outcome:outcome)
   (#d:G.erased descriptor) (#bytes:G.erased (S.seq U8.t))
   (#saved:G.erased P.stream_context) (#c:G.erased M.connection_context)
   (#slots #pool:G.erased (S.seq M.slot)) (#state:G.erased M.snapshot)
 requires pending slot d bytes ** reserved_connection slot cp d saved c slots pool state
 returns accepted:bool
-ensures pure (accepted <==> completion_id == d.stream_id)
+ensures pure (accepted <==> matches n d)
 ensures (if accepted then
   exists* (count:U32.t) (order:S.seq M.slot).
-    R.pts_to slot None ** A.pts_to d.data bytes **
+    idle slot d.generation ** A.pts_to d.data bytes **
     connection_owned cp ({c with M.cc_num = count}) order pool state **
     pure (close_result d c slots pool state count order /\ (G.reveal state) d.context == saved)
   else pending slot d bytes ** reserved_connection slot cp d saved c slots pool state)

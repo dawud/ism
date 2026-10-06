@@ -855,3 +855,57 @@ IDs ahead of the reservation, and test both completion outcomes. Verify that raw
 context mutation and direct reservation-slot writes are rejected. Keep all send
 roots proof-only, with implementation verification before clients. M4/M5 remain
 open; next address notification identity/replay before C extraction/integration.
+
+## DR-0027: Bind Send Notifications to Non-Repeating Slot Generations
+
+**Status:** Accepted (2026-10-06); proof-only M4 identity refinement. Supersedes
+the same-live-slot replay limitation in DR-0026, not its transport or C limits.
+
+**Decision:** Add a 64-bit generation to each send descriptor and require both
+stream ID and generation in completion/drop notifications. A successful begin
+issues exactly the previous generation plus one. Missing streams consume no
+generation. At `UINT64_MAX`, begin returns `None` with all resources unchanged,
+even for an existing stream; it never wraps. The final maximum generation is
+usable once. A fresh slot can start at any floor, retiring the prefix through
+that floor; normal callers start at zero. There is no reset or reseed operation
+on a live slot. `None` denotes missing ID or exhaustion, not just missing ID.
+
+**Protected lifecycle:** Idle ownership is now abstract as well as pending
+ownership. `create_slot` allocates initialized storage using the supported
+`Pulse.Lib.Box` API; `destroy_slot` consumes idle ownership and frees the box.
+No deprecated `Reference.alloc/free`, raw-ownership export, assumed ownership
+primitive or new local axiom is used. The implementation backs every abstract
+predicate with actual heap ownership. Completion returns sealed idle ownership
+at the issued generation, not a writable counter. A raw box cannot be used as
+an initialized slot without the sealed resource. Destruction while pending and
+direct idle counter writes are rejected by ownership checking.
+
+**Replay contract:** Matching notifications remove the original reserved context
+and return response ownership, retaining DR-0026's compaction and current-state
+guarantees. Every mismatch preserves the exact pending buffer and guarded
+connection. A general client lemma rejects any older generation; regressions
+also reuse the same ID, context and response array, mix completion/drop outcomes,
+reject future generations and wrong IDs, and handle duplicates while idle.
+`reject_idle_notification` preserves the generation and returns false without
+touching connection or response resources. It is the idle branch of a future
+dispatcher, not permission to invoke pending-only completion without ownership.
+
+**Namespace and trust:** Uniqueness is per live slot, not process-global,
+cryptographic, or persistent across destruction/recreation. Callers must route
+notifications to the original slot and retire/drain its callback namespace before
+destroying it. Two independent slots may issue identical ID/generation pairs;
+the proof does not authenticate callbacks, reject cross-slot misrouting, or
+prevent stale raw pointers from reaching recycled storage. Correct identity
+still does not prove that MsQuic released the response buffer. Truthful release,
+serialization and external aliases remain trusted. The new box is proof-only;
+its allocation/failure and teardown mapping must be reviewed before extraction
+and C integration. Stable runtime unit borrow tokens, public ABI, selection and
+toolchain pins are unchanged.
+
+**Gates and follow-up:** Check the implementation before all three send client
+modules and keep all five send roots proof-only. Require same-ID replay,
+idle-duplicate and exhaustion regressions alongside existing framing/reservation
+tests and negative ownership tests. Next review/extract the send C boundary,
+including callback identity retention, routing, allocation, namespace retirement
+and transport release obligations, then integrate and run all C/MsQuic gates.
+M4/M5 and end-to-end asynchronous lifetime correctness remain open.

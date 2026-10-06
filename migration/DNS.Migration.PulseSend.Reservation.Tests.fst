@@ -6,6 +6,7 @@ module DNS.Migration.PulseSend.Reservation.Tests
 open Pulse.Lib.Pervasives
 open Pulse.Lib.Array
 module R = Pulse.Lib.Reference
+module B = Pulse.Lib.Box
 module A = Pulse.Lib.Array
 module S = FStar.Seq
 module G = FStar.Ghost
@@ -35,7 +36,7 @@ fn cannot_discard_reservation (slot:E.send_slot) (cp:R.ref M.connection_context)
 requires E.reserved_connection slot cp d saved c slots pool state
 ensures E.reserved_connection slot cp d saved c slots pool state
 {
-  slot := None;
+  B.op_Colon_Equals slot {E.issued = 0uL; E.active = None};
 }
 
 fn compact_reopen_and_complete (outcome:E.outcome)
@@ -51,7 +52,7 @@ ensures emp
   table.(1sz) <- b;
   T.own_pair a b;
   let mut conn = {M.cc_active = table; M.cc_num = 2ul; M.cc_capacity = 2ul};
-  let mut slot : option E.reservation = None;
+  let slot = E.create_slot 0uL;
   let mut response = [| 0x17uy; 20sz |];
   let started = E.begin_send slot conn response 14ul 18446744073709551615uL true;
   assert (pure (Some? started));
@@ -78,7 +79,7 @@ ensures emp
       assert (pure (duplicate == 2ul));
       let view = E.inspect_pending slot conn;
       assert (pure (view == d /\ view.E.data == response /\ view.E.context == b));
-      let mismatch = E.finish_send slot conn 0uL outcome;
+      let mismatch = E.finish_send slot conn {E.notified_id = 0uL; E.notified_generation = d.E.generation} outcome;
       assert (pure (not mismatch));
       if (mismatch) { unreachable(); } else {
         (* Table operations need no response ownership, even after rejection. *)
@@ -86,7 +87,7 @@ ensures emp
         assert (pure closed_again);
         let reopened_again = E.allocate_while_pending slot conn 44uL;
         assert (pure (reopened_again == 1ul));
-        let completed = E.finish_send slot conn 18446744073709551615uL outcome;
+        let completed = E.finish_send slot conn (E.notification_for d) outcome;
         assert (pure completed);
         if (completed) {
           with bytes. assert A.pts_to d.E.data bytes;
@@ -99,6 +100,7 @@ ensures emp
           let last_byte = response.(19sz);
           assert (pure (first_byte == 0x17uy /\ last_byte == 0x17uy));
           response.(0sz) <- 0xa5uy;
+          E.destroy_slot slot;
           with final_state. assert M.contexts (T.pair a b) final_state;
           T.release_pair a b #final_state;
           with va_before vb_before. assert R.pts_to a va_before ** R.pts_to b vb_before;
@@ -179,7 +181,7 @@ ensures emp
   table.(2sz) <- c;
   own_triple a b c;
   let mut conn = {M.cc_active = table; M.cc_num = 3ul; M.cc_capacity = 3ul};
-  let mut slot : option E.reservation = None;
+  let slot = E.create_slot 0uL;
   let mut response = [| 0xa5uy; 14sz |];
   let started = E.begin_send slot conn response 14ul 0uL true;
   assert (pure (Some? started));
@@ -192,7 +194,7 @@ ensures emp
       (* Table is now [c,b,a]. An ID lookup finds c, not reserved b. *)
       let first_match = E.find_while_pending slot conn 0uL;
       assert (pure (first_match == 0ul));
-      let completed = E.finish_send slot conn 0uL outcome;
+      let completed = E.finish_send slot conn (E.notification_for d) outcome;
       assert (pure completed);
       if (completed) {
         with bytes. assert A.pts_to d.E.data bytes;
@@ -204,6 +206,7 @@ ensures emp
         assert (pure (remaining == c /\ retired == b /\ available == a /\ current.M.cc_num == 1ul));
         let byte = response.(13sz);
         assert (pure (byte == 0xa5uy));
+        E.destroy_slot slot;
         with final_state. assert M.contexts (triple a b c) final_state;
         release_triple a b c #final_state;
         with vb_before vc_before. assert R.pts_to b vb_before ** R.pts_to c vc_before;
