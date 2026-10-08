@@ -953,3 +953,22 @@ namespace retirement before destruction. The next slice must retain original
 identity through MsQuic callbacks, map persistent metadata to the shell, review
 allocation/teardown and callback draining, and add an opt-in send integration
 lane with all C/MsQuic gates. M4/M5 and end-to-end lifetime correctness remain open.
+
+## DR-0029: Check Agent Prose with the ASD-STE100 Skill
+
+**Status:** Accepted (2026-10-08).
+
+**Decision:** Require the `asd-ste100` skill for all English prose that agents
+author. This includes progress messages, final responses, documentation, and
+comments. The directive in `AGENTS.md` requires the structural linter and manual
+review before output. Agents must address hard findings without disabling rules
+or increasing the baseline. They must also review advisory findings and rules
+that the linter cannot check.
+
+**Limits:** Preserve technical meaning, uncertainty, proof assumptions, and scope.
+Keep code and other literal content unchanged. Accuracy takes priority over
+style. Agents must state necessary exceptions or unavailable checks. The skill
+does not include the official approved-word dictionary. A successful linter run
+does not establish full ASD-STE100 compliance or prove that a rewrite preserves meaning.
+This decision changes writing requirements only. It does not change proof
+contracts, runtime behavior, or build gates.
