@@ -31,8 +31,8 @@ CANDIDATE_RESPONSE_C_DIR = $(CANDIDATE_DIST_DIR)/pulse-response
 CANDIDATE_RESPONSE_ARCHIVE = $(CANDIDATE_RESPONSE_C_DIR)/libism_pulse_response.a
 CANDIDATE_RESPONSE_MODULES = DNS.QUIC.StreamModel DNS.QUIC.ResponseModel DNS.Migration.PulseStream DNS.Migration.PulseResponse Pulse.Lib.Pervasives
 
-# Descriptor/lifetime API is proof-only; its abstract interface must be backed
-# by a checked implementation before checking clients. No send C archive yet.
+# Verify the sealed implementation before clients and strict standalone C
+# extraction. Send regressions stay proof-only; runtime selection is separate.
 CANDIDATE_SEND_FILES = migration/DNS.Migration.PulseSend.fsti \
                        migration/DNS.Migration.PulseSend.fst \
                        migration/DNS.Migration.PulseSend.Tests.fst \
@@ -48,6 +48,46 @@ candidate-send-verify: candidate-multiplexer-verify candidate-response-verify
 	    --include $(CANDIDATE_OBJ_DIR)/stream --include src/transport \
 	    $(addprefix --include ,$(PULSE_INCLUDE_DIRS)) $$f || exit $$?; \
 	done
+
+CANDIDATE_SEND_C_DIR = $(CANDIDATE_DIST_DIR)/pulse-send
+CANDIDATE_SEND_ARCHIVE = $(CANDIDATE_SEND_C_DIR)/libism_pulse_send.a
+CANDIDATE_SEND_MODULES = DNS.QUIC.StreamModel DNS.QUIC.TableModel DNS.Migration.PulseStream DNS.Migration.PulseMultiplexer DNS.Migration.PulseSend Pulse.Lib.Box Pulse.Lib.Pervasives FStar.Pervasives.Native
+
+.PHONY: candidate-send-extract
+candidate-send-extract: candidate-send-verify
+	@mkdir -p $(CANDIDATE_SEND_C_DIR)
+	$(FSTAR_HOME)/bin/fstar.exe $(CANDIDATE_FSTAR_OPTS) --warn_error +250 \
+	  --cache_dir $(CANDIDATE_OBJ_DIR)/send --odir $(CANDIDATE_SEND_C_DIR) \
+	  --include $(CANDIDATE_OBJ_DIR)/multiplexer --include $(CANDIDATE_OBJ_DIR)/stream \
+	  --include src/transport $(addprefix --include ,$(PULSE_INCLUDE_DIRS)) \
+	  --codegen krml --extract '$(CANDIDATE_SEND_MODULES)' migration/DNS.Migration.PulseSend.fst
+	$(FSTAR_HOME)/bin/krml -tmpdir $(CANDIDATE_SEND_C_DIR) -skip-compilation \
+	  -warn-error @2@4@15 \
+	  -bundle 'DNS.Migration.PulseSend=DNS.QUIC.StreamModel,DNS.QUIC.TableModel,DNS.Migration.PulseStream,DNS.Migration.PulseMultiplexer,DNS.Migration.PulseSend,Pulse.Lib.Box,Pulse.Lib.Pervasives,FStar.Pervasives.Native' \
+	  $(CANDIDATE_SEND_C_DIR)/out.krml
+	@test -s $(CANDIDATE_SEND_C_DIR)/DNS_Migration_PulseSend.c
+	@test -s $(CANDIDATE_SEND_C_DIR)/DNS_Migration_PulseSend.h
+
+.PHONY: candidate-send-library candidate-send-c-smoke
+candidate-send-library: candidate-send-extract
+	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_SEND_C_DIR) \
+	  -c $(CANDIDATE_SEND_C_DIR)/DNS_Migration_PulseSend.c -o $(CANDIDATE_SEND_C_DIR)/DNS_Migration_PulseSend.o
+	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_SEND_C_DIR) \
+	  -c migration/c/ism_pulse_send.c -o $(CANDIDATE_SEND_C_DIR)/ism_pulse_send.o
+	$(AR) rcs $(CANDIDATE_SEND_ARCHIVE) $(CANDIDATE_SEND_C_DIR)/DNS_Migration_PulseSend.o $(CANDIDATE_SEND_C_DIR)/ism_pulse_send.o
+
+candidate-send-c-smoke: candidate-send-library
+	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_SEND_C_DIR) \
+	  migration/c/pulse_send_smoke.c $(CANDIDATE_SEND_ARCHIVE) -o $(CANDIDATE_SEND_C_DIR)/pulse-send-smoke
+	$(CANDIDATE_SEND_C_DIR)/pulse-send-smoke
+	$(CC) $(CANDIDATE_STREAM_CFLAGS) migration/c/pulse_send_abi_smoke.c \
+	  $(CANDIDATE_SEND_ARCHIVE) -o $(CANDIDATE_SEND_C_DIR)/pulse-send-abi-smoke
+	$(CANDIDATE_SEND_C_DIR)/pulse-send-abi-smoke
+	$(CC) $(CANDIDATE_STREAM_CFLAGS) -DISM_SEND_ALLOC_FAILURE_TEST \
+	  migration/c/pulse_send_abi_smoke.c $(CANDIDATE_SEND_ARCHIVE) \
+	  -Wl,--wrap=malloc,--wrap=calloc,--wrap=free -o $(CANDIDATE_SEND_C_DIR)/pulse-send-allocation-smoke
+	$(CANDIDATE_SEND_C_DIR)/pulse-send-allocation-smoke
+	python3 migration/check_send_artifacts.py record --directory $(CANDIDATE_SEND_C_DIR) --cc '$(CC)'
 
 .PHONY: candidate-response-verify
 candidate-response-verify: candidate-stream-verify
@@ -168,6 +208,7 @@ migration-inventory-check:
 	    src/transport/DNS.QUIC.StreamModel.fst migration/DNS.Migration.PulseStream.fst \
 	    src/transport/DNS.QUIC.TableModel.fst migration/DNS.Migration.PulseMultiplexer.fst \
 	    src/transport/DNS.QUIC.ResponseModel.fst migration/DNS.Migration.PulseResponse.fst \
+	    migration/DNS.Migration.PulseSend.fsti migration/DNS.Migration.PulseSend.fst \
 	  > $(CANDIDATE_DIST_DIR)/inventory.json.tmp
 	@mv $(CANDIDATE_DIST_DIR)/inventory.json.tmp $(CANDIDATE_DIST_DIR)/inventory.json
 	@echo "Migration inventory checked; see $(CANDIDATE_DIST_DIR)/inventory.json"
@@ -233,7 +274,7 @@ candidate-stream-c-smoke: candidate-stream-library
 	$(CANDIDATE_STREAM_C_DIR)/pulse-stream-smoke
 	python3 migration/check_stream_artifacts.py record --directory $(CANDIDATE_STREAM_C_DIR) --cc '$(CC)'
 
-candidate-check: migration-inventory-check candidate-c-smoke candidate-stream-c-smoke candidate-multiplexer-c-smoke candidate-response-c-smoke
+candidate-check: migration-inventory-check candidate-c-smoke candidate-stream-c-smoke candidate-multiplexer-c-smoke candidate-response-c-smoke candidate-send-c-smoke
 
 # Run with the STABLE image after candidate-check has produced the archive.
 # Only C objects and the neutral ABI cross this boundary. A manifest rejects

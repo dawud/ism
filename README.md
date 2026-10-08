@@ -49,16 +49,16 @@ a claim of fully reproducible builds.
 The pinned candidate lane uses `Containerfile.candidate` and
 [`migration/toolchain.lock`](migration/toolchain.lock): F* `v2026.09.13`, its
 bundled KaRaMeL, and Z3 4.13.3. Its blocking CI job covers the shared stream/table/
-response models, real Pulse ingress/FIN, table, response-framing and proof-only
-sealed pending-send ownership proofs and
-regressions, the two original pilot proofs, and C extraction/compile/link/run of
-the stream, table and response ports/ABIs and value pilot. The stable CI job runs
-the M3 ingress-only, M4 table-enabled and M4 response-enabled lanes with
+response models, real Pulse ingress/FIN, table, response-framing and sealed
+pending-send ownership proofs and regressions, the two original pilot proofs,
+and C extraction/compile/link/run of the stream, table, response and standalone
+send ports/ABIs and value pilot. The stable CI job runs the M3 ingress-only,
+M4 table-enabled and M4 response-enabled lanes with
 differential, audit, callback and live MsQuic tests. These explicit mixed C
 lanes do not change the default Low*
 implementation or promote the toolchain. See the [stream ABI](docs/PULSE_C_ABI.md),
-[table ABI](docs/PULSE_TABLE_C_ABI.md), [response ABI](docs/PULSE_RESPONSE_C_ABI.md)
-and the
+[table ABI](docs/PULSE_TABLE_C_ABI.md), [response ABI](docs/PULSE_RESPONSE_C_ABI.md),
+[standalone send ABI](docs/PULSE_SEND_C_ABI.md) and the
 [contract inventory](docs/PULSE_MIGRATION_INVENTORY.md).
 The separate `Containerfile.migration` remains an optional latest-release/Rust
 exploration lane; neither replaces the stable development lane.
@@ -82,7 +82,7 @@ If the local image is missing, build it from the checked-in `Containerfile`:
 podman build -t localhost/verified-dns-server:latest -f Containerfile .
 ```
 
-To run the pinned candidate checks (M1–M3, M4 table/framing/send proof scope):
+To run the pinned candidate checks (M1–M3, M4 table/framing/standalone send scope):
 
 ```bash
 podman build -t localhost/verified-dns-server:pulse-candidate -f Containerfile.candidate .
@@ -96,17 +96,18 @@ podman run --rm \
 The default command is `make candidate-check`: validate tool identities,
 check the complete source inventory, verify the shared stream/table/response
 models and real Pulse implementations/tests plus both pilots, extract the
-stream/table/response ports and value pilot to C, and compile/link/run their
+stream/table/response/send ports and value pilot to C, and compile/link/run their
 smoke tests. It records checked C archives and source/product manifests for
 the mixed gates.
 Response framing now has required extraction and an explicit runtime lane;
-the send API has separate proof-only ownership checks. Its guarded connection
-permits unrelated lookup/open/close while protecting the pending response and
+the send API has ownership proofs and standalone C/ABI checks, but is not selected
+by the runtime. Its guarded connection permits unrelated lookup/open/close while
+protecting the pending response and
 reserved context through table compaction. Sealed slot generations reject stale
 same-slot notifications, including same-ID reuse, and never wrap on exhaustion.
 Transport quiescence, callback routing/namespace retirement and runtime
 integration remain external obligations (see
-[DR-0027](docs/DECISIONS.md#dr-0027-bind-send-notifications-to-non-repeating-slot-generations)).
+[send ownership and allocation review](docs/PULSE_SEND_C_ABI.md)).
 It does not invoke Rust or tolerate failed candidate checks. Artifacts and
 provenance are isolated under `obj/candidate-v2026.09.13/` and
 `dist/candidate-v2026.09.13/`; stable output paths remain unchanged. Use the
@@ -172,8 +173,10 @@ make candidate-stream-c-smoke FSTAR_HOME=/path/to/fstar
 make candidate-multiplexer-c-smoke FSTAR_HOME=/path/to/fstar
 # Focused M4 response-framing proofs (includes stream proofs; no C extraction):
 make candidate-response-verify FSTAR_HOME=/path/to/fstar
-# Focused M4 sealed send/completion ownership proofs (no send extraction):
+# Focused M4 sealed send/completion ownership proofs (no extraction):
 make candidate-send-verify FSTAR_HOME=/path/to/fstar
+# Strict send extraction, direct/neutral C tests and allocation-failure checks:
+make candidate-send-c-smoke FSTAR_HOME=/path/to/fstar
 # Focused M4 response extraction, direct generated-C and neutral ABI tests:
 make candidate-response-c-smoke FSTAR_HOME=/path/to/fstar
 python3 -m unittest discover -s migration/tests -v
@@ -189,7 +192,7 @@ requirements are documented in the
 Response framing now has a shared byte-exact specification, checked by both the
 stable wrapper and the real Pulse array implementation. The explicit response
 lane uses extracted Pulse framing; default and older mixed lanes retain stable
-framing. The proof-only send API checks exact descriptors, unrelated table
+framing. The standalone send API checks exact descriptors, unrelated table
 interleavings, retained ownership on ID/generation mismatch, same-slot replay
 rejection, exhaustion and reserved-context completion/drop cleanup. It does not
 prove cross-slot callback routing, safe callback-namespace retirement, external

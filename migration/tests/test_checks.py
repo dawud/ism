@@ -12,6 +12,7 @@ from check_toolchain import check, read_lock
 from check_stream_artifacts import SOURCES, PRODUCTS, digest, validate, check_selection, check_archive
 import check_table_artifacts as table_checks
 import check_response_artifacts as response_checks
+import check_send_artifacts as send_checks
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -269,14 +270,41 @@ class MakeTests(unittest.TestCase):
         self.assertNotIn("--lax", proofs)
         self.assertNotIn("rustc", proofs)
 
-    def test_send_roots_are_candidate_proof_only(self):
+    def test_send_extraction_excludes_clients_and_stable_roots(self):
         commands = self.dry_run("migration-inventory-check")
         candidate = commands.split("--candidate ", 1)[1].split("--candidate-extracted", 1)[0]
-        other_roots = commands.split("--candidate ", 1)[0] + commands.split("--candidate-extracted", 1)[1]
+        stable = commands.split("--candidate ", 1)[0]
+        extracted = commands.split("--candidate-extracted", 1)[1]
         for suffix in ("fsti", "fst", "Tests.fst", "Reservation.Tests.fst", "Identity.Tests.fst"):
             name = f"migration/DNS.Migration.PulseSend.{suffix}"
             self.assertIn(name, candidate)
-            self.assertNotIn(name, other_roots)
+            self.assertNotIn(name, stable)
+            if suffix in ("fsti", "fst"):
+                self.assertIn(name, extracted)
+            else:
+                self.assertNotIn(name, extracted)
+
+    def test_send_c_gate_is_strict_and_required(self):
+        commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
+        for name in ("pulse_send_smoke.c", "pulse_send_abi_smoke.c", "ism_pulse_send.c",
+                     "pulse-send-allocation-smoke", "check_send_artifacts.py record"):
+            self.assertIn(name, commands)
+        extraction = self.dry_run("candidate-send-extract", "FSTAR_HOME=/candidate")
+        self.assertIn("--warn_error +250", extraction)
+        self.assertIn("-warn-error @2@4@15", extraction)
+        self.assertIn("FStar.Pervasives.Native", extraction)
+        self.assertIn("Pulse.Lib.Box", extraction)
+        self.assertIn("--cache_dir obj/candidate-v2026.09.13/send", extraction)
+        self.assertNotIn("--lax", extraction)
+        self.assertNotIn("rustc", extraction)
+        self.assertIn("-Wl,--wrap=malloc,--wrap=calloc,--wrap=free", commands)
+
+    def test_send_archive_is_not_selected_in_existing_runtime_lanes(self):
+        for target in ("c-link-smoke", "pulse-integration-check", "pulse-table-integration-check",
+                       "pulse-response-integration-check"):
+            commands = self.dry_run(target)
+            self.assertNotIn("libism_pulse_send.a", commands)
+            self.assertNotIn("ism_pulse_send.c", commands)
 
     def test_response_inventory_distinguishes_stable_and_candidate_extraction(self):
         commands = self.dry_run("migration-inventory-check")
@@ -595,6 +623,83 @@ class ResponseHandoffTests(unittest.TestCase):
              patch("check_stream_artifacts.undefined_symbols", return_value={"Pulse_Lib_Array_op_Array_Access"}):
             with self.assertRaisesRegex(ValueError, "runtime dependencies"):
                 response_checks.check_archive(self.output)
+
+
+class SendHandoffTests(unittest.TestCase):
+    def setUp(self):
+        import json
+        self.temp = tempfile.TemporaryDirectory(prefix="ism-send-handoff-test-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.output = self.root / "output"
+        self.output.mkdir()
+        for name in send_checks.SOURCES:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("test source")
+        (self.root / "migration/toolchain.lock").write_text(LOCK.read_text())
+        for name in send_checks.PRODUCTS:
+            (self.output / name).write_text("test product")
+        self.report = dict(abi=1, c_target="test-target", lock=read_lock(LOCK),
+            sources={name: digest(self.root / name) for name in send_checks.SOURCES},
+            products={name: digest(self.output / name) for name in send_checks.PRODUCTS})
+        self.manifest = self.output / send_checks.MANIFEST
+        self.manifest.write_text(json.dumps(self.report))
+
+    def run_check(self, target="test-target"):
+        with patch("check_send_artifacts.check_archive"):
+            return validate(self.root, self.output, target, **send_checks.options())
+
+    def test_matching_send_manifest_passes(self):
+        self.assertEqual(self.run_check()["abi"], 1)
+
+    def test_changed_contract_adapter_or_archive_fails(self):
+        for path in (self.root / "migration/DNS.Migration.PulseSend.fsti",
+                     self.root / "migration/c/ism_pulse_send.c",
+                     self.root / "migration/c/ism_pulse_send.h",
+                     self.output / "libism_pulse_send.a"):
+            with self.subTest(path=path):
+                before = path.read_text()
+                path.write_text("changed")
+                with self.assertRaisesRegex(ValueError, "Stale or changed"):
+                    self.run_check()
+                path.write_text(before)
+
+    def test_wrong_target_abi_lock_or_incomplete_manifest_fails(self):
+        import copy
+        import json
+        with self.assertRaisesRegex(ValueError, "target mismatch"):
+            self.run_check("foreign-target")
+        for change, message in (("abi", "ABI version"), ("lock", "lock mismatch"),
+                                ("products", "Incomplete"), ("sources", "Incomplete")):
+            report = copy.deepcopy(self.report)
+            if change == "abi":
+                report["abi"] = 2
+            elif change == "lock":
+                report["lock"]["FSTAR_COMMIT"] = "wrong"
+            else:
+                report[change].pop(next(iter(report[change])))
+            self.manifest.write_text(json.dumps(report))
+            with self.assertRaisesRegex(ValueError, message):
+                self.run_check()
+
+    def test_archive_rejects_extra_members_and_unimplemented_box_shims(self):
+        with patch("check_send_artifacts.subprocess.check_output", return_value="mock_box.o\n"):
+            with self.assertRaisesRegex(ValueError, "archive members"):
+                send_checks.check_archive(self.output)
+        members = "DNS_Migration_PulseSend.o\nism_pulse_send.o\n"
+        for symbol in ("Pulse_Lib_Box_alloc", "Pulse_Lib_Reference_op_Bang", "__wrap_calloc"):
+            with patch("check_send_artifacts.subprocess.check_output", return_value=members), \
+                 patch("check_stream_artifacts.undefined_symbols", return_value={symbol}):
+                with self.assertRaisesRegex(ValueError, "runtime dependencies"):
+                    send_checks.check_archive(self.output)
+
+    def test_archive_allows_reviewed_allocator_and_generated_dependencies(self):
+        with patch("check_send_artifacts.subprocess.check_output",
+                   return_value="DNS_Migration_PulseSend.o\nism_pulse_send.o\n"), \
+             patch("check_stream_artifacts.undefined_symbols", return_value={
+                 "calloc", "malloc", "free", "printf", "exit", "DNS_Migration_PulseSend_create_slot"}):
+            send_checks.check_archive(self.output)
 
 
 if __name__ == "__main__":

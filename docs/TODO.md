@@ -123,9 +123,14 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     no wrap/reset, same-ID reuse, stale and idle duplicates, and exhaustion.
     DR-0027 records callback routing/namespace retirement and truthful release
     as external obligations, not proved transport properties.
-  - [ ] Extract/integrate the send API through a reviewed C-only boundary,
-    retaining notification identity, auditing allocation/teardown and callback
-    routing/namespace retirement, and passing all C/MsQuic gates.
+  - [x] Extract the send API through a reviewed standalone C-only boundary:
+    persistent contexts/control storage, unchanged identities, idle-only table
+    reload, allocation-failure handling, direct/neutral C tests and artifact
+    guards. See DR-0028 and [PULSE_SEND_C_ABI.md](PULSE_SEND_C_ABI.md).
+  - [ ] Integrate the send ABI in a separate runtime lane, retaining original
+    notification identity, mapping persistent metadata to the shell, auditing
+    allocation/teardown and callback routing/namespace retirement, and passing
+    all C/MsQuic gates. Existing runtime lanes remain unchanged.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

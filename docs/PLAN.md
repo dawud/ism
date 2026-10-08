@@ -157,8 +157,11 @@ Execute these milestones in order, keeping the stable build available:
    Completion removes that context even if a duplicate ID moves ahead of it;
    truthful transport release remains trusted. DR-0027 adds sealed, non-wrapping
    per-slot generations, same-ID replay rejection and idle-duplicate handling.
-   Next review/extract/integrate the send C boundary, including callback routing,
-   namespace retirement, allocation and truthful-release obligations; then port
+   DR-0028 adds strict send C extraction and a reviewed standalone persistent
+   session ABI, with direct/neutral tests and checked allocation-failure paths.
+   It is not runtime-selected. Next integrate the send boundary, including
+   callback routing, namespace retirement, shell metadata mapping, allocation
+   and truthful-release obligations; then port
    worker/shell boundaries, followed by the remaining surfaces above; this is
    not M4 completion.
 5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,

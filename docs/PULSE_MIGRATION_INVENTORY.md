@@ -45,8 +45,8 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/transport/DNS.QUIC.ResponseModel.Tests.fst` | verify | Zero/max length, exact/short capacity, uint32 rejection and prefix byte boundaries | Stable and candidate verification-only regressions |
 | `migration/DNS.Migration.PulseResponse.fst` | candidate-verify+extract | Real separated source/destination ownership; exact framing, source preservation and no writes on rejection | M4 framing proof/C port and response-enabled integration lane; descriptor/completion ownership remains open |
 | `migration/DNS.Migration.PulseResponse.Tests.fst` | candidate-verify | Owned-array framing, failure, input/tail preservation, maximum length and unrelated frame regressions | Candidate imperative proof tests; not extracted |
-| `migration/DNS.Migration.PulseSend.fsti` | candidate-verify | Sealed idle/buffer and guarded connection resources; non-wrapping generation, exact descriptor/context identity, unrelated table operations, notification matching and exact reserved-context completion | M4 proof-only interface backed by the required checked implementation; not a trusted axiom |
-| `migration/DNS.Migration.PulseSend.fst` | candidate-verify | Real Box/array/table/context ownership; protected generation lifecycle, first-match begin, guarded lookup/open/close, exact reserved-context removal and current snapshot preservation | M4 serialized per-stream reservation and same-live-slot replay rejection; external quiescence/routing/namespace retirement remain trusted; not extracted or integrated |
+| `migration/DNS.Migration.PulseSend.fsti` | candidate-verify+extract | Sealed idle/buffer and guarded connection resources; non-wrapping generation, exact descriptor/context identity, unrelated table operations, notification matching and exact reserved-context completion | M4 checked interface extracted with its implementation; standalone C only, not a trusted axiom |
+| `migration/DNS.Migration.PulseSend.fst` | candidate-verify+extract | Real Box/array/table/context ownership; protected generation lifecycle, first-match begin, guarded lookup/open/close, exact reserved-context removal and current snapshot preservation | M4 standalone C archive with a reviewed persistent neutral session ABI; external quiescence/routing/namespace retirement remain trusted; not runtime-selected |
 | `migration/DNS.Migration.PulseSend.Tests.fst` | candidate-verify | Framing-to-send, mismatch, completion/drop and ownership reuse regressions | Candidate proof-only clients of the sealed interface |
 | `migration/DNS.Migration.PulseSend.Reservation.Tests.fst` | candidate-verify | Unrelated close/reopen during send, reservation guards, moved cursor, duplicate-ID identity and negative context/control ownership regressions | Candidate proof-only interleaving tests; not concurrent execution or C tests |
 | `migration/DNS.Migration.PulseSend.Identity.Tests.fst` | candidate-verify | General older-generation rejection, same-ID/context/buffer reuse, mixed completion/drop, idle duplicates, wrong/future identities, exhaustion and negative idle/pending lifecycle tests | Candidate proof-only replay tests scoped to a live slot; not cross-slot routing or runtime callback proofs |
@@ -136,10 +136,11 @@ gate, not the standalone candidate stream/value smoke tests.
 The base image and OS packages are not digest/version locked; this is a
 reproducible **proof-tool selection**, not a fully reproducible binary supply
 chain. The shared models, real Pulse stream/table/response implementations,
-proof-only send ownership API and their regressions, as well as both existing pilots, verify in the required
+send ownership API and their regressions, as well as both existing pilots, verify in the required
 candidate job. Its C compile/link/run gates exercise the real reference/array
 stream implementation and the original value-state pilot separately, plus the
-M4 table and response framing ports/ABIs.
+M4 table, response framing and standalone send ports/ABIs. Send C tests additionally
+cover allocation failure and cleanup; no runtime lane selects that archive yet.
 The stable CI job runs `pulse-integration-check`, `pulse-table-integration-check`
 and `pulse-response-integration-check`: only checked C archives cross toolchains.
 They successively select ingress/FIN, shell find/open/reset/completion table
@@ -148,13 +149,15 @@ Runtime assumptions depend on the stream, table and response C adapters,
 all reviewed/tested but unverified. The ref pilot's optional Rust failure is
 outside these jobs; whole-project candidate compatibility remains M4/M5.
 
-## M4 send ownership contract correspondence (proof-only)
+## M4 send ownership contract correspondence (standalone C)
 
 DR-0025 adds a checked sealed interface; DR-0026 permits guarded serialized table
 operations during a send; DR-0027 adds protected per-slot generation identity.
-None selects a send C implementation.
+DR-0028 adds strict standalone C extraction and a persistent neutral session ABI,
+without runtime selection.
 `candidate-send-verify` checks the interface, its implementation, then client
-regressions; `candidate-check` requires it. These five roots are never extracted.
+regressions; `candidate-check` requires it and `candidate-send-c-smoke`. The
+interface/implementation are extracted; all three client roots remain proof-only.
 
 | Obligation | Stable/runtime boundary | Pulse send proof API |
 | --- | --- | --- |
@@ -182,12 +185,15 @@ idle duplicates, missing-ID non-consumption and the final usable generation
 followed by repeated no-wrap rejection. Idle counter mutation and destruction
 while pending are also rejected by ownership checking. These are test-only
 negative checks, not admissions.
-No new runtime adapter or axiom is introduced; stable/mixed runtime paths remain
-unchanged. Unlike the earlier proof slices, the candidate now allocates/frees
-the control box through the supported Pulse Box library. No deprecated reference
-allocator is used. Review C allocation/failure/teardown, callback identity
-retention/routing and namespace retirement before send C integration; external
-transport release and end-to-end asynchronous lifetime remain unproved.
+The standalone archive adds one unverified C adapter, `ism_pulse_send.c`, but no
+F* axiom or deprecated reference allocator. Persistent session contexts prevent
+retained descriptors from pointing into temporary per-call snapshots. The C
+adapter checks NULL from generated Box allocation, rejects pending destruction,
+and tests partial-allocation cleanup. It does not adopt/free caller byte storage.
+See [PULSE_SEND_C_ABI.md](PULSE_SEND_C_ABI.md) for exact limits and requirements.
+Stable/mixed runtime paths remain unchanged. Callback identity retention/routing,
+namespace retirement and shell metadata mapping precede runtime integration;
+external transport release and end-to-end asynchronous lifetime remain unproved.
 
 ## M4 response framing contract correspondence
 
@@ -202,7 +208,7 @@ completion ownership proofs or the runtime's asynchronous lifetime obligations.
 | Rejection | Length above 65535 or capacity below length + 2 returns zero with no heap mutation | Same result, both arrays unchanged; bound checked before addition |
 | Empty response | Returns two with a zero prefix when capacity permits | Identical; neither contract validates DNS response semantics |
 | Copy helper aliasing | Existing helper preconditions retained; new snapshot-copy/source-preservation facts apply only when disjoint | Copy primitive requires separated array ownership; no aliased-call equivalence claimed |
-| Egress/completion | Existing context/FIN/descriptor and cleanup code retained | Framing is synchronous; the separate proof-only send API below is not selected by this runtime lane |
+| Egress/completion | Existing context/FIN/descriptor and cleanup code retained | Framing is synchronous; the standalone send API is not selected by this runtime lane |
 | Extraction/runtime | Shared helpers extracted with the stable response wrapper; default and earlier mixed lanes retain it | Checked response archive and C-only adapters select framing in the response-enabled lane; stable descriptor handoff retained |
 
 `lemma_prefix_roundtrip` relates the emitted prefix to the shared ingress
@@ -703,3 +709,57 @@ freedom or full DNS semantics. M4/M5 remain open.
   teardown mapping need C review. Transport quiescence, routing/namespace
   retirement and send integration remain external/open. Mixed-runtime/MsQuic
   suites and hosted CI were not rerun for this proof-only slice.
+
+## M4 standalone send C boundary evidence (2026-10-07)
+
+- Fresh pinned-container `make candidate-check
+  CANDIDATE_LANE=candidate-v2026.09.13-send-c-final` passed: all shared/pilot/send
+  proofs, inventory, strict extraction and value/stream/table/response/send C
+  smokes. The inventory still covers 56 files and 19 candidate proof roots;
+  the send interface/implementation now also have extraction coverage. All
+  three send proof clients remain verification-only, including the eight
+  expected ownership failures. No F* source, contract, admission or pin changed.
+- Strict send extraction uses the real Box primitives and standard option
+  datatype dependency, without relaxing fatal F* warning 250 or KaRaMeL
+  warnings 2/4/15. Generated C uses native persistent records, uint64 identity
+  comparisons, guarded increment, bounded table operations and allocation/free;
+  there is no unresolved Pulse ownership primitive or handwritten Box shim.
+  The adapter handles generated NULL allocation before any dereference and
+  guards pending-only functions against the generated impossible-tag aborts.
+- Direct generated-C tests passed 25,920 identity/permutation/byte comparisons:
+  all four-context permutations, every capacity/active-prefix pair, duplicate
+  and distinct IDs, missing/max IDs, ordinary/final/exhausted generation floors,
+  both completion outcomes, exact descriptors, mismatch preservation and cleanup.
+  Neutral-header-only tests passed ten interleaving/reuse sequences plus invalid
+  descriptor, alias, exhaustion, idle/pending dispatch and unchanged-byte checks.
+  Link-only allocation fault injection passed both failure points, partial
+  cleanup, pending-destruction rejection and balanced normal teardown.
+- Host Clang 22.1.8 AddressSanitizer/UndefinedBehaviorSanitizer and leak checks
+  passed direct generated-C, neutral-ABI and allocation-failure binaries built
+  from the final candidate output and its pinned headers. The candidate GCC
+  image lacks sanitizer libraries, so this supplemental check used host Clang.
+  Initial sandbox runs hit LeakSanitizer's tracing restriction; the same
+  binaries passed outside the sandbox. This is standalone send/adapter evidence,
+  not a sanitizer check of the full server or mixed runtime.
+- All four C archives have checked manifests. The send manifest covers its
+  interface/implementation, proof clients, adapter, neutral/shared headers, C
+  tests and build/provenance inputs. Archive checks require exactly the generated
+  and adapter objects, allow reviewed native allocator/abort dependencies and
+  reject unresolved Pulse primitives or allocation-test hooks. All 60 migration
+  guard tests and `git diff --check` pass.
+- Stable `make verify extract`, EverParse, both C smoke gates and all six default
+  MsQuic gates passed, including live loopback. All three stable-image mixed
+  integration targets also passed against the final candidate archives, reusing
+  that checked stable extraction with `make -o extract`. Each lane retains 1,071
+  stream comparisons and both C/all six MsQuic gates; table/response lanes retain
+  32,832 table comparisons, and the response lane retains 1,440 response
+  comparisons plus descriptor handoff checks. Existing extraction warning 250/15
+  and macro-redefinition debt remains. Hosted CI was not run.
+- DR-0028 and [PULSE_SEND_C_ABI.md](PULSE_SEND_C_ABI.md) record persistent context
+  identity, sealed counter preservation on idle metadata reload, borrowed byte
+  storage, allocation/failure/teardown and caller obligations. The new adapter is
+  explicitly unverified TCB. None of the default or mixed runtime lanes links
+  the send archive; their tests do not establish runtime send ownership. Original
+  callback identity/routing, namespace retirement and truthful transport release
+  still require runtime integration/review. M4/M5 and toolchain promotion remain
+  open; this slice completes standalone extraction only.

@@ -909,3 +909,47 @@ tests and negative ownership tests. Next review/extract the send C boundary,
 including callback identity retention, routing, allocation, namespace retirement
 and transport release obligations, then integrate and run all C/MsQuic gates.
 M4/M5 and end-to-end asynchronous lifetime correctness remain open.
+
+## DR-0028: Extract the Send API Behind a Standalone Persistent C Boundary
+
+**Status:** Accepted (2026-10-07); standalone M4 extraction/ABI slice, not runtime
+integration. This advances DR-0027 without changing its proof contracts or pins.
+
+**Decision:** Require strict checked C extraction of `PulseSend`, including the
+supported Box and standard option datatype dependencies. Verify the implementation
+before all three clients; keep client tests out of extraction. Add a separately
+compiled archive with an opaque, four-context C session that owns persistent
+metadata and a generated control box. A retained descriptor must never point at
+per-call temporary contexts. Copy neutral input snapshots, borrow caller-owned
+byte storage, and export only neutral metadata and physical context indices.
+
+Idle-only metadata reload permits context reuse without resetting generations.
+Pending operations are limited to inspection, guarded lookup/open/close and
+ID/generation completion/drop. The adapter rejects double begin, idle use of
+pending-only functions, pending destruction, invalid outcomes and output aliases.
+Preserve exact reserved-context cleanup after compaction/duplicate-ID reordering.
+
+**Allocation and trust:** Generated Box creation can return NULL; check it before
+any generated dereference. Handle initial-session failure and free the partial
+session on box failure. Normal destruction frees only the two metadata allocations.
+Use the supported generated allocator, not a handwritten ownership/runtime shim.
+The new C adapter, metadata correspondence, mode dispatch, numeric range/alias
+checks and allocation-failure mapping are unverified TCB. No F* admission,
+contract weakening or new ownership axiom is introduced. Actual pointer liveness,
+truthful capacities and serialized/exclusive access remain caller obligations.
+
+**Boundary and gates:** [PULSE_SEND_C_ABI.md](PULSE_SEND_C_ABI.md) records layout,
+ownership, failure and teardown review. Require direct generated and neutral-ABI
+tests for replay, exhaustion, compaction, state/byte preservation and guards.
+Inject failure at both allocations with test-only link wrappers, and check
+balanced cleanup. Record source/product hashes and exact archive dependencies;
+allow reviewed native allocation and generated abort paths, reject unresolved
+Pulse primitives or test hooks. Existing candidate and stable gates remain.
+
+**Not yet integrated:** Stable public ABI, default and three mixed runtime lanes
+remain unchanged. One C session still permits only one pending send. It cannot
+validate callback authenticity, cross-session routing, transport release or safe
+namespace retirement before destruction. The next slice must retain original
+identity through MsQuic callbacks, map persistent metadata to the shell, review
+allocation/teardown and callback draining, and add an opt-in send integration
+lane with all C/MsQuic gates. M4/M5 and end-to-end lifetime correctness remain open.
