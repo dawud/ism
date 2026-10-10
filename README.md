@@ -52,14 +52,14 @@ bundled KaRaMeL, and Z3 4.13.3. Its blocking CI job covers the shared stream/tab
 response models, real Pulse ingress/FIN, table, response-framing and sealed
 pending-send ownership proofs and regressions, the two original pilot proofs,
 and C extraction/compile/link/run of the stream, table, response and standalone
-send ports/ABIs and value pilot. The stable CI job runs the M3 ingress-only,
-M4 table-enabled and M4 response-enabled lanes with
-differential, audit, callback and live MsQuic tests. These explicit mixed C
-lanes do not change the default Low*
-implementation or promote the toolchain. See the [stream ABI](docs/PULSE_C_ABI.md),
-[table ABI](docs/PULSE_TABLE_C_ABI.md), [response ABI](docs/PULSE_RESPONSE_C_ABI.md),
-[standalone send ABI](docs/PULSE_SEND_C_ABI.md) and the
-[contract inventory](docs/PULSE_MIGRATION_INVENTORY.md).
+send ports/ABIs and value pilot.
+
+The stable CI job tests four opt-in lanes with differential, audit, callback, and live MsQuic tests.
+They select ingress, then table operations, then response framing, then send ownership.
+These mixed C lanes leave the default Low* implementation and toolchain pins unchanged.
+See the [stream ABI](docs/PULSE_C_ABI.md), [table ABI](docs/PULSE_TABLE_C_ABI.md), and [response ABI](docs/PULSE_RESPONSE_C_ABI.md).
+The [send ABI](docs/PULSE_SEND_C_ABI.md), [send integration review](docs/PULSE_SEND_INTEGRATION.md), and [contract inventory](docs/PULSE_MIGRATION_INVENTORY.md) state the send scope.
+
 The separate `Containerfile.migration` remains an optional latest-release/Rust
 exploration lane; neither replaces the stable development lane.
 
@@ -99,16 +99,15 @@ models and real Pulse implementations/tests plus both pilots, extract the
 stream/table/response/send ports and value pilot to C, and compile/link/run their
 smoke tests. It records checked C archives and source/product manifests for
 the mixed gates.
-Response framing now has required extraction and an explicit runtime lane;
-the send API has ownership proofs and standalone C/ABI checks, but is not selected
-by the runtime. Its guarded connection permits unrelated lookup/open/close while
-protecting the pending response and
-reserved context through table compaction. Sealed slot generations reject stale
-same-slot notifications, including same-ID reuse, and never wrap on exhaustion.
-Transport quiescence, callback routing/namespace retirement and runtime
-integration remain external obligations (see
-[send ownership and allocation review](docs/PULSE_SEND_C_ABI.md)).
-It does not invoke Rust or tolerate failed candidate checks. Artifacts and
+
+The response and send APIs have ownership proofs, standalone C/ABI checks, and separate opt-in runtime lanes.
+The send API permits unrelated guarded table operations while protecting the pending response and reserved context.
+Sealed generations reject same-session replay, including same-ID reuse, and never wrap.
+The send-enabled lane retains those identities through callbacks and queues.
+Truthful release, routing, serialization, and namespace draining remain external obligations.
+See the [send integration review](docs/PULSE_SEND_INTEGRATION.md).
+
+The candidate gate does not invoke Rust or tolerate failed candidate checks. Artifacts and
 provenance are isolated under `obj/candidate-v2026.09.13/` and
 `dist/candidate-v2026.09.13/`; stable output paths remain unchanged. Use the
 shared SELinux label `:z` when running multiple lanes on the same checkout.
@@ -161,6 +160,23 @@ existing runtime's send/completion lifetime responsibilities. Its new adapters
 remain trusted; see the [response ABI review](docs/PULSE_RESPONSE_C_ABI.md).
 Outputs use `dist/pulse-response-integration-v2026.09.13/` and matching `obj/`.
 
+To select Pulse send ownership as well, run the separate send-enabled lane:
+
+```bash
+podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
+  localhost/verified-dns-server:latest make pulse-send-integration-check
+```
+
+Run the candidate checks first, as described above.
+This lane selects all four Pulse archives and retains original send identities through callbacks and queued events.
+It rejects same-session replay and preserves the pending buffer until a truthful matching completion.
+It also tests allocation failure, table interleaving, teardown, and live MsQuic exchange.
+Outputs use `dist/pulse-send-integration-v2026.09.13/` and the matching `obj/` directory.
+
+The [send integration review](docs/PULSE_SEND_INTEGRATION.md) states the C mapping and namespace obligations.
+The stable descriptor handoff remains, and the new adapters remain trusted.
+This is not an end-to-end ownership proof or a stable toolchain update.
+
 For a native installation of the locked bundle:
 
 ```bash
@@ -194,11 +210,15 @@ stable wrapper and the real Pulse array implementation. The explicit response
 lane uses extracted Pulse framing; default and older mixed lanes retain stable
 framing. The standalone send API checks exact descriptors, unrelated table
 interleavings, retained ownership on ID/generation mismatch, same-slot replay
-rejection, exhaustion and reserved-context completion/drop cleanup. It does not
-prove cross-slot callback routing, safe callback-namespace retirement, external
-transport quiescence or replace runtime send lifetime handling. Worker wrappers still
-perform internal read-only Low* lookups. Other remaining imperative modules and
-stable promotion also remain open.
+rejection, exhaustion and reserved-context completion/drop cleanup.
+
+The send-enabled runtime retains original receipts and selects the generated send operations.
+Its C mapping remains trusted.
+It does not prove cross-session routing, safe callback draining, truthful transport release, or runtime synchronization.
+The stable descriptor handoff and unit tokens remain.
+Worker wrappers still use internal read-only Low* lookups.
+Other imperative ports and stable promotion remain open.
+
 Base-image/system packages are not fully locked; `toolchain.json` records the
 actual C compiler, target, OS, compiler/extractor identities and solver versions.
 EverParse remains the separately pinned baseline generator.

@@ -319,9 +319,18 @@ ism_msquic_stream_smoke_server_stream_callback(
   }
 
   if (QUIC_SUCCEEDED(status) &&
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+      (event->Type == QUIC_STREAM_EVENT_SHUTDOWN_COMPLETE || event->Type == QUIC_STREAM_EVENT_SEND_COMPLETE) &&
+      server_context->stream_runtime->shutdown_complete &&
+      !server_context->stream_runtime->send_in_flight)
+#else
       event->Type == QUIC_STREAM_EVENT_SHUTDOWN_COMPLETE)
+#endif
   {
     server_context->api->StreamClose(stream);
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+    server_context->stream_runtime->stream = 0;
+#endif
   }
 
   return status;
@@ -530,6 +539,9 @@ main(int argc, char **argv)
   QUIC_ADDR bound_address;
   uint32_t bound_address_len = sizeof bound_address;
   bool listener_started = false;
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  bool adapter_initialized = false;
+#endif
   int result = 1;
 
   ism_msquic_stream_smoke_state state = {
@@ -656,6 +668,9 @@ main(int argc, char **argv)
     ism_msquic_runtime_send,
     &server_stream_runtime
   );
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  adapter_initialized = true;
+#endif
   ism_shell_event_queue_init(
     &queue,
     events,
@@ -875,5 +890,9 @@ cleanup:
   }
 
   pthread_mutex_destroy(&state.lock);
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (adapter_initialized && (ism_shell_event_queue_len(&queue) != 0 ||
+                             !ism_msquic_adapter_dispose(&adapter))) result = 1;
+#endif
   return result;
 }

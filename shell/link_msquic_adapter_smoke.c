@@ -15,6 +15,10 @@ typedef struct fake_msquic_send_s
   uint8_t second;
   uint8_t rcode_low;
   bool fail;
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  ism_msquic_adapter *owner;
+  ism_msquic_send_receipt receipt;
+#endif
 }
 fake_msquic_send;
 
@@ -32,6 +36,9 @@ fake_send(
   {
     return false;
   }
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (!ism_msquic_adapter_capture_send(capture->owner, stream_id, data, len, fin, &capture->receipt)) return false;
+#endif
 
   capture->called = true;
   capture->calls++;
@@ -53,6 +60,28 @@ fake_send(
   }
 
   return !capture->fail;
+}
+
+static bool test_complete(ism_msquic_adapter *adapter, uint64_t id, uint32_t length, bool dropped)
+{
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  ism_msquic_send_receipt receipt = ((fake_msquic_send *)adapter->send_ctx)->receipt;
+  receipt.notification.stream_id = id;
+  receipt.length = length;
+  return ism_msquic_adapter_on_send_notification(adapter, receipt, dropped);
+#else
+  return ism_msquic_adapter_on_send_complete(adapter, id, length, dropped);
+#endif
+}
+
+static bool test_reset_after_release(ism_msquic_adapter *adapter, uint64_t id)
+{
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (ism_msquic_adapter_on_stream_reset(adapter, id) || !adapter->send_in_flight) return false;
+  return test_complete(adapter, id, adapter->send_len, true);
+#else
+  return ism_msquic_adapter_on_stream_reset(adapter, id);
+#endif
 }
 
 static uint8_t ingest_with_fin(ism_msquic_adapter *adapter, uint64_t id,
@@ -83,6 +112,12 @@ bool ism_smoke_msquic_adapter(void)
   fake_msquic_send invalid_capture = { 0 };
   fake_msquic_send reset_capture = { 0 };
   fake_msquic_send failed_send_capture = { .fail = true };
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  capture.owner = &adapter;
+  invalid_capture.owner = &invalid_adapter;
+  reset_capture.owner = &reset_adapter;
+  failed_send_capture.owner = &failed_send_adapter;
+#endif
   uint8_t expected_formerr_stream[] = {
     0x00U, 0x0cU,
     0x00U, 0x00U,
@@ -187,7 +222,7 @@ bool ism_smoke_msquic_adapter(void)
     return false;
   }
 
-  if (ism_msquic_adapter_on_send_complete(
+  if (test_complete(
         &adapter,
         stream_id + 1U,
         capture.len,
@@ -207,7 +242,7 @@ bool ism_smoke_msquic_adapter(void)
     return false;
   }
 
-  if (ism_msquic_adapter_on_send_complete(
+  if (test_complete(
         &adapter,
         stream_id,
         capture.len + 1U,
@@ -218,7 +253,7 @@ bool ism_smoke_msquic_adapter(void)
     return false;
   }
 
-  if (!ism_msquic_adapter_on_stream_reset(
+  if (!test_reset_after_release(
         &adapter,
         stream_id
       ) ||
@@ -277,7 +312,7 @@ bool ism_smoke_msquic_adapter(void)
     return false;
   }
 
-  if (!ism_msquic_adapter_on_send_complete(
+  if (!test_complete(
         &invalid_adapter,
         invalid_stream_id,
         invalid_capture.len,
@@ -304,7 +339,7 @@ bool ism_smoke_msquic_adapter(void)
         &capped_adapter,
         stream_id
       ) != 0U ||
-      ism_msquic_adapter_on_send_complete(
+      test_complete(
         &capped_adapter,
         stream_id,
         0U,
@@ -383,5 +418,10 @@ bool ism_smoke_msquic_adapter(void)
     return false;
   }
 
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (!ism_msquic_adapter_dispose(&adapter) || !ism_msquic_adapter_dispose(&invalid_adapter) ||
+      !ism_msquic_adapter_dispose(&capped_adapter) || !ism_msquic_adapter_dispose(&reset_adapter) ||
+      !ism_msquic_adapter_dispose(&failed_send_adapter)) return false;
+#endif
   return true;
 }

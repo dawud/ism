@@ -109,19 +109,19 @@ jobs:
       - name: Build pinned Pulse image for mixed C integration
         run: docker build -t localhost/verified-dns-server:pulse-candidate -f Containerfile.candidate .
 
-      - name: Verify Pulse and send ownership proofs and test stream/table/response archives
+      - name: Check Pulse proofs and test stream, table, response, and send archives
         run: |
           docker run --rm \
             --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -v "${PWD}:/workspace" \
             localhost/verified-dns-server:pulse-candidate
 
-      - name: Test C and live MsQuic with Pulse ingress, table and response lanes
+      - name: Test C and live MsQuic with all four Pulse lanes
         run: |
           docker run --rm \
             --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -v "${PWD}:/workspace" \
-            localhost/verified-dns-server:latest make pulse-integration-check pulse-table-integration-check pulse-response-integration-check
+            localhost/verified-dns-server:latest make pulse-integration-check pulse-table-integration-check pulse-response-integration-check pulse-send-integration-check
 
       - name: Retain mixed Pulse C integration evidence
         if: always()
@@ -135,9 +135,12 @@ jobs:
             obj/pulse-table-integration-*/
             dist/pulse-response-integration-*/
             obj/pulse-response-integration-*/
+            dist/pulse-send-integration-*/
+            obj/pulse-send-integration-*/
             dist/candidate-*/pulse-stream/
             dist/candidate-*/pulse-multiplexer/
             dist/candidate-*/pulse-response/
+            dist/candidate-*/pulse-send/
 
   pulse-candidate:
     name: Pinned Pulse candidate (M1–M3, M4 table and response framing)

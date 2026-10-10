@@ -1,4 +1,7 @@
 #include "ism_shell.h"
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+#include "pulse_send_adapter.h"
+#endif
 #if defined(ISM_USE_PULSE_RESPONSE) && ISM_USE_PULSE_RESPONSE
 #include "pulse_response_adapter.h"
 #endif
@@ -75,6 +78,10 @@ ism_shell_connection_init(ism_shell_connection *conn)
 DNS_QUIC_StreamMapping_stream_context
 *ism_shell_find_stream(ism_shell_connection *conn, uint64_t stream_id)
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (conn == NULL || conn->send_retired) return NULL;
+  if (conn->send_pending) return ism_pulse_shell_send_find(conn, stream_id);
+#endif
 #if defined(ISM_USE_PULSE_TABLE) && ISM_USE_PULSE_TABLE
   return ism_pulse_table_find(conn, stream_id);
 #else
@@ -94,6 +101,10 @@ DNS_QUIC_StreamMapping_stream_context
 DNS_QUIC_StreamMapping_stream_context
 *ism_shell_open_stream(ism_shell_connection *conn, uint64_t stream_id)
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (conn == NULL || conn->send_retired) return NULL;
+  if (conn->send_pending) return ism_pulse_shell_send_open(conn, stream_id);
+#endif
 #if defined(ISM_USE_PULSE_TABLE) && ISM_USE_PULSE_TABLE
   return ism_pulse_table_open(conn, stream_id);
 #else
@@ -133,6 +144,9 @@ DNS_QUIC_StreamMapping_stream_context
 uint8_t
 ism_shell_on_authenticated_stream_fin(ism_shell_connection *conn, uint64_t stream_id)
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (ism_pulse_shell_send_locked(conn, stream_id)) return 3U;
+#endif
   DNS_QUIC_StreamMapping_stream_context *stream =
     ism_shell_open_stream(conn, stream_id);
 #if defined(ISM_USE_PULSE_STREAM) && ISM_USE_PULSE_STREAM
@@ -151,6 +165,9 @@ ism_shell_on_authenticated_stream_data(
   uint32_t len
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (ism_pulse_shell_send_locked(conn, stream_id)) return 3U;
+#endif
   DNS_QUIC_StreamMapping_stream_context *stream =
     ism_shell_open_stream(conn, stream_id);
   if (stream == NULL)
@@ -183,6 +200,9 @@ ism_shell_dispatch_authenticated_stream_data(
   uint32_t len
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (ism_pulse_shell_send_locked(conn, stream_id)) return 3U;
+#endif
   DNS_QUIC_StreamMapping_stream_context *stream =
     ism_shell_open_stream(conn, stream_id);
   if (stream == NULL)
@@ -216,6 +236,9 @@ ism_shell_prepare_response_send(
   bool fin
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (conn == NULL || conn->send_retired || conn->send_pending) return 0;
+#endif
   DNS_QUIC_StreamMapping_stream_context *stream =
     ism_shell_find_stream(conn, stream_id);
   if (stream == NULL)
@@ -243,6 +266,9 @@ ism_shell_prepare_doq_response_send(
   bool fin
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (conn == NULL || conn->send_retired || conn->send_pending) return 0;
+#endif
   DNS_QUIC_StreamMapping_stream_context *stream =
     ism_shell_find_stream(conn, stream_id);
   if (stream == NULL)
@@ -273,6 +299,9 @@ ism_shell_process_ready_stream(
   uint32_t response_capacity
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (ism_pulse_shell_send_locked(conn, stream_id)) return 0;
+#endif
   return
     DNS_ShellBoundary_process_ready_stream_for_response(
       &conn->ctx,
@@ -290,6 +319,9 @@ ism_shell_process_ready_stream_empty_response(
   uint32_t response_capacity
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (ism_pulse_shell_send_locked(conn, stream_id)) return 0;
+#endif
   return
     DNS_ShellBoundary_process_ready_stream_for_empty_response(
       &conn->ctx,
@@ -307,6 +339,9 @@ ism_shell_process_ready_stream_validated_minimal_response(
   uint32_t response_capacity
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (ism_pulse_shell_send_locked(conn, stream_id)) return 0;
+#endif
   return
     DNS_ShellBoundary_process_ready_stream_for_validated_minimal_response(
       &conn->ctx,
@@ -324,6 +359,9 @@ ism_shell_dispatch_ready_stream(
   uint32_t response_capacity
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (ism_pulse_shell_send_locked(conn, stream_id)) return 0;
+#endif
   return
     DNS_ShellBoundary_dispatch_ready_stream_for_response_via_scheduler(
       &conn->ctx,
@@ -341,6 +379,9 @@ ism_shell_dispatch_ready_stream_empty_response(
   uint32_t response_capacity
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (ism_pulse_shell_send_locked(conn, stream_id)) return 0;
+#endif
   return
     DNS_ShellBoundary_dispatch_ready_stream_for_empty_response_via_scheduler(
       &conn->ctx,
@@ -358,6 +399,9 @@ ism_shell_dispatch_ready_stream_validated_minimal_response(
   uint32_t response_capacity
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (ism_pulse_shell_send_locked(conn, stream_id)) return 0;
+#endif
   return
     DNS_ShellBoundary_dispatch_ready_stream_for_validated_minimal_response_via_scheduler(
       &conn->ctx,
@@ -376,6 +420,9 @@ ism_shell_complete_response_send(
   bool dropped
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (conn == NULL || conn->send_retired || conn->send_pending) return 0;
+#endif
 #if defined(ISM_USE_PULSE_TABLE) && ISM_USE_PULSE_TABLE
   /* Existing completion consumes no response bytes and both outcomes close.
    * The runtime still owns send-buffer lifetime and callback serialization. */
@@ -414,6 +461,9 @@ ism_shell_dispatch_response_send_finished(
   bool dropped
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (conn == NULL || conn->send_retired || conn->send_pending) return 0;
+#endif
 #if defined(ISM_USE_PULSE_TABLE) && ISM_USE_PULSE_TABLE
   (void)response_buffer; (void)response_len; (void)dropped;
   uint8_t result = ism_pulse_table_close(conn, stream_id);
@@ -447,6 +497,10 @@ ism_shell_dispatch_stream_reset(
   uint64_t stream_id
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (conn == NULL || conn->send_retired) return 0;
+  if (conn->send_pending) return ism_pulse_shell_send_close(conn, stream_id);
+#endif
 #if defined(ISM_USE_PULSE_TABLE) && ISM_USE_PULSE_TABLE
   uint8_t result = ism_pulse_table_close(conn, stream_id);
 #else

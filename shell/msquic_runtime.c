@@ -32,6 +32,9 @@ ism_msquic_runtime_stream_init(
   runtime->send_context = (ism_msquic_runtime_send_context){ 0 };
   runtime->send_in_flight = false;
   runtime->reset_pending = false;
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  runtime->shutdown_complete = false;
+#endif
 #endif
 }
 
@@ -132,6 +135,10 @@ ism_msquic_runtime_on_send_complete(
   bool dropped
 )
 {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  (void)runtime; (void)response_len; (void)dropped;
+  return false;
+#else
   if (runtime == NULL ||
       runtime->adapter == NULL ||
       runtime->queue == NULL)
@@ -150,7 +157,22 @@ ism_msquic_runtime_on_send_complete(
       runtime->queue,
       runtime->adapter
     );
+#endif
 }
+
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+bool ism_msquic_runtime_on_send_notification(ism_msquic_runtime_stream *runtime,
+                                           ism_msquic_send_receipt receipt, bool dropped)
+{
+  if (runtime == NULL || runtime->adapter == NULL || runtime->queue == NULL ||
+      runtime->stream_id != receipt.notification.stream_id) return false;
+  /* A full queue must not discard a truthful completion. Leave unrelated queued events in place. */
+  if (ism_shell_event_queue_len(runtime->queue) != 0)
+    return ism_msquic_adapter_on_send_notification(runtime->adapter, receipt, dropped);
+  return ism_shell_event_queue_enqueue_send_notification(runtime->queue, receipt, dropped) &&
+    ism_shell_event_queue_dispatch_one(runtime->queue, runtime->adapter);
+}
+#endif
 
 bool
 ism_msquic_runtime_on_stream_reset(
@@ -176,6 +198,14 @@ ism_msquic_runtime_on_stream_reset(
 }
 
 #if ISM_ENABLE_MSQUIC
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+_Static_assert(UINTPTR_MAX == UINT64_MAX, "send cookies require native 64-bit pointers");
+/* The generation is an opaque value on the reviewed native target. Never dereference the cookie. */
+void *ism_msquic_runtime_send_cookie(const ism_msquic_runtime_stream *runtime)
+{
+  return (void *)(uintptr_t)runtime->send_context.receipt.notification.generation;
+}
+#endif
 void
 ism_msquic_runtime_bind_msquic_stream(
   ism_msquic_runtime_stream *runtime,
@@ -216,6 +246,13 @@ ism_msquic_runtime_send(
     return false;
   }
 
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (runtime->shutdown_complete ||
+      !ism_msquic_adapter_capture_send(runtime->adapter, stream_id, data, len, fin,
+                                      &runtime->send_context.receipt)) return false;
+  if ((uint64_t)(uintptr_t)ism_msquic_runtime_send_cookie(runtime) !=
+      runtime->send_context.receipt.notification.generation) return false;
+#endif
   runtime->send_buffer = (QUIC_BUFFER){
     .Length = len,
     .Buffer = data
@@ -229,7 +266,11 @@ ism_msquic_runtime_send(
     &runtime->send_buffer,
     1U,
     fin ? QUIC_SEND_FLAG_FIN : QUIC_SEND_FLAG_NONE,
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+    ism_msquic_runtime_send_cookie(runtime)
+#else
     &runtime->send_context
+#endif
   );
 
   if (QUIC_FAILED(status))
@@ -299,7 +340,9 @@ ism_msquic_runtime_stream_callback(
   QUIC_STREAM_EVENT *event
 )
 {
+#if !defined(ISM_USE_PULSE_SEND) || !ISM_USE_PULSE_SEND
   (void)stream;
+#endif
 
   ism_msquic_runtime_stream *runtime =
     (ism_msquic_runtime_stream *)context;
@@ -309,9 +352,16 @@ ism_msquic_runtime_stream_callback(
     return QUIC_STATUS_INVALID_PARAMETER;
   }
 
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (runtime->stream == 0 || runtime->stream != stream) return QUIC_STATUS_INVALID_PARAMETER;
+#endif
+
   switch (event->Type)
   {
     case QUIC_STREAM_EVENT_START_COMPLETE:
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+      if (runtime->send_in_flight) return QUIC_STATUS_INVALID_STATE;
+#endif
       runtime->stream_id = event->START_COMPLETE.ID;
       return QUIC_STATUS_SUCCESS;
 
@@ -327,6 +377,20 @@ ism_msquic_runtime_stream_callback(
 
     case QUIC_STREAM_EVENT_SEND_COMPLETE:
     {
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+      if (!runtime->send_in_flight || event->SEND_COMPLETE.ClientContext == NULL ||
+          event->SEND_COMPLETE.ClientContext != ism_msquic_runtime_send_cookie(runtime))
+        return QUIC_STATUS_INVALID_PARAMETER;
+      ism_msquic_send_receipt receipt = runtime->send_context.receipt;
+      bool dropped = event->SEND_COMPLETE.Canceled != 0 || runtime->reset_pending;
+      if (!ism_msquic_runtime_on_send_notification(runtime, receipt, dropped))
+        return QUIC_STATUS_INVALID_STATE;
+      runtime->send_buffer = (QUIC_BUFFER){0};
+      runtime->send_context.response_len = 0;
+      runtime->send_in_flight = false;
+      runtime->reset_pending = false;
+      return QUIC_STATUS_SUCCESS;
+#else
       const ism_msquic_runtime_send_context *send_context =
         (const ism_msquic_runtime_send_context *)
           event->SEND_COMPLETE.ClientContext;
@@ -359,11 +423,15 @@ ism_msquic_runtime_stream_callback(
         )
           ? QUIC_STATUS_SUCCESS
           : QUIC_STATUS_INVALID_STATE;
+#endif
     }
 
     case QUIC_STREAM_EVENT_PEER_SEND_ABORTED:
     case QUIC_STREAM_EVENT_PEER_RECEIVE_ABORTED:
     case QUIC_STREAM_EVENT_SHUTDOWN_COMPLETE:
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+      if (event->Type == QUIC_STREAM_EVENT_SHUTDOWN_COMPLETE) runtime->shutdown_complete = true;
+#endif
       if (runtime->send_in_flight)
       {
         runtime->reset_pending = true;

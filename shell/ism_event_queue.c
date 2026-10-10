@@ -139,6 +139,17 @@ ism_shell_event_queue_enqueue_stream_reset(
   });
 }
 
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+bool ism_shell_event_queue_enqueue_send_notification(ism_shell_event_queue *queue,
+                                                    ism_msquic_send_receipt receipt, bool dropped)
+{
+  if (receipt.session == NULL || receipt.notification.generation == 0) return false;
+  return ism_shell_event_queue_enqueue(queue, (ism_shell_event){
+    .kind = ISM_SHELL_EVENT_SEND_COMPLETE, .stream_id = receipt.notification.stream_id,
+    .len = receipt.length, .dropped = dropped, .receipt = receipt});
+}
+#endif
+
 bool
 ism_shell_event_queue_dequeue(
   ism_shell_event_queue *queue,
@@ -210,12 +221,16 @@ ism_shell_event_queue_dispatch_one(
       return true;
 
     case ISM_SHELL_EVENT_SEND_COMPLETE:
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+      return ism_msquic_adapter_on_send_notification(adapter, event.receipt, event.dropped);
+#else
       return ism_msquic_adapter_on_send_complete(
         adapter,
         event.stream_id,
         event.len,
         event.dropped
       );
+#endif
 
     case ISM_SHELL_EVENT_STREAM_RESET:
       return ism_msquic_adapter_on_stream_reset(

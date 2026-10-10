@@ -972,3 +972,44 @@ does not include the official approved-word dictionary. A successful linter run
 does not establish full ASD-STE100 compliance or prove that a rewrite preserves meaning.
 This decision changes writing requirements only. It does not change proof
 contracts, runtime behavior, or build gates.
+
+## DR-0030: Select the Pulse Send ABI in an Opt-in Runtime Lane
+
+**Status:** Accepted (2026-10-09). This advances M4 without changing stable defaults or pins.
+
+**Decision:** Add `pulse-send-integration-check` beside the three existing mixed lanes.
+Select all four Pulse archives in this lane.
+Retain one persistent send session per connection, including across runtime-slot reuse.
+Preserve generations on idle metadata reload.
+Reject exhaustion without reseeding.
+
+Capture the original receipt before submission.
+Copy that receipt through queued events.
+
+Encode the generation as an opaque callback value on the reviewed native 64-bit target.
+Never dereference that value.
+Reject stale cookies before reading the current receipt.
+Reject completion APIs that omit the generation while a Pulse send is pending.
+Keep the stable descriptor handoff before the new Pulse begin operation.
+
+**Mapping:** Use generated guarded table operations during a pending send.
+Compare table order, active IDs, buffer identities, capacities, and reserved phase with the live shell.
+Import only table order and active flags after completion.
+Preserve unrelated live phases instead of copying old shadow phases.
+This mapping extends the unverified C boundary, not the Pulse ownership theorem.
+
+**Release:** Defer buffer and stream-slot reuse until a truthful matching completion.
+Do not treat reset or early shutdown as transport release.
+Handle submission failure with the original dropped receipt.
+Keep completion independent of unrelated queued work when the queue is nonempty.
+Require released stream slots and an empty queue before connection disposal.
+
+**Trust:** Keep serialization, pointer liveness, separation, truthful release, callback routing, and namespace draining as external obligations.
+Generations identify sends within one live session only.
+Integer-to-pointer cookie conversion remains specific to the reviewed C target.
+No F* admission, new ownership axiom, or contract weakening is necessary.
+See [PULSE_SEND_INTEGRATION.md](PULSE_SEND_INTEGRATION.md) for the full mapping and teardown contract.
+
+**Gates:** Require archive provenance, compiled selection checks, replay/interleaving/failure regressions, differential tests, both C gates, and all six MsQuic gates.
+Keep the default build and older mixed lanes unchanged.
+M4 remaining imperative ports, M5 promotion, and end-to-end asynchronous ownership remain open.

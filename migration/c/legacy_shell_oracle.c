@@ -1,5 +1,7 @@
 /* Test-only independent compilation of the actual baseline shell. No copied
  * lifecycle algorithm and no Pulse feature flags are allowed in this oracle. */
+#include "../../shell/ism_shell.h"
+#undef ISM_USE_PULSE_SEND
 #undef ISM_USE_PULSE_STREAM
 #undef ISM_USE_PULSE_TABLE
 #undef ISM_USE_PULSE_RESPONSE

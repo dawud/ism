@@ -1,7 +1,9 @@
 # Standalone Pulse send C boundary
 
-DR-0028, reviewed 2026-10-07. This is a standalone candidate ABI, **not** a
-runtime send migration or an end-to-end asynchronous ownership proof.
+DR-0028 records the standalone ABI review from 2026-10-07.
+DR-0030 adds an [opt-in runtime lane](PULSE_SEND_INTEGRATION.md).
+The ABI contract below still applies.
+Neither slice establishes an end-to-end asynchronous ownership proof.
 
 ## Extraction and representation
 
@@ -111,13 +113,12 @@ ownership bridge, crypto/authentication primitive or callback model is added.
 
 `candidate-send-c-smoke`, required by `candidate-check`, runs direct generated
 tests against integer-index expectations, neutral-ABI interleaving/replay/alias
-tests and allocation-failure tests. The source/product manifest covers both send
-contracts, tests, adapter, headers and build/provenance inputs; it detects stale
-or mixed artifacts, not malicious provenance. It has no runtime-selection mode.
+tests and allocation-failure tests.
+The source/product manifest covers contracts, tests, adapters, headers, and build inputs.
+It detects stale or mixed artifacts, not malicious provenance.
+The runtime selection mode checks five compiled objects for required Pulse operations and forbidden legacy completion calls.
 
-Default, ingress-only, table-enabled and response-enabled runtime lanes still use
-their existing descriptor/completion paths. No send archive is linked into them.
-Next implement/review runtime callback identity retention, session/table mapping,
-allocation/teardown policy and namespace retirement, then add an opt-in integration
-lane and run all differential/C/MsQuic gates. Do not promote the toolchain or claim
-runtime buffer immutability from these standalone checks.
+Default, ingress-only, table-enabled, and response-enabled lanes retain their existing descriptor and completion paths.
+They do not link the send archive.
+The separate [send-enabled lane](PULSE_SEND_INTEGRATION.md) tests original callback identity, session mapping, allocation failure, and deferred teardown.
+Those tests do not establish end-to-end buffer ownership or justify toolchain promotion.

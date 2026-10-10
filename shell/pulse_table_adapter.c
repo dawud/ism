@@ -5,7 +5,7 @@
 _Static_assert(ISM_SHELL_MAX_STREAMS == ISM_PULSE_TABLE_SLOTS, "table capacity mismatch");
 _Static_assert(ISM_SHELL_STREAM_BUFFER_SIZE == ISM_PULSE_MESSAGE_CAPACITY, "buffer capacity mismatch");
 
-static bool snapshot(ism_shell_connection *conn, ism_pulse_table *wire)
+bool ism_pulse_table_snapshot(ism_shell_connection *conn, ism_pulse_table *wire)
 {
   if (conn == NULL || ism_pulse_table_abi_version() != ISM_PULSE_TABLE_ABI_VERSION ||
       conn->ctx.cc_active != conn->active || conn->ctx.cc_num > conn->ctx.cc_capacity ||
@@ -35,7 +35,7 @@ static bool snapshot(ism_shell_connection *conn, ism_pulse_table *wire)
 DNS_QUIC_StreamMapping_stream_context *ism_pulse_table_find(ism_shell_connection *conn, uint64_t id)
 {
   ism_pulse_table wire;
-  if (!snapshot(conn, &wire)) return NULL;
+  if (!ism_pulse_table_snapshot(conn, &wire)) return NULL;
   uint32_t index = ism_pulse_table_apply(&wire, ISM_PULSE_TABLE_FIND, id);
   return index < wire.count ? &conn->streams[wire.order[index]].ctx : NULL;
 }
@@ -43,7 +43,7 @@ DNS_QUIC_StreamMapping_stream_context *ism_pulse_table_find(ism_shell_connection
 DNS_QUIC_StreamMapping_stream_context *ism_pulse_table_open(ism_shell_connection *conn, uint64_t id)
 {
   ism_pulse_table wire;
-  if (!snapshot(conn, &wire)) return NULL;
+  if (!ism_pulse_table_snapshot(conn, &wire)) return NULL;
   uint32_t index = ism_pulse_table_apply(&wire, ISM_PULSE_TABLE_FIND, id);
   if (index == ISM_PULSE_TABLE_INVALID) return NULL;
   /* Shell open is idempotent, unlike the underlying allocate primitive. */
@@ -62,7 +62,7 @@ DNS_QUIC_StreamMapping_stream_context *ism_pulse_table_open(ism_shell_connection
 uint8_t ism_pulse_table_close(ism_shell_connection *conn, uint64_t id)
 {
   ism_pulse_table wire;
-  if (!snapshot(conn, &wire)) return 0U;
+  if (!ism_pulse_table_snapshot(conn, &wire)) return 0U;
   uint32_t result = ism_pulse_table_apply(&wire, ISM_PULSE_TABLE_CLOSE, id);
   if (result == ISM_PULSE_TABLE_INVALID) return 0U;
   if (result == 1U) {

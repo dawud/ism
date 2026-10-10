@@ -6,6 +6,12 @@
 
 #include "DNS_ShellBoundary.h"
 #include "DNS_ShellResponseBoundary.h"
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+#include "ism_pulse_send.h"
+#if !ISM_USE_PULSE_TABLE || !ISM_USE_PULSE_RESPONSE || !ISM_USE_PULSE_STREAM
+#error "Pulse send requires Pulse stream, table and response selection"
+#endif
+#endif
 
 #define ISM_SHELL_MAX_STREAMS 4U
 #define ISM_SHELL_STREAM_BUFFER_SIZE 65535U
@@ -23,6 +29,12 @@ typedef struct ism_shell_connection_s
   DNS_QUIC_Multiplexer_connection_context ctx;
   DNS_QUIC_StreamMapping_stream_context *active[ISM_SHELL_MAX_STREAMS];
   ism_shell_stream streams[ISM_SHELL_MAX_STREAMS];
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  ism_pulse_send_session *send_session;
+  ism_pulse_send_descriptor send_descriptor;
+  bool send_pending;
+  bool send_retired;
+#endif
 }
 ism_shell_connection;
 

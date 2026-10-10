@@ -159,11 +159,16 @@ Execute these milestones in order, keeping the stable build available:
    per-slot generations, same-ID replay rejection and idle-duplicate handling.
    DR-0028 adds strict send C extraction and a reviewed standalone persistent
    session ABI, with direct/neutral tests and checked allocation-failure paths.
-   It is not runtime-selected. Next integrate the send boundary, including
-   callback routing, namespace retirement, shell metadata mapping, allocation
-   and truthful-release obligations; then port
-   worker/shell boundaries, followed by the remaining surfaces above; this is
-   not M4 completion.
+
+   DR-0030 adds the separate `pulse-send-integration-check` lane.
+   It retains original identities through callbacks and queues and selects generated guarded table operations while a send is pending.
+   It tests replay, allocation failure, submission failure, table interleaving, teardown, and live MsQuic exchange.
+   The persistent shadow mapping, truthful release, callback routing, serialization, and namespace draining remain trusted.
+   See [PULSE_SEND_INTEGRATION.md](PULSE_SEND_INTEGRATION.md).
+
+   Next port the remaining worker/shell boundaries and other imperative surfaces.
+   This does not complete M4 or promote the toolchain.
+
 5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,
    `make everparse-verify`, `make extract`, `make c-compile-smoke`,
    `make c-link-smoke`, and all existing `msquic-runtime-*-smoke` gates with the

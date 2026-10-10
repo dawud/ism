@@ -131,7 +131,12 @@ ism_msquic_connection_runtime_stream_callback(
     );
 
   if (QUIC_SUCCEEDED(status) &&
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+      (event->Type == QUIC_STREAM_EVENT_SHUTDOWN_COMPLETE || event->Type == QUIC_STREAM_EVENT_SEND_COMPLETE) &&
+      slot->runtime.shutdown_complete && !slot->runtime.send_in_flight)
+#else
       event->Type == QUIC_STREAM_EVENT_SHUTDOWN_COMPLETE)
+#endif
   {
     ism_msquic_connection_runtime_release_slot(slot);
   }
@@ -298,6 +303,13 @@ ism_msquic_connection_runtime_connection_callback(
     }
 
     case QUIC_CONNECTION_EVENT_SHUTDOWN_COMPLETE:
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+      if (runtime->stream_slot_count != 0 && runtime->stream_slots == NULL) return QUIC_STATUS_INVALID_STATE;
+      for (uint32_t i = 0; i < runtime->stream_slot_count; ++i)
+        if (runtime->stream_slots[i].in_use) return QUIC_STATUS_INVALID_STATE;
+      if (runtime->queue == NULL || ism_shell_event_queue_len(runtime->queue) != 0 ||
+          !ism_msquic_adapter_dispose(runtime->adapter)) return QUIC_STATUS_INVALID_STATE;
+#endif
       if (connection != 0 && runtime->api->ConnectionClose != NULL)
       {
         runtime->api->ConnectionClose(connection);

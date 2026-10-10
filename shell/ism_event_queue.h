@@ -23,6 +23,9 @@ typedef struct ism_shell_event_s
   uint8_t *data;
   uint32_t len;
   bool dropped;
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  ism_msquic_send_receipt receipt;
+#endif
 }
 ism_shell_event;
 
@@ -34,6 +37,11 @@ typedef struct ism_shell_event_queue_s
   uint32_t count;
 }
 ism_shell_event_queue;
+
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+bool ism_shell_event_queue_enqueue_send_notification(ism_shell_event_queue *queue,
+                                                    ism_msquic_send_receipt receipt, bool dropped);
+#endif
 
 void
 ism_shell_event_queue_init(

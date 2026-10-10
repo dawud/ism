@@ -305,6 +305,33 @@ class MakeTests(unittest.TestCase):
             commands = self.dry_run(target)
             self.assertNotIn("libism_pulse_send.a", commands)
             self.assertNotIn("ism_pulse_send.c", commands)
+            self.assertNotIn("-DISM_USE_PULSE_SEND=1", commands)
+
+    def test_send_mixed_gate_selects_all_four_archives_and_runtime_checks(self):
+        commands = self.dry_run("pulse-send-integration-check")
+        for expected in ("-DISM_USE_PULSE_STREAM=1", "-DISM_USE_PULSE_TABLE=1",
+                         "-DISM_USE_PULSE_RESPONSE=1", "-DISM_USE_PULSE_SEND=1",
+                         "check_send_artifacts.py check", "check_send_artifacts.py selection",
+                         "shell/pulse_send_adapter.c", "pulse_send_runtime_smoke.c",
+                         "--transport obj/pulse-send-integration-v2026.09.13/msquic_adapter.o",
+                         "--runtime obj/pulse-send-integration-v2026.09.13/msquic_runtime.o",
+                         "--queue obj/pulse-send-integration-v2026.09.13/ism_event_queue.o",
+                         "SMOKE_DIR=dist/pulse-send-integration-v2026.09.13",
+                         "-Wl,--wrap=malloc,--wrap=calloc,--wrap=free",
+                         "c-compile-smoke", "c-link-smoke", "msquic-runtime-compile-smoke",
+                         "msquic-runtime-link-smoke", "msquic-runtime-connection-smoke",
+                         "msquic-runtime-lifecycle-smoke", "msquic-runtime-listener-smoke",
+                         "msquic-runtime-stream-smoke"):
+            self.assertIn(expected, commands)
+        for name in ("stream", "table", "response", "send"):
+            self.assertIn(f"libism_pulse_{name}.a", commands)
+        self.assertNotIn("DNS_Migration_PulseSend.c", commands)
+        self.assertNotIn("candidate-send-extract", commands)
+        self.assertNotIn("rustc", commands)
+        workflow = (ROOT / ".github/workflows/verify.yml").read_text()
+        self.assertIn("make pulse-integration-check pulse-table-integration-check pulse-response-integration-check pulse-send-integration-check", workflow)
+        self.assertIn("dist/pulse-send-integration-*/", workflow)
+        self.assertIn("dist/candidate-*/pulse-send/", workflow)
 
     def test_response_inventory_distinguishes_stable_and_candidate_extraction(self):
         commands = self.dry_run("migration-inventory-check")
@@ -657,6 +684,10 @@ class SendHandoffTests(unittest.TestCase):
         for path in (self.root / "migration/DNS.Migration.PulseSend.fsti",
                      self.root / "migration/c/ism_pulse_send.c",
                      self.root / "migration/c/ism_pulse_send.h",
+                     self.root / "shell/pulse_send_adapter.c",
+                     self.root / "shell/msquic_runtime.c",
+                     self.root / "shell/ism_event_queue.c",
+                     self.root / "migration/c/pulse_send_runtime_smoke.c",
                      self.output / "libism_pulse_send.a"):
             with self.subTest(path=path):
                 before = path.read_text()
@@ -700,6 +731,33 @@ class SendHandoffTests(unittest.TestCase):
              patch("check_stream_artifacts.undefined_symbols", return_value={
                  "calloc", "malloc", "free", "printf", "exit", "DNS_Migration_PulseSend_create_slot"}):
             send_checks.check_archive(self.output)
+
+    def test_runtime_selection_requires_each_boundary_and_rejects_legacy_completion(self):
+        selected = [
+            {"ism_pulse_shell_send_find", "ism_pulse_shell_send_open", "ism_pulse_shell_send_close", "ism_pulse_shell_send_locked"},
+            {"ism_pulse_send_create", "ism_pulse_send_load_table", "ism_pulse_send_begin", "ism_pulse_send_finish",
+             "ism_pulse_send_table_apply", "ism_pulse_send_destroy"},
+            {"ism_pulse_shell_send_begin", "ism_pulse_shell_send_finish"},
+            {"ism_msquic_adapter_capture_send", "ism_shell_event_queue_enqueue_send_notification",
+             "ism_msquic_adapter_on_send_notification"},
+            {"ism_msquic_adapter_on_send_notification"},
+        ]
+        send_checks.check_selection(*selected)
+        for index, symbols in enumerate(selected):
+            for symbol in symbols:
+                wrong = [group.copy() for group in selected]
+                wrong[index].remove(symbol)
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    send_checks.check_selection(*wrong)
+        for index in range(1, 5):
+            for symbol in ("ism_shell_dispatch_response_send_finished", "ism_msquic_adapter_on_send_complete",
+                           "ism_shell_event_queue_enqueue_send_complete",
+                           "DNS_ShellBoundary_dispatch_response_send_finished_via_scheduler",
+                           "DNS_ShellResponseBoundary_complete_response_send_for_stream"):
+                wrong = [group.copy() for group in selected]
+                wrong[index].add(symbol)
+                with self.assertRaisesRegex(ValueError, "legacy completion"):
+                    send_checks.check_selection(*wrong)
 
 
 if __name__ == "__main__":

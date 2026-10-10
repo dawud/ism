@@ -20,6 +20,9 @@ ism_msquic_runtime_buffer;
 typedef struct ism_msquic_runtime_send_context_s
 {
   uint32_t response_len;
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  ism_msquic_send_receipt receipt;
+#endif
 }
 ism_msquic_runtime_send_context;
 
@@ -39,9 +42,20 @@ typedef struct ism_msquic_runtime_stream_s
   ism_msquic_runtime_send_context send_context;
   bool send_in_flight;
   bool reset_pending;
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  bool shutdown_complete;
+#endif
 #endif
 }
 ism_msquic_runtime_stream;
+
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+bool ism_msquic_runtime_on_send_notification(ism_msquic_runtime_stream *runtime,
+                                           ism_msquic_send_receipt receipt, bool dropped);
+#if ISM_ENABLE_MSQUIC
+void *ism_msquic_runtime_send_cookie(const ism_msquic_runtime_stream *runtime);
+#endif
+#endif
 
 void
 ism_msquic_runtime_stream_init(

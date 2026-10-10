@@ -10,6 +10,10 @@ typedef struct queue_fake_send_s
   uint64_t stream_id;
   uint32_t len;
   bool fin;
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  ism_msquic_adapter *owner;
+  ism_msquic_send_receipt receipt;
+#endif
 }
 queue_fake_send;
 
@@ -29,6 +33,9 @@ queue_fake_send_fn(
   }
 
   capture->called = true;
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (!ism_msquic_adapter_capture_send(capture->owner, stream_id, data, len, fin, &capture->receipt)) return false;
+#endif
   capture->stream_id = stream_id;
   capture->len = len;
   capture->fin = fin;
@@ -44,6 +51,9 @@ bool ism_smoke_event_queue(void)
   uint8_t response[128] = { 0U };
   uint8_t send_buffer[128] = { 0U };
   queue_fake_send capture = { 0 };
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  capture.owner = &adapter;
+#endif
   uint8_t exact_a_query[] = {
     0x00U, 0x21U,
     0x00U, 0x00U,
@@ -143,12 +153,17 @@ bool ism_smoke_event_queue(void)
     return false;
   }
 
-  if (!ism_shell_event_queue_enqueue_send_complete(
+  if (
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+      !ism_shell_event_queue_enqueue_send_notification(&queue, capture.receipt, false) ||
+#else
+      !ism_shell_event_queue_enqueue_send_complete(
         &queue,
         stream_id,
         capture.len,
         false
       ) ||
+#endif
       !ism_shell_event_queue_dispatch_one(&queue, &adapter) ||
       adapter.connection.ctx.cc_num != 0U)
   {
@@ -173,5 +188,8 @@ bool ism_smoke_event_queue(void)
     return false;
   }
 
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (!ism_msquic_adapter_dispose(&adapter)) return false;
+#endif
   return true;
 }

@@ -10,6 +10,10 @@ typedef struct runtime_send_capture_s
   uint64_t stream_id;
   uint32_t len;
   bool fin;
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  ism_msquic_adapter *owner;
+  ism_msquic_send_receipt receipt;
+#endif
 }
 runtime_send_capture;
 
@@ -29,6 +33,9 @@ runtime_fake_send(
   }
 
   capture->called = true;
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (!ism_msquic_adapter_capture_send(capture->owner, stream_id, data, len, fin, &capture->receipt)) return false;
+#endif
   capture->stream_id = stream_id;
   capture->len = len;
   capture->fin = fin;
@@ -42,6 +49,9 @@ bool ism_smoke_msquic_runtime(void)
   ism_shell_event_queue queue;
   ism_msquic_runtime_stream runtime;
   runtime_send_capture capture = { 0 };
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  capture.owner = &adapter;
+#endif
   uint8_t response[128] = { 0U };
   uint8_t send_buffer[128] = { 0U };
   uint8_t ingress_buffer[64] = { 0U };
@@ -144,11 +154,16 @@ bool ism_smoke_msquic_runtime(void)
 
   memset(exact_a_query, 0, sizeof exact_a_query);
 
-  if (!ism_msquic_runtime_on_send_complete(
+  if (
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+      !ism_msquic_runtime_on_send_notification(&runtime, capture.receipt, false) ||
+#else
+      !ism_msquic_runtime_on_send_complete(
         &runtime,
         capture.len,
         false
       ) ||
+#endif
       adapter.connection.ctx.cc_num != 0U ||
       ism_shell_event_queue_len(&queue) != 0U)
   {
@@ -156,6 +171,10 @@ bool ism_smoke_msquic_runtime(void)
   }
 
   capture = (runtime_send_capture){ 0 };
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (!ism_msquic_adapter_dispose(&adapter)) return false;
+  capture.owner = &adapter;
+#endif
   ism_msquic_adapter_init(
     &adapter,
     reset_response,

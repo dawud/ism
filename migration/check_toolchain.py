@@ -54,7 +54,7 @@ def check(fstar_home, cc, lock_path):
         "host": platform.platform(),
         "os_release": Path("/etc/os-release").read_text(),
         "everparse": "separate pinned baseline generator; not run by candidate gate",
-        "scope": "shared stream/table/response and Pulse proofs, including per-stream send reservations and sealed generation/replay checks within a live slot; pilots and real stream/table/response/send C extraction/ABI smokes, including standalone send allocation-failure checks; mixed ingress, table and response integration checked separately; send callback routing/namespace retirement, transport release, runtime integration and whole-toolchain promotion remain external or open",
+        "scope": "The candidate checks cover shared models, Pulse proofs, C extraction, and neutral ABIs. Separate integration gates test four opt-in runtime lanes. Callback routing, truthful transport release, namespace retirement, and whole-toolchain promotion remain external or open.",
     }
 
 

@@ -417,7 +417,11 @@ main(void)
       state.send_buffers[0].Length != (uint32_t)sizeof expected_response ||
       state.send_buffers[0].Buffer != send_buffer ||
       state.send_flags != QUIC_SEND_FLAG_FIN ||
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+      state.send_client_context != ism_msquic_runtime_send_cookie(&slots[0].runtime) ||
+#else
       state.send_client_context != &slots[0].runtime.send_context ||
+#endif
       !slots[0].runtime.send_in_flight ||
       !adapter.send_in_flight ||
       memcmp(send_buffer, expected_response, sizeof expected_response) != 0)
@@ -499,6 +503,14 @@ main(void)
 
   send_complete_event.SEND_COMPLETE.Canceled = 1;
   send_complete_event.SEND_COMPLETE.ClientContext = state.send_client_context;
+#if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
+  if (QUIC_FAILED(stream_handler(state.stream, state.stream_context, &shutdown_event)) ||
+      !slots[0].in_use || !slots[0].runtime.send_in_flight || state.closed_stream_count != 1U ||
+      ism_msquic_adapter_dispose(&adapter)) return 1;
+  if (ism_msquic_connection_runtime_connection_callback(
+        state.connection, &runtime, &connection_shutdown_event) != QUIC_STATUS_INVALID_STATE ||
+      state.closed_connection_count != 0U) return 1;
+#endif
   if (QUIC_FAILED(stream_handler(
         state.stream,
         state.stream_context,
@@ -512,11 +524,14 @@ main(void)
     return 1;
   }
 
-  if (QUIC_FAILED(stream_handler(
+  if (
+#if !defined(ISM_USE_PULSE_SEND) || !ISM_USE_PULSE_SEND
+      QUIC_FAILED(stream_handler(
         state.stream,
         state.stream_context,
         &shutdown_event
       )) ||
+#endif
       slots[0].in_use ||
       state.closed_stream_count != 2U ||
       state.closed_streams[1] != state.stream)

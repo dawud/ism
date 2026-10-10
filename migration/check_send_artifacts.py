@@ -1,4 +1,4 @@
-"""Check the standalone Pulse send archive; this does not assert runtime selection."""
+"""Check the Pulse send archive and runtime selection."""
 
 import argparse
 from pathlib import Path
@@ -25,6 +25,15 @@ SOURCES = (
     "migration/c/pulse_phase_decode.h", "migration/c/pulse_response_ranges.h",
     "migration/c/ism_pulse_send.h", "migration/c/ism_pulse_send.c",
     "migration/c/pulse_send_smoke.c", "migration/c/pulse_send_abi_smoke.c",
+    "migration/c/pulse_send_runtime_smoke.c", "migration/tests/test_checks.py",
+    "shell/pulse_send_adapter.h", "shell/pulse_send_adapter.c",
+    "shell/ism_shell.h", "shell/ism_shell.c", "shell/pulse_table_adapter.h", "shell/pulse_table_adapter.c",
+    "shell/msquic_adapter.h", "shell/msquic_adapter.c",
+    "shell/ism_event_queue.h", "shell/ism_event_queue.c",
+    "shell/msquic_runtime.h", "shell/msquic_runtime.c",
+    "shell/msquic_connection_runtime.h", "shell/msquic_connection_runtime.c",
+    "shell/link_msquic_adapter_smoke.c", "shell/link_event_queue_smoke.c",
+    "shell/link_msquic_runtime_smoke.c", "shell/msquic_connection_smoke.c", "shell/msquic_stream_smoke.c",
 )
 PRODUCTS = ("DNS_Migration_PulseSend.c", "DNS_Migration_PulseSend.h",
             "DNS_Migration_PulseSend.o", "ism_pulse_send.o", "libism_pulse_send.a")
@@ -52,14 +61,47 @@ def options():
     return dict(sources=SOURCES, products=PRODUCTS, manifest=MANIFEST, archive_check=check_archive)
 
 
+def check_selection(shell, adapter, transport, runtime, queue):
+    requirements = (
+        (shell, {"ism_pulse_shell_send_find", "ism_pulse_shell_send_open",
+                 "ism_pulse_shell_send_close", "ism_pulse_shell_send_locked"}),
+        (adapter, {"ism_pulse_send_create", "ism_pulse_send_load_table", "ism_pulse_send_begin",
+                   "ism_pulse_send_finish", "ism_pulse_send_table_apply", "ism_pulse_send_destroy"}),
+        (transport, {"ism_pulse_shell_send_begin", "ism_pulse_shell_send_finish"}),
+        (runtime, {"ism_msquic_adapter_capture_send", "ism_shell_event_queue_enqueue_send_notification",
+                   "ism_msquic_adapter_on_send_notification"}),
+        (queue, {"ism_msquic_adapter_on_send_notification"}),
+    )
+    for symbols, required in requirements:
+        if not required <= symbols:
+            raise ValueError("Pulse send selection is incomplete")
+    forbidden = {"ism_shell_dispatch_response_send_finished", "ism_msquic_adapter_on_send_complete",
+                 "ism_shell_event_queue_enqueue_send_complete",
+                 "DNS_ShellBoundary_dispatch_response_send_finished_via_scheduler",
+                 "DNS_ShellResponseBoundary_complete_response_send_for_stream"}
+    if forbidden & (adapter | transport | runtime | queue):
+        raise ValueError("Pulse send selection includes legacy completion")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("record", "check"))
+    parser.add_argument("mode", choices=("record", "check", "selection"))
     parser.add_argument("--root", type=Path, default=Path("."))
-    parser.add_argument("--directory", type=Path, required=True)
+    parser.add_argument("--directory", type=Path)
+    for name in ("object", "adapter", "transport", "runtime", "queue"):
+        parser.add_argument("--" + name, type=Path)
     parser.add_argument("--cc", default="cc")
     args = parser.parse_args()
     try:
+        if args.mode == "selection":
+            objects = [getattr(args, name) for name in ("object", "adapter", "transport", "runtime", "queue")]
+            if any(path is None for path in objects):
+                raise ValueError("All five selection objects are required")
+            check_selection(*(shared.undefined_symbols(path) for path in objects))
+            print("Pulse send selection passed")
+            return 0
+        if args.directory is None:
+            raise ValueError("--directory is required")
         target = shared.target(args.cc)
         if args.mode == "record":
             shared.record(args.root, args.directory, target, **options())
