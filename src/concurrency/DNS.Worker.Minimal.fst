@@ -8,6 +8,7 @@ open Steel.ST.Util
 open DNS.QUIC.StreamMapping
 module EPR = DNS.Protocol.Parser.EverParseRuntime
 module CAST = FStar.Int.Cast
+module MODEL = DNS.Worker.MinimalModel
 
 let noerror_response_flags_hi (request_flags_hi:FStar.UInt8.t) : FStar.UInt8.t =
   FStar.UInt8.logor 0x80uy (FStar.UInt8.logand request_flags_hi 0x79uy)
@@ -153,6 +154,10 @@ let validate_minimal_uncompressed_question_request request_buffer request_len =
         false
     end
 
+(* Keep the original write order. Ghost snapshots prove exact bytes and
+   preserve the existing aliasing domain. *)
+#push-options "--fuel 4 --z3rlimit 30 --split_queries always"
+
 val prepare_worker_minimal_error_response_send :
   ctx_ptr:buffer stream_context ->
   response_buffer:buffer FStar.UInt8.t ->
@@ -170,6 +175,10 @@ val prepare_worker_minimal_error_response_send :
     (ensures (fun h0 len h1 ->
       modifies (loc_buffer response_buffer) h0 h1 /\
       live h1 response_buffer /\
+      MODEL.response_result true (as_seq h0 response_buffer)
+        (as_seq h0 (FStar.Seq.index (as_seq h0 ctx_ptr) 0).sc_buf)
+        (as_seq h1 response_buffer) request_len response_capacity len /\
+      (FStar.UInt32.v len = 0 ==> modifies_none h0 h1) /\
       (FStar.UInt32.v len > 0 ==>
         len == 12ul /\ LowStar.Buffer.length response_buffer >= 12 /\
         FStar.Seq.index (as_seq h1 response_buffer) 3 == 0x01uy)))
@@ -179,6 +188,7 @@ let prepare_worker_minimal_error_response_send
   response_buffer
   response_capacity
   request_len =
+  let h0 = FStar.HyperStack.ST.get () in
   let s = LowStar.Buffer.index ctx_ptr 0ul in
   if FStar.UInt32.lt request_len 12ul ||
      FStar.UInt32.lt response_capacity 12ul then
@@ -202,6 +212,8 @@ let prepare_worker_minimal_error_response_send
       assert (11 < LowStar.Buffer.length response_buffer);
       let id_hi = LowStar.Buffer.index s.sc_buf 0ul in
       let id_lo = LowStar.Buffer.index s.sc_buf 1ul in
+      assert (id_hi == FStar.Seq.index (as_seq h0 s.sc_buf) 0 /\
+              id_lo == FStar.Seq.index (as_seq h0 s.sc_buf) 1);
       LowStar.Buffer.upd response_buffer 0ul id_hi;
       LowStar.Buffer.upd response_buffer 1ul id_lo;
       LowStar.Buffer.upd response_buffer 2ul 0x81uy;
@@ -214,6 +226,9 @@ let prepare_worker_minimal_error_response_send
       LowStar.Buffer.upd response_buffer 10ul 0x00uy;
       LowStar.Buffer.upd response_buffer 11ul 0x00uy;
       LowStar.Buffer.upd response_buffer 3ul 0x01uy;
+      let h1 = FStar.HyperStack.ST.get () in
+      assert (MODEL.response_bytes true (as_seq h0 response_buffer)
+        (as_seq h0 s.sc_buf) (as_seq h1 response_buffer));
       12ul
     end
 
@@ -231,15 +246,20 @@ val prepare_worker_empty_noerror_response_send :
       (let ctx = FStar.Seq.index (LowStar.Buffer.as_seq h0 ctx_ptr) 0 in
        live h0 ctx.sc_buf /\
        FStar.UInt32.v request_len <= LowStar.Buffer.length ctx.sc_buf)))
-    (ensures (fun h0 _ h1 ->
+    (ensures (fun h0 len h1 ->
       modifies (loc_buffer response_buffer) h0 h1 /\
-      live h1 response_buffer))
+      live h1 response_buffer /\
+      MODEL.response_result false (as_seq h0 response_buffer)
+        (as_seq h0 (FStar.Seq.index (as_seq h0 ctx_ptr) 0).sc_buf)
+        (as_seq h1 response_buffer) request_len response_capacity len /\
+      (FStar.UInt32.v len = 0 ==> modifies_none h0 h1)))
 
 let prepare_worker_empty_noerror_response_send
   ctx_ptr
   response_buffer
   response_capacity
   request_len =
+  let h0 = FStar.HyperStack.ST.get () in
   let s = LowStar.Buffer.index ctx_ptr 0ul in
   if FStar.UInt32.lt request_len 12ul ||
      FStar.UInt32.lt response_capacity 12ul then
@@ -265,20 +285,84 @@ let prepare_worker_empty_noerror_response_send
       let id_lo = LowStar.Buffer.index s.sc_buf 1ul in
       let request_flags_hi = LowStar.Buffer.index s.sc_buf 2ul in
       let request_flags_lo = LowStar.Buffer.index s.sc_buf 3ul in
+      assert (noerror_response_flags_hi request_flags_hi ==
+        MODEL.header_byte false (as_seq h0 s.sc_buf) 2);
+      assert (noerror_response_flags_lo request_flags_lo ==
+        MODEL.header_byte false (as_seq h0 s.sc_buf) 3);
       LowStar.Buffer.upd response_buffer 0ul id_hi;
       LowStar.Buffer.upd response_buffer 1ul id_lo;
       LowStar.Buffer.upd response_buffer 2ul (noerror_response_flags_hi request_flags_hi);
       LowStar.Buffer.upd response_buffer 3ul (noerror_response_flags_lo request_flags_lo);
+      let h4 = FStar.HyperStack.ST.get () in
+      assert (modifies (loc_buffer response_buffer) h0 h4);
+      assert (MODEL.response_prefix false (as_seq h0 response_buffer)
+        (as_seq h0 s.sc_buf) (as_seq h4 response_buffer) 4);
+      MODEL.prefix_step false (as_seq h0 response_buffer) (as_seq h0 s.sc_buf)
+        (as_seq h4 response_buffer) 4 0x00uy;
       LowStar.Buffer.upd response_buffer 4ul 0x00uy;
+      let h5 = FStar.HyperStack.ST.get () in
+      assert (modifies (loc_buffer response_buffer) h0 h5);
+      assert (MODEL.response_prefix false (as_seq h0 response_buffer)
+        (as_seq h0 s.sc_buf) (as_seq h5 response_buffer) 5);
+      MODEL.prefix_step false (as_seq h0 response_buffer) (as_seq h0 s.sc_buf)
+        (as_seq h5 response_buffer) 5 0x00uy;
       LowStar.Buffer.upd response_buffer 5ul 0x00uy;
+      let h6 = FStar.HyperStack.ST.get () in
+      assert (modifies (loc_buffer response_buffer) h0 h6);
+      assert (MODEL.response_prefix false (as_seq h0 response_buffer)
+        (as_seq h0 s.sc_buf) (as_seq h6 response_buffer) 6);
+      MODEL.prefix_step false (as_seq h0 response_buffer) (as_seq h0 s.sc_buf)
+        (as_seq h6 response_buffer) 6 0x00uy;
       LowStar.Buffer.upd response_buffer 6ul 0x00uy;
+      let h7 = FStar.HyperStack.ST.get () in
+      assert (modifies (loc_buffer response_buffer) h0 h7);
+      assert (MODEL.response_prefix false (as_seq h0 response_buffer)
+        (as_seq h0 s.sc_buf) (as_seq h7 response_buffer) 7);
+      MODEL.prefix_step false (as_seq h0 response_buffer) (as_seq h0 s.sc_buf)
+        (as_seq h7 response_buffer) 7 0x00uy;
       LowStar.Buffer.upd response_buffer 7ul 0x00uy;
+      let h8 = FStar.HyperStack.ST.get () in
+      assert (modifies (loc_buffer response_buffer) h0 h8);
+      assert (MODEL.response_prefix false (as_seq h0 response_buffer)
+        (as_seq h0 s.sc_buf) (as_seq h8 response_buffer) 8);
+      MODEL.prefix_step false (as_seq h0 response_buffer) (as_seq h0 s.sc_buf)
+        (as_seq h8 response_buffer) 8 0x00uy;
       LowStar.Buffer.upd response_buffer 8ul 0x00uy;
+      let h9 = FStar.HyperStack.ST.get () in
+      assert (modifies (loc_buffer response_buffer) h0 h9);
+      assert (MODEL.response_prefix false (as_seq h0 response_buffer)
+        (as_seq h0 s.sc_buf) (as_seq h9 response_buffer) 9);
+      MODEL.prefix_step false (as_seq h0 response_buffer) (as_seq h0 s.sc_buf)
+        (as_seq h9 response_buffer) 9 0x00uy;
       LowStar.Buffer.upd response_buffer 9ul 0x00uy;
+      let h10 = FStar.HyperStack.ST.get () in
+      assert (modifies (loc_buffer response_buffer) h0 h10);
+      assert (MODEL.response_prefix false (as_seq h0 response_buffer)
+        (as_seq h0 s.sc_buf) (as_seq h10 response_buffer) 10);
+      MODEL.prefix_step false (as_seq h0 response_buffer) (as_seq h0 s.sc_buf)
+        (as_seq h10 response_buffer) 10 0x00uy;
       LowStar.Buffer.upd response_buffer 10ul 0x00uy;
+      let h11 = FStar.HyperStack.ST.get () in
+      assert (modifies (loc_buffer response_buffer) h0 h11);
+      assert (MODEL.response_prefix false (as_seq h0 response_buffer)
+        (as_seq h0 s.sc_buf) (as_seq h11 response_buffer) 11);
+      MODEL.prefix_step false (as_seq h0 response_buffer) (as_seq h0 s.sc_buf)
+        (as_seq h11 response_buffer) 11 0x00uy;
       LowStar.Buffer.upd response_buffer 11ul 0x00uy;
+      let h12 = FStar.HyperStack.ST.get () in
+      assert (modifies (loc_buffer response_buffer) h0 h12);
+      assert (MODEL.response_prefix false (as_seq h0 response_buffer)
+        (as_seq h0 s.sc_buf) (as_seq h12 response_buffer) 12);
+      let h1 = FStar.HyperStack.ST.get () in
+      assert (modifies (loc_buffer response_buffer) h0 h1);
+      assert (MODEL.response_bytes false (as_seq h0 response_buffer)
+        (as_seq h0 s.sc_buf) (as_seq h1 response_buffer));
+      MODEL.success_result false (as_seq h0 response_buffer)
+        (as_seq h0 s.sc_buf) (as_seq h1 response_buffer) request_len response_capacity;
       12ul
     end
+
+#pop-options
 
 val copy_question_bytes :
   request_buffer:buffer FStar.UInt8.t ->

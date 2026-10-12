@@ -135,6 +135,16 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     See DR-0030 and [PULSE_SEND_INTEGRATION.md](PULSE_SEND_INTEGRATION.md).
 
     Truthful release, routing, serialization, and callback draining remain trusted.
+
+  - [x] First minimal-worker proof slice: shared FORMERR and empty-NOERROR byte model, stronger stable contracts, and real Pulse array builders.
+    Preserve existing stable preconditions and writes.
+    Require separate owned arrays for Pulse.
+    Add proof regressions and require `candidate-worker-verify` through `candidate-check`.
+    Keep the new roots outside extraction and runtime selection.
+    See DR-0031 and [worker correspondence](PULSE_MIGRATION_INVENTORY.md#m4-minimal-worker-contract-correspondence).
+  - [ ] Port the question-echo selector and its EverParse boundary next.
+    Preserve current trusted-validator limits and response behavior.
+    Then review worker C extraction, a neutral ABI, and shell/scheduler integration.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

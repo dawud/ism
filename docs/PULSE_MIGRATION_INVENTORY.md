@@ -53,7 +53,11 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/transport/DNS.QUIC.MsQuicIngress.fst` | verify+extract | Authenticated fragment liveness/length, context-buffer disjointness and mutation bounds; authentication/borrow tokens are unit | M3 shell bypasses legacy data wrapper via reviewed C ABI; full wrapper port remains M4; no stronger MsQuic claim |
 | `src/transport/DNS.QUIC.MsQuicEgress.fst` | verify+extract | Live response buffer, length bound, and exact descriptor pointer, ID, length, and FIN. No runtime completion proof. | Stable descriptor handoff remains. The send-enabled lane then obtains a Pulse descriptor and reservation. |
 | `src/transport/DNS.QUIC.MsQuicSendCompletion.fst` | verify+extract | Live descriptor and connection/table preconditions. Cleanup delegates to close. Runtime completion remains trusted. | Older lanes retain their completion paths. The send-enabled lane selects generated notification matching and reserved-context cleanup through trusted C. |
-| `src/concurrency/DNS.Worker.Minimal.fst` | verify+extract | Bounds/read-write obligations for FORMERR, empty NOERROR and validated question echo; not full DNS policy | M4: Pulse response-buffer operations; retain all linked response fixtures |
+| `src/concurrency/DNS.Worker.Minimal.fst` | verify+extract | Exact shared-model FORMERR and empty-NOERROR headers, result lengths, destination tails, and no-write rejection. Existing preconditions and question-echo bounds remain. | First Pulse worker proof slice preserves header behavior on separate arrays. Stable executable writes and runtime selection remain unchanged. |
+| `src/concurrency/DNS.Worker.MinimalModel.fst` | verify | Exact FORMERR and empty-NOERROR header bytes, result length, rejection, and unchanged tail. | Shared proof-only model for stable and Pulse builders. No extraction or runtime selection. |
+| `src/concurrency/DNS.Worker.MinimalModel.Tests.fst` | verify | Length limits, flag masks, counts, rejection, and tail preservation. | Shared proof-only regressions. |
+| `migration/DNS.Migration.PulseWorkerMinimal.fst` | candidate-verify | Separate owned arrays, exact modeled output, unchanged source and tail, and no writes on rejection. | First minimal-worker proof slice only. No extraction or runtime selection. |
+| `migration/DNS.Migration.PulseWorkerMinimal.Tests.fst` | candidate-verify | Owned-array success and rejection tests, flag masks, source/tail/frame preservation, and alias rejection. | Proof-only clients. No external validator or runtime integration. |
 | `src/concurrency/DNS.ShellBoundary.fst` | verify+extract | C-shaped ingress/FIN/worker/reset wrappers; phase code mapping and caller preconditions | Public ABI retained; selected C handles ingress/FIN and M4 table cleanup; worker wrappers/internal read-only lookups still Low* |
 | `src/concurrency/DNS.ShellResponseBoundary.fst` | verify+extract | Exact shared-model framing, byte-copy/tail/source/context preservation and no-write rejection; send/completion wrappers | Stable fallback and response oracle; response-enabled shell replaces framing only, retaining stable descriptor handoff; lifetime proofs remain M4 |
 | `src/concurrency/DNS.ShellScheduler.fst` | verify+extract | Per-event liveness and mutation requirements; no scheduler/race-freedom proof | M4: preserve serialized event dispatch and C helper interfaces |
@@ -156,6 +160,44 @@ Only checked C archives cross toolchains.
 The default and older lanes retain their previous selection.
 All C adapters remain trusted.
 Rust experiments remain separate, and whole-project candidate compatibility remains M4/M5 work.
+
+## M4 minimal-worker contract correspondence
+
+DR-0031 adds a proof-only Pulse port for two header builders.
+Both implementations satisfy `DNS.Worker.MinimalModel.response_result`.
+The model refers to the initial request and destination bytes.
+It does not depend on the later contents of aliased stable buffers.
+
+| Obligation | Stable builder | Pulse builder |
+| --- | --- | --- |
+| Successful length | Exactly 12 when request length and capacity are at least 12. | Same shared model. |
+| Rejection | Returns zero and preserves the heap when either length is below 12. | Returns zero and preserves both owned arrays under the same length condition. |
+| Request ID | Copies the first two request bytes, including nonzero IDs. | Same shared model. No new ID policy. |
+| FORMERR flags | Writes `0x81/0x01`. | Same shared model. |
+| Empty-NOERROR flags | Writes `0x80 \| (request[2] & 0x79)` and `request[3] & 0x10`. | Same shared model. |
+| Counts and tail | Clears bytes 4 through 11. Preserves every later destination byte. | Same shared model. |
+| Ownership domain | Original preconditions permit byte-buffer aliasing. Output uses the initial request bytes. | Requires separate owned arrays and truthful lengths. Preserves source bytes and compatible caller-framed resources. |
+| Runtime scope | Existing Low* worker still serves all runtime lanes. | No extraction, C ABI, or runtime selection in this slice. |
+
+The stable postconditions retain their previous guarantees.
+The strengthened contracts add exact bytes and rejection behavior without new preconditions.
+Stable source preservation is not unconditional when the byte buffers alias.
+The Pulse contract does not cover that aliasing domain.
+
+Shared tests cover length boundaries, flag masks, counts, rejection, and destination tails.
+Pulse clients cover source preservation, unrelated framed storage, empty arrays, insufficient lengths, and repeated construction after request changes.
+An expected-failure client rejects source/destination aliasing.
+The implementation proves general contracts, not only the concrete client cases.
+The shared correspondence lemma proves equal result lengths and every output byte for two results with the same initial data.
+
+The focused gate is `candidate-worker-verify`.
+The full candidate gate requires all four new model and worker roots.
+Build guards exclude those roots from extraction and prevent runtime selection.
+Stable verification also includes both shared model files.
+
+Question echo, the EverParse boundary, worker C integration, and shell/scheduler ports remain open.
+This slice adds no admission, ownership axiom, external adapter, or trusted interface.
+It does not establish full DNS semantics, asynchronous lifetime safety, or toolchain promotion.
 
 ## M4 send ownership contract correspondence
 
@@ -804,3 +846,57 @@ freedom or full DNS semantics. M4/M5 remain open.
   [PULSE_SEND_INTEGRATION.md](PULSE_SEND_INTEGRATION.md) records shadow correspondence, native cookie representation, original identity, release, and namespace obligations.
   The trust inventory includes the new C mapping and test-only allocation hooks.
   M4 remaining imperative ports and M5 promotion remain open.
+
+## M4 minimal-worker proof evidence (2026-10-12)
+
+The focused candidate gate passes for the shared model, shared tests, Pulse builders, and Pulse clients.
+The aliasing client produces its expected proof failure.
+Both implementations use the same exact-byte contract.
+The shared correspondence lemma proves equal output lengths and equal bytes for equal initial data.
+
+The stable image passes this command:
+
+```bash
+make verify extract c-compile-smoke c-link-smoke \
+  msquic-runtime-compile-smoke msquic-runtime-connection-smoke \
+  msquic-runtime-link-smoke msquic-runtime-lifecycle-smoke \
+  msquic-runtime-listener-smoke msquic-runtime-stream-smoke
+```
+
+This command includes EverParse generation and verification.
+The extraction search path now includes `src/concurrency` for the proof-only dependency.
+It does not add a worker-model extraction root.
+The generated shell and response C files differ from their prior versions only in the generator-command comment.
+
+The candidate image passes `make candidate-check CANDIDATE_LANE=candidate-v2026.09.13-worker-proof`.
+This gate includes the worker proofs and all existing candidate proof, extraction, and standalone C gates.
+The candidate gate does not run Rust.
+
+All four mixed gates pass in the stable image:
+
+```bash
+make -o extract pulse-integration-check pulse-table-integration-check \
+  pulse-response-integration-check pulse-send-integration-check \
+  CANDIDATE_LANE=candidate-v2026.09.13-worker-proof
+```
+
+These gates reuse the successful stable extraction.
+Each lane passes both C gates and all six MsQuic gates.
+The send-enabled lane retains 1,071 stream comparisons, 32,832 table comparisons, and 1,440 response comparisons.
+Its replay, interleaving, failure, and teardown fixture also passes.
+These gates test existing ports, not runtime integration of the new Pulse worker.
+Hosted CI did not run.
+
+The local guard suite passes all 63 tests.
+The source-inventory gate also passes.
+The new guard requires all four proof roots, separate proof caches, and exclusion from extraction and runtime selection.
+
+Local proof options use fuel 4 and solver limit 30 for the new imperative proofs.
+The stable builders also split queries explicitly.
+The proofs use no new admission, axiom, lax verification flag, or solver-warning suppression.
+Stable extraction retains its existing pipeline and warning debt.
+Protocol GC/list warnings and the EverParse macro redefinition remain outside this slice.
+
+The new prose passes the STE linter.
+This result does not establish full ASD-STE100 compliance.
+The skill does not include the official approved-word dictionary.

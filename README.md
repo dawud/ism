@@ -82,7 +82,7 @@ If the local image is missing, build it from the checked-in `Containerfile`:
 podman build -t localhost/verified-dns-server:latest -f Containerfile .
 ```
 
-To run the pinned candidate checks (M1–M3, M4 table/framing/standalone send scope):
+To run the pinned candidate checks for M1–M3 and the implemented M4 slices:
 
 ```bash
 podman build -t localhost/verified-dns-server:pulse-candidate -f Containerfile.candidate .
@@ -93,12 +93,12 @@ podman run --rm \
   localhost/verified-dns-server:pulse-candidate
 ```
 
-The default command is `make candidate-check`: validate tool identities,
-check the complete source inventory, verify the shared stream/table/response
-models and real Pulse implementations/tests plus both pilots, extract the
-stream/table/response/send ports and value pilot to C, and compile/link/run their
-smoke tests. It records checked C archives and source/product manifests for
-the mixed gates.
+The default command is `make candidate-check`.
+It checks tool identities, the source inventory, shared models, Pulse implementations, proof clients, and both pilots.
+It extracts the stream, table, response, and send ports and the value pilot to C.
+It compiles and runs their smoke tests.
+It records checked C archives and source/product manifests for the mixed gates.
+The new minimal-worker roots remain proof-only.
 
 The response and send APIs have ownership proofs, standalone C/ABI checks, and separate opt-in runtime lanes.
 The send API permits unrelated guarded table operations while protecting the pending response and reserved context.
@@ -106,6 +106,15 @@ Sealed generations reject same-session replay, including same-ID reuse, and neve
 The send-enabled lane retains those identities through callbacks and queues.
 Truthful release, routing, serialization, and namespace draining remain external obligations.
 See the [send integration review](docs/PULSE_SEND_INTEGRATION.md).
+
+The minimal-worker proof slice covers FORMERR and empty-NOERROR construction against a shared byte model.
+The stable and Pulse builders prove exact headers, result lengths, destination tails, and no-write rejection.
+Pulse requires separate owned arrays and preserves the source.
+The stable builders retain their existing aliasing domain.
+This slice does not extract or select the Pulse worker in any runtime lane.
+
+Question echo, EverParse integration, and worker C integration remain open.
+See [worker contract correspondence](docs/PULSE_MIGRATION_INVENTORY.md#m4-minimal-worker-contract-correspondence).
 
 The candidate gate does not invoke Rust or tolerate failed candidate checks. Artifacts and
 provenance are isolated under `obj/candidate-v2026.09.13/` and
@@ -191,6 +200,8 @@ make candidate-multiplexer-c-smoke FSTAR_HOME=/path/to/fstar
 make candidate-response-verify FSTAR_HOME=/path/to/fstar
 # Focused M4 sealed send/completion ownership proofs (no extraction):
 make candidate-send-verify FSTAR_HOME=/path/to/fstar
+# Minimal-worker header proofs without extraction:
+make candidate-worker-verify FSTAR_HOME=/path/to/fstar
 # Strict send extraction, direct/neutral C tests and allocation-failure checks:
 make candidate-send-c-smoke FSTAR_HOME=/path/to/fstar
 # Focused M4 response extraction, direct generated-C and neutral ABI tests:

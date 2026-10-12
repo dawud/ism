@@ -76,6 +76,7 @@ EVERPARSE_FSTAR_OPTS = --odir $(EVERPARSE_OUT_DIR) --cache_dir $(EVERPARSE_OUT_D
 
 # KaRaMel configuration
 KRML_OPTS   = -drop 'FStar.Tactics.*' -drop 'FStar.Reflection.*' \
+              -fsopt --include -fsopt src/concurrency \
               -bundle DNS.Protocol=DNS.Protocol,DNS.Name,DNS.Constants,DNS.RCode,DNS.Protocol.* \
               -bundle DNS.ShellBoundary=DNS.Security.*,DNS.QUIC.*,DNS.Worker.Minimal,DNS.ShellScheduler,DNS.ShellBoundary \
               -bundle DNS.ShellResponseBoundary=DNS.ShellResponseBoundary \

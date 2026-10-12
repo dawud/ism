@@ -239,6 +239,35 @@ class MakeTests(unittest.TestCase):
         self.assertNotIn("candidate-multiplexer-extract", commands)
         self.assertNotIn("-DISM_USE_PULSE_TABLE=1", self.dry_run("pulse-integration-check"))
 
+    def test_worker_proof_slice_is_required_and_not_extracted(self):
+        commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
+        loop = next(line for line in commands.splitlines()
+                    if line.startswith("for f in src/concurrency/DNS.Worker.MinimalModel.fst"))
+        roots = ("src/concurrency/DNS.Worker.MinimalModel.fst",
+                 "src/concurrency/DNS.Worker.MinimalModel.Tests.fst",
+                 "migration/DNS.Migration.PulseWorkerMinimal.fst",
+                 "migration/DNS.Migration.PulseWorkerMinimal.Tests.fst")
+        for name in roots:
+            self.assertIn(name, loop)
+        proof = self.dry_run("candidate-worker-verify", "FSTAR_HOME=/candidate")
+        self.assertIn("--cache_dir obj/candidate-v2026.09.13/worker", proof)
+        self.assertIn("--include src/concurrency", proof)
+        self.assertNotIn("--codegen", proof)
+        self.assertNotIn("--lax", proof)
+        self.assertNotIn("rustc", proof)
+        inventory = self.dry_run("migration-inventory-check")
+        stable_extracted = inventory.split("--extracted ", 1)[1].split("--candidate ", 1)[0]
+        candidate_extracted = inventory.split("--candidate-extracted ", 1)[1]
+        for name in roots:
+            self.assertNotIn(name, stable_extracted)
+            self.assertNotIn(name, candidate_extracted)
+        for name in roots[:2]:
+            self.assertIn(name, self.dry_run("verify"))
+        self.assertIn("-fsopt --include -fsopt src/concurrency", self.dry_run("extract"))
+        for target in ("pulse-integration-check", "pulse-table-integration-check",
+                       "pulse-response-integration-check", "pulse-send-integration-check"):
+            self.assertNotIn("PulseWorkerMinimal", self.dry_run(target))
+
     def test_response_proofs_are_required_and_focused_gate_remains_proof_only(self):
         commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
         loop = next(line for line in commands.splitlines()

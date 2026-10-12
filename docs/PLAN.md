@@ -166,7 +166,14 @@ Execute these milestones in order, keeping the stable build available:
    The persistent shadow mapping, truthful release, callback routing, serialization, and namespace draining remain trusted.
    See [PULSE_SEND_INTEGRATION.md](PULSE_SEND_INTEGRATION.md).
 
-   Next port the remaining worker/shell boundaries and other imperative surfaces.
+   DR-0031 adds a proof-only minimal-worker slice for FORMERR and empty-NOERROR headers.
+   A shared byte model specifies exact output, result lengths, unchanged tails, and no-write rejection.
+   The stable builders retain their preconditions and executable writes.
+   Pulse requires separate owned arrays and preserves source bytes and compatible caller-framed resources.
+
+   The candidate gate requires the new proofs without extraction or runtime selection.
+   Next port the question-echo selector and its EverParse boundary.
+   Worker C integration, remaining shell boundaries, and other imperative surfaces follow.
    This does not complete M4 or promote the toolchain.
 
 5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,

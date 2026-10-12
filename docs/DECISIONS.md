@@ -1013,3 +1013,40 @@ See [PULSE_SEND_INTEGRATION.md](PULSE_SEND_INTEGRATION.md) for the full mapping 
 **Gates:** Require archive provenance, compiled selection checks, replay/interleaving/failure regressions, differential tests, both C gates, and all six MsQuic gates.
 Keep the default build and older mixed lanes unchanged.
 M4 remaining imperative ports, M5 promotion, and end-to-end asynchronous ownership remain open.
+
+## DR-0031: Prove Minimal Worker Headers Against a Shared Byte Model
+
+**Status:** Accepted (2026-10-11). This is a proof-only M4 slice. Stable defaults, toolchain pins, and runtime selection remain unchanged.
+
+**Decision:** Share `DNS.Worker.MinimalModel` between the stable builders and `DNS.Migration.PulseWorkerMinimal`.
+Prove exact FORMERR and empty-NOERROR headers, deterministic result lengths, unchanged destination tails, and no writes on rejection.
+Requests or capacities below 12 return zero.
+Successful calls return 12.
+
+FORMERR copies the request ID and uses flags `0x81/0x01`.
+Empty NOERROR copies the request ID and retains the existing `0x79/0x10` flag masks.
+Both builders clear all eight count bytes.
+These builders do not check request IDs or implement full DNS response policy.
+
+**Contracts:** Preserve all stable preconditions and executable writes.
+Strengthen the stable postconditions with the shared model and heap preservation on rejection.
+The stable builders still permit aliased byte buffers.
+Their output uses request bytes from the initial heap.
+Source preservation is not unconditional when those buffers alias.
+
+The Pulse builders require separate owned arrays and truthful request lengths and capacities.
+They preserve the source and compatible caller-framed resources.
+A bounded loop proves each header write against a shared prefix invariant.
+This ownership requirement is explicit, not a replacement for the broader stable aliasing contract.
+No context, table, scheduler, descriptor, or asynchronous lifetime port is part of this slice.
+
+**Gates:** Require `candidate-worker-verify` through `candidate-check`.
+Check the shared model and its tests on both toolchains.
+Keep the new roots out of extraction and runtime selection.
+The stable extraction search path includes the proof-only model without adding an extraction root.
+Require proof regressions for flags, counts, IDs, destination tails, source preservation, framed resources, rejection, empty storage, and response reuse.
+Require an expected-failure client that attempts to pass one owned array as both source and destination.
+
+**Trust and next work:** This slice adds no admission, ownership axiom, external adapter, or trusted interface.
+The question-echo selector and the EverParse boundary remain later work.
+Worker extraction, C integration, the remaining M4 ports, and M5 promotion remain open.
