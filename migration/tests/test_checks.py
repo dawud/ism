@@ -245,13 +245,20 @@ class MakeTests(unittest.TestCase):
                     if line.startswith("for f in src/concurrency/DNS.Worker.MinimalModel.fst"))
         roots = ("src/concurrency/DNS.Worker.MinimalModel.fst",
                  "src/concurrency/DNS.Worker.MinimalModel.Tests.fst",
+                 "src/concurrency/DNS.Worker.QuestionModel.fst",
+                 "src/concurrency/DNS.Worker.QuestionModel.Tests.fst",
                  "migration/DNS.Migration.PulseWorkerMinimal.fst",
-                 "migration/DNS.Migration.PulseWorkerMinimal.Tests.fst")
+                 "migration/DNS.Migration.PulseWorkerMinimal.Tests.fst",
+                 "migration/DNS.Migration.PulseWorkerQuestion.fst",
+                 "migration/DNS.Migration.PulseWorkerQuestion.Tests.fst")
         for name in roots:
             self.assertIn(name, loop)
         proof = self.dry_run("candidate-worker-verify", "FSTAR_HOME=/candidate")
         self.assertIn("--cache_dir obj/candidate-v2026.09.13/worker", proof)
         self.assertIn("--include src/concurrency", proof)
+        self.assertIn("--include src/transport", proof)
+        self.assertIn("--include obj/candidate-v2026.09.13/stream", proof)
+        self.assertIn("migration/DNS.Migration.PulseStream.fst", proof)
         self.assertNotIn("--codegen", proof)
         self.assertNotIn("--lax", proof)
         self.assertNotIn("rustc", proof)
@@ -261,12 +268,13 @@ class MakeTests(unittest.TestCase):
         for name in roots:
             self.assertNotIn(name, stable_extracted)
             self.assertNotIn(name, candidate_extracted)
-        for name in roots[:2]:
+        for name in roots[:4]:
             self.assertIn(name, self.dry_run("verify"))
         self.assertIn("-fsopt --include -fsopt src/concurrency", self.dry_run("extract"))
         for target in ("pulse-integration-check", "pulse-table-integration-check",
                        "pulse-response-integration-check", "pulse-send-integration-check"):
             self.assertNotIn("PulseWorkerMinimal", self.dry_run(target))
+            self.assertNotIn("PulseWorkerQuestion", self.dry_run(target))
 
     def test_response_proofs_are_required_and_focused_gate_remains_proof_only(self):
         commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")

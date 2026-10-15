@@ -142,9 +142,14 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Add proof regressions and require `candidate-worker-verify` through `candidate-check`.
     Keep the new roots outside extraction and runtime selection.
     See DR-0031 and [worker correspondence](PULSE_MIGRATION_INVENTORY.md#m4-minimal-worker-contract-correspondence).
-  - [ ] Port the question-echo selector and its EverParse boundary next.
-    Preserve current trusted-validator limits and response behavior.
-    Then review worker C extraction, a neutral ABI, and shell/scheduler integration.
+  - [x] Prove question echo and conditional response selection.
+    Preserve the bounded name scan, zero-ID rule, exact bytes, capacity behavior, and no-write rejection.
+    Add a Pulse-facing callback contract without assumed validator semantics.
+    Keep the stable aliasing domain and require separate arrays for Pulse.
+    See DR-0032.
+  - [ ] Review worker C extraction, a neutral ABI, and the actual EverParse bridge.
+    Then integrate the worker through an opt-in runtime lane.
+    Keep runtime-validator equivalence separate.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

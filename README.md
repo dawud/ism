@@ -113,7 +113,16 @@ Pulse requires separate owned arrays and preserves the source.
 The stable builders retain their existing aliasing domain.
 This slice does not extract or select the Pulse worker in any runtime lane.
 
-Question echo, EverParse integration, and worker C integration remain open.
+The question-worker proof slice adds exact question echo and conditional response selection.
+Both implementations use a shared model for the bounded name scan and response bytes.
+The stable copy contract retains overlapping buffers.
+Its exact-copy and source-preservation guarantees require disjoint buffers.
+Pulse requires separate owned arrays.
+
+The Pulse selector takes a source-preserving validator callback with an explicit question window.
+It does not call EverParse C yet.
+Proof clients supply fixed results without claiming DNS validity.
+Worker C extraction, the actual EverParse bridge, and runtime integration remain open.
 See [worker contract correspondence](docs/PULSE_MIGRATION_INVENTORY.md#m4-minimal-worker-contract-correspondence).
 
 The candidate gate does not invoke Rust or tolerate failed candidate checks. Artifacts and

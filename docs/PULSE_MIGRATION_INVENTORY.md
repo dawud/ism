@@ -53,7 +53,11 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/transport/DNS.QUIC.MsQuicIngress.fst` | verify+extract | Authenticated fragment liveness/length, context-buffer disjointness and mutation bounds; authentication/borrow tokens are unit | M3 shell bypasses legacy data wrapper via reviewed C ABI; full wrapper port remains M4; no stronger MsQuic claim |
 | `src/transport/DNS.QUIC.MsQuicEgress.fst` | verify+extract | Live response buffer, length bound, and exact descriptor pointer, ID, length, and FIN. No runtime completion proof. | Stable descriptor handoff remains. The send-enabled lane then obtains a Pulse descriptor and reservation. |
 | `src/transport/DNS.QUIC.MsQuicSendCompletion.fst` | verify+extract | Live descriptor and connection/table preconditions. Cleanup delegates to close. Runtime completion remains trusted. | Older lanes retain their completion paths. The send-enabled lane selects generated notification matching and reserved-context cleanup through trusted C. |
-| `src/concurrency/DNS.Worker.Minimal.fst` | verify+extract | Exact shared-model FORMERR and empty-NOERROR headers, result lengths, destination tails, and no-write rejection. Existing preconditions and question-echo bounds remain. | First Pulse worker proof slice preserves header behavior on separate arrays. Stable executable writes and runtime selection remain unchanged. |
+| `src/concurrency/DNS.Worker.Minimal.fst` | verify+extract | Exact header and question bytes, result lengths, tails, no-write rejection, and conditional selection. Exact copying requires disjoint buffers. | Stable preconditions and executable operations remain unchanged. The Pulse proof slice requires separate arrays. |
+| `src/concurrency/DNS.Worker.QuestionModel.fst` | verify | Bounded name scan, local eligibility, exact question bytes, and response selection conditional on an abstract validator decision. | Shared proof-only model. No DNS-validity theorem for validator success. |
+| `src/concurrency/DNS.Worker.QuestionModel.Tests.fst` | verify | Malformed names, length limits, zero-ID rejection, copying, tails, and conditional result correspondence. | Shared proof-only regressions. |
+| `migration/DNS.Migration.PulseWorkerQuestion.fst` | candidate-verify | Separate array ownership, exact scan and question output, source preservation, and conditional selection. Source-preserving validator callback with an explicit window. | Proof-only port. No assumed callback implementation, EverParse C call, or runtime selection. |
+| `migration/DNS.Migration.PulseWorkerQuestion.Tests.fst` | candidate-verify | Fixed-result validator clients, malformed requests, capacity limits, exact output, source preservation, and ownership rejection. | Test models only. No runtime-validator equivalence claim. |
 | `src/concurrency/DNS.Worker.MinimalModel.fst` | verify | Exact FORMERR and empty-NOERROR header bytes, result length, rejection, and unchanged tail. | Shared proof-only model for stable and Pulse builders. No extraction or runtime selection. |
 | `src/concurrency/DNS.Worker.MinimalModel.Tests.fst` | verify | Length limits, flag masks, counts, rejection, and tail preservation. | Shared proof-only regressions. |
 | `migration/DNS.Migration.PulseWorkerMinimal.fst` | candidate-verify | Separate owned arrays, exact modeled output, unchanged source and tail, and no writes on rejection. | First minimal-worker proof slice only. No extraction or runtime selection. |
@@ -190,14 +194,38 @@ An expected-failure client rejects source/destination aliasing.
 The implementation proves general contracts, not only the concrete client cases.
 The shared correspondence lemma proves equal result lengths and every output byte for two results with the same initial data.
 
-The focused gate is `candidate-worker-verify`.
-The full candidate gate requires all four new model and worker roots.
-Build guards exclude those roots from extraction and prevent runtime selection.
-Stable verification also includes both shared model files.
+DR-0032 extends this proof slice to the question-echo selector.
+Both implementations use `DNS.Worker.QuestionModel` for the name scan and conditional response bytes.
 
-Question echo, the EverParse boundary, worker C integration, and shell/scheduler ports remain open.
-This slice adds no admission, ownership axiom, external adapter, or trusted interface.
-It does not establish full DNS semantics, asynchronous lifetime safety, or toolchain promotion.
+| Obligation | Stable worker | Pulse worker |
+| --- | --- | --- |
+| Local eligibility | Zero ID, lengths 17 through 271, one question, no other records, and an exact bounded uncompressed name scan. | Same shared model. Neither local predicate establishes full DNS validity. |
+| Validator result | The trusted EverParse wrapper can return any byte. Zero means rejection. | A supplied callback returns a byte under an explicit result relation. No assumed implementation or C call. |
+| Validator window | Request offset 12, question length equal to name length plus four, within the request buffer. | Same window values over the owned array. The callback must preserve request bytes. |
+| Selection | Invalid ID or short header returns zero. Local or validator rejection selects FORMERR. Acceptance selects question NOERROR. | Same relation, conditional on the validator decision. |
+| Question output | Exact request length, masked flags, QDCOUNT one, other counts zero, exact question bytes, and unchanged destination tail. | Same shared model. |
+| Capacity rejection | A selected question returns zero if capacity is insufficient. There is no FORMERR fallback. Zero results preserve the heap. | Same selection and unchanged owned arrays. |
+| Ownership domain | No new preconditions. Exact copying and source preservation require disjoint byte buffers. | Separate owned arrays and truthful lengths. Source and compatible caller-framed resources remain unchanged. |
+| Correspondence | Same initial bytes and same validator decision imply equal lengths and output bytes. | No claim that two external validator calls return the same result. |
+
+The callback type has no assumed implementation.
+The callback contract specifies final bytes, not a trace of memory operations.
+Its result relation can be unconstrained.
+Fixed-result callbacks exist only in proof clients.
+They do not implement EverParse or add a DNS-validity assumption.
+
+Shared regressions cover malformed and maximum-length names, result limits, zero-ID rejection, exact copying, and destination tails.
+Pulse clients cover both validator outcomes, malformed headers, compression, trailing bytes, capacity limits, source preservation, and unrelated storage.
+Expected-failure clients reject aliased source/destination ownership and a validator that changes request bytes.
+
+The focused gate is `candidate-worker-verify`.
+It requires the shared stream proof for bounded copying and all eight worker proof roots.
+Build guards exclude the worker roots from extraction and runtime selection.
+Stable verification includes all four shared model files.
+
+Worker C extraction, the actual EverParse bridge, runtime integration, and shell/scheduler ports remain open.
+This slice adds no admission, ownership axiom, or external adapter.
+It does not establish full DNS semantics, runtime-validator equivalence, asynchronous lifetime safety, or toolchain promotion.
 
 ## M4 send ownership contract correspondence
 

@@ -1050,3 +1050,52 @@ Require an expected-failure client that attempts to pass one owned array as both
 **Trust and next work:** This slice adds no admission, ownership axiom, external adapter, or trusted interface.
 The question-echo selector and the EverParse boundary remain later work.
 Worker extraction, C integration, the remaining M4 ports, and M5 promotion remain open.
+
+## DR-0032: Prove Question Echo and Conditional Response Selection
+
+**Status:** Accepted (2026-10-12). This is a proof-only M4 slice. Stable defaults, toolchain pins, and runtime selection remain unchanged.
+
+**Decision:** Share `DNS.Worker.QuestionModel` between the stable worker and `DNS.Migration.PulseWorkerQuestion`.
+Prove the bounded name scan, exact question bytes, result lengths, destination tails, and no writes on rejection.
+Preserve the current count checks, zero-ID rule, flag masks, and response selection.
+
+The selector sends no response for a short header or a nonzero ID.
+It selects question NOERROR only after the local checks and a nonzero validator result.
+Otherwise, a zero-ID request can receive FORMERR.
+Insufficient capacity for a selected question returns zero, without a FORMERR fallback.
+The question builder accepts lengths from 17 through 271 and copies bytes 12 through the request end.
+It sets QDCOUNT to one and clears the other counts.
+
+**Contracts:** Preserve the stable preconditions and executable operations.
+Stable copying still permits overlapping buffers.
+Exact question copying and source preservation require disjoint source and destination buffers.
+Stable zero-result calls preserve the heap even when buffers overlap.
+Pulse requires separate owned arrays and truthful lengths.
+It preserves source bytes and compatible caller-framed resources.
+
+**Validator boundary:** The Pulse function takes a source-preserving validator callback.
+The callback receives the owned request array, a name length, offset 12, and the question length.
+Its contract requires a bounded window, a name length from 1 through 255, and four bytes after the name.
+The callback must return the same request bytes.
+The callback contract specifies final bytes, not a trace of memory operations.
+
+An explicit relation can describe its result.
+The unconstrained relation permits any byte result.
+
+This callback type has no assumed implementation and adds no axiom.
+It does not call the generated EverParse C wrapper yet.
+Fixed-result validators exist only in proof clients.
+They are test models, not substitutes for the runtime validator.
+The stable EverParse interface remains trusted and has no result-semantics refinement.
+
+The shared selector relation records an admissible validator decision.
+The correspondence lemma requires the same decision on both sides.
+It does not prove that two external validator calls agree or that validator success establishes DNS correctness.
+
+**Gates:** Require both shared models, both Pulse builders, and their proof clients through `candidate-worker-verify`.
+Keep all worker proof roots outside extraction and runtime selection.
+Check malformed names, count errors, trailing bytes, capacity limits, exact copying, source preservation, and ownership rejection.
+
+**Next work:** Review worker C extraction, a neutral ABI, and the actual EverParse bridge.
+Then integrate the worker through an opt-in runtime lane.
+Full DNS semantics, external-validator equivalence, asynchronous lifetimes, remaining M4 ports, and M5 promotion remain open.

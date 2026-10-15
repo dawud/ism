@@ -29,15 +29,20 @@ CANDIDATE_RESPONSE_FILES = src/transport/DNS.QUIC.ResponseModel.fst \
 
 CANDIDATE_WORKER_FILES = src/concurrency/DNS.Worker.MinimalModel.fst \
                          src/concurrency/DNS.Worker.MinimalModel.Tests.fst \
+                         src/concurrency/DNS.Worker.QuestionModel.fst \
+                         src/concurrency/DNS.Worker.QuestionModel.Tests.fst \
                          migration/DNS.Migration.PulseWorkerMinimal.fst \
-                         migration/DNS.Migration.PulseWorkerMinimal.Tests.fst
+                         migration/DNS.Migration.PulseWorkerMinimal.Tests.fst \
+                         migration/DNS.Migration.PulseWorkerQuestion.fst \
+                         migration/DNS.Migration.PulseWorkerQuestion.Tests.fst
 
 .PHONY: candidate-worker-verify
-candidate-worker-verify: candidate-toolchain-check
+candidate-worker-verify: candidate-stream-verify
 	@mkdir -p $(CANDIDATE_OBJ_DIR)/worker
 	@for f in $(CANDIDATE_WORKER_FILES); do \
 	  $(FSTAR_HOME)/bin/fstar.exe $(CANDIDATE_FSTAR_OPTS) \
 	    --odir $(CANDIDATE_OBJ_DIR)/worker --cache_dir $(CANDIDATE_OBJ_DIR)/worker \
+	    --include $(CANDIDATE_OBJ_DIR)/stream --include src/transport \
 	    --include src/concurrency $(addprefix --include ,$(PULSE_INCLUDE_DIRS)) \
 	    $$f || exit $$?; \
 	done

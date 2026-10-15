@@ -171,9 +171,13 @@ Execute these milestones in order, keeping the stable build available:
    The stable builders retain their preconditions and executable writes.
    Pulse requires separate owned arrays and preserves source bytes and compatible caller-framed resources.
 
-   The candidate gate requires the new proofs without extraction or runtime selection.
-   Next port the question-echo selector and its EverParse boundary.
-   Worker C integration, remaining shell boundaries, and other imperative surfaces follow.
+   DR-0032 adds the question-echo selector and a Pulse-facing validator callback contract.
+   The shared model covers exact question bytes, the bounded name scan, zero-ID rejection, and conditional NOERROR/FORMERR selection.
+   The callback must preserve request bytes.
+   No result-semantics axiom or generated-validator equivalence claim is part of this slice.
+
+   The candidate gate requires these proofs without worker extraction or runtime selection.
+   Worker C extraction, the actual EverParse bridge, and shell/scheduler integration follow.
    This does not complete M4 or promote the toolchain.
 
 5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,
