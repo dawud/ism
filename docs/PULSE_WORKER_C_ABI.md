@@ -1,0 +1,113 @@
+# Pulse worker C ABI
+
+## Scope
+
+The standalone archive contains the extracted Pulse minimal worker and a neutral C adapter.
+It does not select the worker in any runtime lane.
+Stable defaults and toolchain pins remain unchanged.
+
+The worker handles the existing zero-ID, uncompressed question-only subset.
+It returns exact question-echo NOERROR bytes, FORMERR bytes, or no response.
+It does not implement an authoritative or recursive DNS server.
+
+## Caller contract
+
+The public header is `migration/c/ism_pulse_worker.h`.
+It uses only standard C types.
+The ABI version is 1.
+
+Before calling `ism_pulse_worker_prepare`:
+
+1. Supply live request and destination storage.
+2. Supply truthful storage sizes.
+3. Keep the request length within the request storage size.
+4. Keep the writable capacity within the destination storage size.
+5. Keep the full declared storage ranges separate.
+6. Give the call exclusive access to both ranges.
+7. Preserve both allocations until the synchronous call returns.
+
+The adapter checks numeric bounds, address wrap, and range overlap.
+These checks assume the reviewed native flat-address target.
+They do not establish allocation provenance, actual allocation sizes, or exclusive ownership.
+
+The adapter accepts null pointers only for empty storage.
+It substitutes separate local bytes for empty arrays.
+The function does not retain pointers, allocate storage, create descriptors, or send packets.
+
+## Results
+
+| Condition | Result |
+|---|---|
+| Invalid descriptors, overlapping ranges, or wrapped ranges | Zero, without writes or a validator call |
+| Request shorter than 12 bytes or nonzero ID | Zero, without writes or a validator call |
+| Local eligibility failure or zero validator result | A 12-byte FORMERR response if capacity permits |
+| Eligible request and nonzero validator result | A question-echo NOERROR response if capacity permits |
+| Insufficient capacity for the selected response | Zero, without writes |
+
+Question eligibility requires a request length from 17 through 271.
+It requires QDCOUNT one, zero other counts, and an exact bounded uncompressed name followed by four question bytes.
+A valid question with insufficient capacity does not fall back to FORMERR.
+
+The function preserves the request.
+It preserves destination bytes after the returned length.
+A zero result preserves all destination bytes.
+The validator can run even when destination capacity is insufficient.
+
+## Validator bridge
+
+The generated Pulse selector accepts a callback.
+Its proof requires a bounded question window and unchanged request bytes.
+The contract describes final bytes, not a trace of memory operations.
+Its result relation does not establish DNS validity.
+
+The candidate adapter passes `ism_pulse_worker_validate_question` as this callback.
+The neutral callback header is `migration/c/ism_pulse_worker_validator.h`.
+The arguments contain the request base, name length, offset 12, and question length.
+The name length is from 1 through 255.
+The question length is the name length plus four.
+
+The stable build compiles `migration/c/ism_pulse_worker_everparse.c`.
+This adapter passes `request + offset` to `DnsprotocolCheckDnsUncompressedQuestion`.
+It converts the generated BOOLEAN result to zero or one.
+
+The bridge requires the callback preconditions.
+It does not independently establish pointer bounds.
+The generated validator and its error hook must preserve caller storage.
+The test error hook only counts errors.
+
+The candidate archive contains no validator implementation.
+Standalone candidate tests supply fixed-result callbacks for zero, one, and 255.
+The stable bridge gate links the actual generated EverParse implementation.
+Its test wrapper records calls and then invokes the real validator.
+Neither test callback enters a runtime archive.
+
+The C adapters remain trusted.
+No new F* admission, assumed implementation, or ownership axiom supports them.
+C tests supplement review but do not prove that raw pointers establish Pulse resources.
+Shared response correspondence still requires the same validator decision.
+The bridge does not prove runtime-validator equivalence or full DNS semantics.
+
+## Build and evidence
+
+Run `make candidate-check` in the pinned candidate image.
+The focused target is `make candidate-worker-c-smoke`.
+It requires worker proofs, strict extraction, direct C tests, and neutral ABI tests.
+KaRaMeL uses `-fparentheses` to satisfy strict C warnings without warning suppression.
+
+Run `make pulse-worker-everparse-check` in the pinned stable image.
+Use the same checkout and candidate lane.
+This gate requires stable extraction, which includes verification and separate EverParse generation.
+Only the candidate archive and neutral headers cross the compiler boundary.
+No candidate generated header, checked module, or KaRaMeL input enters the stable build.
+
+The worker manifest records source and product hashes, candidate pins, and the C target.
+It includes the bridge, schema, and stable container recipe as source inputs.
+Archive checks reject unexpected members, dependencies, and exports.
+The bridge check requires the actual generated wrapper symbol.
+Hashes detect accidental changes, not malicious provenance.
+
+Tests cover exact output, source and tail preservation, all flag bytes, name limits, malformed input, capacity failures, and invalid descriptors.
+The stable gate compares Pulse results with the extracted stable worker.
+It checks callback offsets, lengths, invocation counts, and actual validator rejection.
+
+Runtime selection, asynchronous lifetimes, remaining imperative ports, and stable promotion remain separate work.

@@ -1099,3 +1099,49 @@ Check malformed names, count errors, trailing bytes, capacity limits, exact copy
 **Next work:** Review worker C extraction, a neutral ABI, and the actual EverParse bridge.
 Then integrate the worker through an opt-in runtime lane.
 Full DNS semantics, external-validator equivalence, asynchronous lifetimes, remaining M4 ports, and M5 promotion remain open.
+
+## DR-0033: Extract the Pulse Worker and Connect EverParse
+
+**Status:** Accepted (2026-10-17). This standalone M4 slice leaves runtime selection and stable pins unchanged.
+
+**Decision:** Extract the two Pulse worker modules through the checked candidate pipeline.
+Keep proof clients outside extraction.
+Bundle the shared models and bounded-copy dependency with the worker.
+Use strict extraction and C warnings.
+Enable KaRaMeL parentheses instead of suppressing C warnings.
+
+Expose a neutral, synchronous ABI with explicit storage sizes, request length, and writable capacity.
+Require separate caller-owned arrays.
+Reject numeric bounds errors, wrapped addresses, and overlapping declared ranges.
+Use separate local bytes for empty arrays.
+Do not allocate storage, retain pointers, or create send descriptors.
+
+The result preserves the current selector behavior.
+Short headers and nonzero IDs produce no response.
+Local rejection or validator rejection selects FORMERR.
+Accepted questions select exact question echo.
+Insufficient capacity returns zero without a fallback.
+
+**Validator boundary:** Keep the existing source-preserving Pulse callback contract.
+The candidate archive imports a neutral callback symbol.
+The stable build supplies a C bridge to the separately generated EverParse wrapper.
+It passes the exact question window and converts BOOLEAN to zero or one.
+Candidate tests supply fixed results only outside the archive.
+
+Both C adapters remain trusted.
+The bridge relies on the bounded-window contract.
+The generated validator and error hook must preserve caller storage.
+No new F* assumption or ownership axiom supports this bridge.
+Neither C linkage nor differential tests establish validator semantics or runtime-validator equivalence.
+
+**Gates:** Require standalone worker C tests through `candidate-check`.
+Require the actual EverParse bridge and stable-worker comparison in CI.
+Keep compiler caches, generated headers, and KaRaMeL inputs separate.
+Check archive hashes, source hashes, pins, target, members, dependencies, and exports.
+Check the bridge object for the actual wrapper dependency.
+Test exact bytes, malformed input, capacity failures, source preservation, and invalid descriptors.
+
+**Next work:** Integrate this ABI into an opt-in runtime lane.
+Review worker dispatch, storage ownership, and response handoff before runtime selection.
+Remaining M4 ports and M5 promotion remain open.
+See [the worker ABI contract](PULSE_WORKER_C_ABI.md).

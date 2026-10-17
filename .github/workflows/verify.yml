@@ -109,12 +109,19 @@ jobs:
       - name: Build pinned Pulse image for mixed C integration
         run: docker build -t localhost/verified-dns-server:pulse-candidate -f Containerfile.candidate .
 
-      - name: Check Pulse proofs and test stream, table, response, and send archives
+      - name: Check Pulse proofs and standalone C archives
         run: |
           docker run --rm \
             --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -v "${PWD}:/workspace" \
             localhost/verified-dns-server:pulse-candidate
+
+      - name: Check the worker archive and the actual EverParse bridge
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "${PWD}:/workspace" \
+            localhost/verified-dns-server:latest make pulse-worker-everparse-check
 
       - name: Test C and live MsQuic with all four Pulse lanes
         run: |
@@ -141,6 +148,8 @@ jobs:
             dist/candidate-*/pulse-multiplexer/
             dist/candidate-*/pulse-response/
             dist/candidate-*/pulse-send/
+            dist/candidate-*/pulse-worker/
+            dist/pulse-worker-everparse-*/
 
   pulse-candidate:
     name: Pinned Pulse candidate (M1–M3, M4 table and response framing)
@@ -156,7 +165,7 @@ jobs:
       - name: Build pinned candidate image
         run: docker build -t localhost/verified-dns-server:pulse-candidate -f Containerfile.candidate .
 
-      - name: Check inventory, verify stream/table/response/send and pilots, test extracted C
+      - name: Check inventory, Pulse proofs, and extracted C
         run: |
           docker run --rm \
             --user "$(id -u):$(id -g)" \

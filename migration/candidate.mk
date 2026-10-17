@@ -48,6 +48,62 @@ candidate-worker-verify: candidate-stream-verify
 	done
 
 CANDIDATE_RESPONSE_C_DIR = $(CANDIDATE_DIST_DIR)/pulse-response
+CANDIDATE_WORKER_C_DIR = $(CANDIDATE_DIST_DIR)/pulse-worker
+CANDIDATE_WORKER_ARCHIVE = $(CANDIDATE_WORKER_C_DIR)/libism_pulse_worker.a
+CANDIDATE_WORKER_MODULES = DNS.QUIC.StreamModel DNS.Worker.MinimalModel DNS.Worker.QuestionModel DNS.Migration.PulseStream DNS.Migration.PulseWorkerMinimal DNS.Migration.PulseWorkerQuestion Pulse.Lib.Pervasives
+
+.PHONY: candidate-worker-extract
+candidate-worker-extract: candidate-worker-verify
+	@mkdir -p $(CANDIDATE_WORKER_C_DIR)
+	$(FSTAR_HOME)/bin/fstar.exe $(CANDIDATE_FSTAR_OPTS) --warn_error +250 \
+	  --cache_dir $(CANDIDATE_OBJ_DIR)/worker --odir $(CANDIDATE_WORKER_C_DIR) \
+	  --include $(CANDIDATE_OBJ_DIR)/stream --include src/transport --include src/concurrency \
+	  $(addprefix --include ,$(PULSE_INCLUDE_DIRS)) \
+	  --codegen krml --extract '$(CANDIDATE_WORKER_MODULES)' migration/DNS.Migration.PulseWorkerQuestion.fst
+	$(FSTAR_HOME)/bin/krml -tmpdir $(CANDIDATE_WORKER_C_DIR) -skip-compilation \
+	  -warn-error @2@4@15 -fparentheses \
+	  -bundle 'DNS.Migration.PulseWorkerQuestion=DNS.QUIC.StreamModel,DNS.Worker.MinimalModel,DNS.Worker.QuestionModel,DNS.Migration.PulseStream,DNS.Migration.PulseWorkerMinimal,DNS.Migration.PulseWorkerQuestion,Pulse.Lib.Pervasives' \
+	  $(CANDIDATE_WORKER_C_DIR)/out.krml
+	@test -s $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.c
+	@test -s $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.h
+
+.PHONY: candidate-worker-library candidate-worker-c-smoke pulse-worker-artifacts-check pulse-worker-everparse-check
+candidate-worker-library: candidate-worker-extract
+	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_WORKER_C_DIR) \
+	  -c $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.c -o $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.o
+	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_WORKER_C_DIR) \
+	  -c migration/c/ism_pulse_worker.c -o $(CANDIDATE_WORKER_C_DIR)/ism_pulse_worker.o
+	$(AR) rcs $(CANDIDATE_WORKER_ARCHIVE) $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.o $(CANDIDATE_WORKER_C_DIR)/ism_pulse_worker.o
+
+candidate-worker-c-smoke: candidate-worker-library
+	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_WORKER_C_DIR) -DISM_WORKER_DIRECT_TEST \
+	  migration/c/pulse_worker_smoke.c $(CANDIDATE_WORKER_ARCHIVE) -o $(CANDIDATE_WORKER_C_DIR)/pulse-worker-direct-smoke
+	$(CANDIDATE_WORKER_C_DIR)/pulse-worker-direct-smoke
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -I migration/c \
+	  migration/c/pulse_worker_smoke.c $(CANDIDATE_WORKER_ARCHIVE) -o $(CANDIDATE_WORKER_C_DIR)/pulse-worker-abi-smoke
+	$(CANDIDATE_WORKER_C_DIR)/pulse-worker-abi-smoke
+	python3 migration/check_worker_artifacts.py record --directory $(CANDIDATE_WORKER_C_DIR) --cc '$(CC)'
+
+PULSE_WORKER_CHECK_DIR = dist/pulse-worker-everparse-$(FSTAR_VERSION)
+pulse-worker-artifacts-check:
+	python3 migration/check_worker_artifacts.py check --directory $(CANDIDATE_WORKER_C_DIR) --cc '$(CC)'
+
+pulse-worker-everparse-check: extract pulse-worker-artifacts-check
+	@mkdir -p $(PULSE_WORKER_CHECK_DIR)
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -I migration/c \
+	  -I $(EVERPARSE_OUT_DIR) -I $(EVERPARSE_HOME)/src/3d/prelude \
+	  -c migration/c/ism_pulse_worker_everparse.c -o $(PULSE_WORKER_CHECK_DIR)/ism_pulse_worker_everparse.o
+	python3 migration/check_worker_artifacts.py bridge --object $(PULSE_WORKER_CHECK_DIR)/ism_pulse_worker_everparse.o
+	KRML_INCLUDEDIR="$$($(KRML_HOME)/krml -locate-include)"; \
+	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \
+	$(CC) $(C_SMOKE_CFLAGS) -I migration/c \
+	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
+	  migration/c/pulse_worker_everparse_smoke.c shell/link_krml_compat_stubs.c \
+	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_WORKER_CHECK_DIR)/ism_pulse_worker_everparse.o \
+	  $(CANDIDATE_WORKER_ARCHIVE) -Wl,--wrap=DnsprotocolCheckDnsUncompressedQuestion \
+	  -o $(PULSE_WORKER_CHECK_DIR)/pulse-worker-everparse-smoke
+	$(PULSE_WORKER_CHECK_DIR)/pulse-worker-everparse-smoke
+
 CANDIDATE_RESPONSE_ARCHIVE = $(CANDIDATE_RESPONSE_C_DIR)/libism_pulse_response.a
 CANDIDATE_RESPONSE_MODULES = DNS.QUIC.StreamModel DNS.QUIC.ResponseModel DNS.Migration.PulseStream DNS.Migration.PulseResponse Pulse.Lib.Pervasives
 
@@ -229,6 +285,8 @@ migration-inventory-check:
 	    src/transport/DNS.QUIC.TableModel.fst migration/DNS.Migration.PulseMultiplexer.fst \
 	    src/transport/DNS.QUIC.ResponseModel.fst migration/DNS.Migration.PulseResponse.fst \
 	    migration/DNS.Migration.PulseSend.fsti migration/DNS.Migration.PulseSend.fst \
+	    src/concurrency/DNS.Worker.MinimalModel.fst src/concurrency/DNS.Worker.QuestionModel.fst \
+	    migration/DNS.Migration.PulseWorkerMinimal.fst migration/DNS.Migration.PulseWorkerQuestion.fst \
 	  > $(CANDIDATE_DIST_DIR)/inventory.json.tmp
 	@mv $(CANDIDATE_DIST_DIR)/inventory.json.tmp $(CANDIDATE_DIST_DIR)/inventory.json
 	@echo "Migration inventory checked; see $(CANDIDATE_DIST_DIR)/inventory.json"
@@ -294,7 +352,7 @@ candidate-stream-c-smoke: candidate-stream-library
 	$(CANDIDATE_STREAM_C_DIR)/pulse-stream-smoke
 	python3 migration/check_stream_artifacts.py record --directory $(CANDIDATE_STREAM_C_DIR) --cc '$(CC)'
 
-candidate-check: migration-inventory-check candidate-c-smoke candidate-stream-c-smoke candidate-multiplexer-c-smoke candidate-response-c-smoke candidate-send-c-smoke
+candidate-check: migration-inventory-check candidate-c-smoke candidate-stream-c-smoke candidate-multiplexer-c-smoke candidate-response-c-smoke candidate-send-c-smoke candidate-worker-c-smoke
 
 # Run with the STABLE image after candidate-check has produced the archive.
 # Only C objects and the neutral ABI cross this boundary. A manifest rejects

@@ -46,13 +46,10 @@ Stable KaRaMeL is pinned to `11bb8e1ac2f720fb7144b9b768c7251526caa149`.
 Base-image and transitive package inputs are not fully locked, so this is not
 a claim of fully reproducible builds.
 
-The pinned candidate lane uses `Containerfile.candidate` and
-[`migration/toolchain.lock`](migration/toolchain.lock): F* `v2026.09.13`, its
-bundled KaRaMeL, and Z3 4.13.3. Its blocking CI job covers the shared stream/table/
-response models, real Pulse ingress/FIN, table, response-framing and sealed
-pending-send ownership proofs and regressions, the two original pilot proofs,
-and C extraction/compile/link/run of the stream, table, response and standalone
-send ports/ABIs and value pilot.
+The pinned candidate lane uses `Containerfile.candidate` and [the toolchain lock](migration/toolchain.lock).
+It pins F* `v2026.09.13`, bundled KaRaMeL, and Z3 4.13.3.
+Its blocking CI job checks shared models, real Pulse ports, proof regressions, and both original pilots.
+The C gates cover ingress, tables, response framing, send ownership, the standalone worker, and the value pilot.
 
 The stable CI job tests four opt-in lanes with differential, audit, callback, and live MsQuic tests.
 They select ingress, then table operations, then response framing, then send ownership.
@@ -95,10 +92,10 @@ podman run --rm \
 
 The default command is `make candidate-check`.
 It checks tool identities, the source inventory, shared models, Pulse implementations, proof clients, and both pilots.
-It extracts the stream, table, response, and send ports and the value pilot to C.
+It extracts the stream, table, response, send, and worker ports and the value pilot to C.
 It compiles and runs their smoke tests.
 It records checked C archives and source/product manifests for the mixed gates.
-The new minimal-worker roots remain proof-only.
+The worker now has strict C extraction and a standalone neutral ABI.
 
 The response and send APIs have ownership proofs, standalone C/ABI checks, and separate opt-in runtime lanes.
 The send API permits unrelated guarded table operations while protecting the pending response and reserved context.
@@ -111,7 +108,7 @@ The minimal-worker proof slice covers FORMERR and empty-NOERROR construction aga
 The stable and Pulse builders prove exact headers, result lengths, destination tails, and no-write rejection.
 Pulse requires separate owned arrays and preserves the source.
 The stable builders retain their existing aliasing domain.
-This slice does not extract or select the Pulse worker in any runtime lane.
+No runtime lane selects the Pulse worker yet.
 
 The question-worker proof slice adds exact question echo and conditional response selection.
 Both implementations use a shared model for the bounded name scan and response bytes.
@@ -120,15 +117,23 @@ Its exact-copy and source-preservation guarantees require disjoint buffers.
 Pulse requires separate owned arrays.
 
 The Pulse selector takes a source-preserving validator callback with an explicit question window.
-It does not call EverParse C yet.
 Proof clients supply fixed results without claiming DNS validity.
-Worker C extraction, the actual EverParse bridge, and runtime integration remain open.
+The stable bridge gate links the actual EverParse validator and compares the Pulse worker with the stable worker.
+Validator semantics and runtime-validator equivalence remain open.
+See [the worker ABI contract](docs/PULSE_WORKER_C_ABI.md).
 See [worker contract correspondence](docs/PULSE_MIGRATION_INVENTORY.md#m4-minimal-worker-contract-correspondence).
 
 The candidate gate does not invoke Rust or tolerate failed candidate checks. Artifacts and
 provenance are isolated under `obj/candidate-v2026.09.13/` and
 `dist/candidate-v2026.09.13/`; stable output paths remain unchanged. Use the
 shared SELinux label `:z` when running multiple lanes on the same checkout.
+
+Run the standalone worker bridge gate in the pinned stable image:
+
+```bash
+podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
+  localhost/verified-dns-server:latest make pulse-worker-everparse-check
+```
 
 Then run the integrated lane in the **stable** image, on the same checkout:
 

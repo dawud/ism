@@ -13,6 +13,7 @@ from check_stream_artifacts import SOURCES, PRODUCTS, digest, validate, check_se
 import check_table_artifacts as table_checks
 import check_response_artifacts as response_checks
 import check_send_artifacts as send_checks
+import check_worker_artifacts as worker_checks
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -239,7 +240,7 @@ class MakeTests(unittest.TestCase):
         self.assertNotIn("candidate-multiplexer-extract", commands)
         self.assertNotIn("-DISM_USE_PULSE_TABLE=1", self.dry_run("pulse-integration-check"))
 
-    def test_worker_proof_slice_is_required_and_not_extracted(self):
+    def test_worker_proofs_and_extraction_are_required_without_runtime_selection(self):
         commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
         loop = next(line for line in commands.splitlines()
                     if line.startswith("for f in src/concurrency/DNS.Worker.MinimalModel.fst"))
@@ -267,7 +268,10 @@ class MakeTests(unittest.TestCase):
         candidate_extracted = inventory.split("--candidate-extracted ", 1)[1]
         for name in roots:
             self.assertNotIn(name, stable_extracted)
-            self.assertNotIn(name, candidate_extracted)
+            if name.endswith(".Tests.fst"):
+                self.assertNotIn(name, candidate_extracted)
+            else:
+                self.assertIn(name, candidate_extracted)
         for name in roots[:4]:
             self.assertIn(name, self.dry_run("verify"))
         self.assertIn("-fsopt --include -fsopt src/concurrency", self.dry_run("extract"))
@@ -275,6 +279,30 @@ class MakeTests(unittest.TestCase):
                        "pulse-response-integration-check", "pulse-send-integration-check"):
             self.assertNotIn("PulseWorkerMinimal", self.dry_run(target))
             self.assertNotIn("PulseWorkerQuestion", self.dry_run(target))
+
+    def test_worker_c_gate_is_strict_and_separate_from_everparse(self):
+        commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
+        for expected in ("pulse-worker-direct-smoke", "pulse-worker-abi-smoke",
+                         "ism_pulse_worker.c", "check_worker_artifacts.py record"):
+            self.assertIn(expected, commands)
+        extraction = self.dry_run("candidate-worker-extract", "FSTAR_HOME=/candidate")
+        for expected in ("--warn_error +250", "-warn-error @2@4@15", "-fparentheses",
+                         "--codegen krml", "pulse-worker/out.krml"):
+            self.assertIn(expected, extraction)
+        for forbidden in ("--lax", "--no_cmi", "rustc", "ism_pulse_worker_everparse.c",
+                          "-Wno-parentheses", "DNSProtocolWrapper.c"):
+            self.assertNotIn(forbidden, extraction)
+        self.assertNotIn("ism_pulse_worker_everparse.c", commands)
+
+    def test_worker_bridge_uses_stable_generation_and_neutral_archive_only(self):
+        commands = self.dry_run("pulse-worker-everparse-check")
+        for expected in ("everparse.sh", "DNSProtocolWrapper.c", "ism_pulse_worker_everparse.c",
+                         "check_worker_artifacts.py check", "check_worker_artifacts.py bridge",
+                         "pulse_worker_everparse_smoke.c", "libism_pulse_worker.a"):
+            self.assertIn(expected, commands)
+        for forbidden in ("DNS_Migration_PulseWorkerQuestion.c", "candidate-worker-extract",
+                          "-DISM_USE_PULSE_WORKER", "pulse_worker_smoke.c"):
+            self.assertNotIn(forbidden, commands)
 
     def test_response_proofs_are_required_and_focused_gate_remains_proof_only(self):
         commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
@@ -795,6 +823,93 @@ class SendHandoffTests(unittest.TestCase):
                 wrong[index].add(symbol)
                 with self.assertRaisesRegex(ValueError, "legacy completion"):
                     send_checks.check_selection(*wrong)
+
+
+class WorkerHandoffTests(unittest.TestCase):
+    def setUp(self):
+        import json
+        self.temp = tempfile.TemporaryDirectory(prefix="ism-worker-handoff-test-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.output = self.root / "output"
+        self.output.mkdir()
+        for name in worker_checks.SOURCES:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("test source")
+        (self.root / "migration/toolchain.lock").write_text(LOCK.read_text())
+        for name in worker_checks.PRODUCTS:
+            (self.output / name).write_text("test product")
+        self.report = dict(abi=1, c_target="test-target", lock=read_lock(LOCK),
+            sources={name: digest(self.root / name) for name in worker_checks.SOURCES},
+            products={name: digest(self.output / name) for name in worker_checks.PRODUCTS})
+        self.manifest = self.output / worker_checks.MANIFEST
+        self.manifest.write_text(json.dumps(self.report))
+
+    def run_check(self, target="test-target"):
+        with patch("check_worker_artifacts.check_archive"):
+            return validate(self.root, self.output, target, **worker_checks.options())
+
+    def test_matching_worker_manifest_passes(self):
+        self.assertEqual(self.run_check()["abi"], 1)
+
+    def test_changed_worker_bridge_schema_or_archive_fails(self):
+        for name in ("migration/c/ism_pulse_worker_everparse.c", "everparse/DNSProtocol.3d",
+                     "migration/c/ism_pulse_worker_validator.h", "Containerfile"):
+            path = self.root / name
+            before = path.read_text()
+            path.write_text("changed")
+            with self.assertRaisesRegex(ValueError, "Stale or changed"):
+                self.run_check()
+            path.write_text(before)
+        (self.output / "libism_pulse_worker.a").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "Stale or changed"):
+            self.run_check()
+
+    def test_wrong_target_or_missing_product_fails(self):
+        import json
+        with self.assertRaisesRegex(ValueError, "target mismatch"):
+            self.run_check("foreign-target")
+        del self.report["products"][worker_checks.PRODUCTS[0]]
+        self.manifest.write_text(json.dumps(self.report))
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            self.run_check()
+
+    def test_archive_requires_real_worker_and_external_callback(self):
+        members = "DNS_Migration_PulseWorkerQuestion.o\nism_pulse_worker.o\n"
+        exports = "\n".join("0000 T " + name for name in worker_checks.EXPORTS)
+        def output(args, **kwargs):
+            return members if args[0] == "ar" else exports
+        with patch("check_worker_artifacts.subprocess.check_output", side_effect=output), \
+                patch("check_stream_artifacts.undefined_symbols", return_value={"ism_pulse_worker_validate_question"}):
+            worker_checks.check_archive(self.output)
+        with patch("check_worker_artifacts.subprocess.check_output", side_effect=output), \
+                patch("check_stream_artifacts.undefined_symbols", return_value=set()):
+            with self.assertRaisesRegex(ValueError, "Missing worker validator"):
+                worker_checks.check_archive(self.output)
+        exports += "\n0000 T ism_pulse_worker_validate_question"
+        with patch("check_worker_artifacts.subprocess.check_output", side_effect=output), \
+                patch("check_stream_artifacts.undefined_symbols", return_value={"ism_pulse_worker_validate_question"}):
+            with self.assertRaisesRegex(ValueError, "exports"):
+                worker_checks.check_archive(self.output)
+
+    def test_archive_rejects_test_members_and_missing_primitives(self):
+        with patch("check_worker_artifacts.subprocess.check_output", return_value="test_validator.o\n"):
+            with self.assertRaisesRegex(ValueError, "archive members"):
+                worker_checks.check_archive(self.output)
+        members = "DNS_Migration_PulseWorkerQuestion.o\nism_pulse_worker.o\n"
+        with patch("check_worker_artifacts.subprocess.check_output", return_value=members), \
+                patch("check_stream_artifacts.undefined_symbols", return_value={
+                    "ism_pulse_worker_validate_question", "Pulse_Lib_Reference_op_Bang"}):
+            with self.assertRaisesRegex(ValueError, "runtime dependencies"):
+                worker_checks.check_archive(self.output)
+
+    def test_bridge_requires_actual_wrapper_without_test_dependencies(self):
+        worker_checks.check_bridge({"DnsprotocolCheckDnsUncompressedQuestion"})
+        with self.assertRaisesRegex(ValueError, "Missing EverParse"):
+            worker_checks.check_bridge(set())
+        with self.assertRaisesRegex(ValueError, "Unexpected EverParse"):
+            worker_checks.check_bridge({"DnsprotocolCheckDnsUncompressedQuestion", "test_validator"})
 
 
 if __name__ == "__main__":

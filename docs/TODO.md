@@ -147,8 +147,11 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Add a Pulse-facing callback contract without assumed validator semantics.
     Keep the stable aliasing domain and require separate arrays for Pulse.
     See DR-0032.
-  - [ ] Review worker C extraction, a neutral ABI, and the actual EverParse bridge.
-    Then integrate the worker through an opt-in runtime lane.
+  - [x] Extract the worker to C with a neutral ABI and the actual EverParse bridge.
+    Keep compiler inputs separate and require source/product manifests.
+    Add direct C, neutral ABI, and stable-worker comparison gates.
+    See DR-0033 and [the worker ABI contract](PULSE_WORKER_C_ABI.md).
+  - [ ] Integrate the worker through an opt-in runtime lane.
     Keep runtime-validator equivalence separate.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining

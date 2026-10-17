@@ -176,8 +176,11 @@ Execute these milestones in order, keeping the stable build available:
    The callback must preserve request bytes.
    No result-semantics axiom or generated-validator equivalence claim is part of this slice.
 
-   The candidate gate requires these proofs without worker extraction or runtime selection.
-   Worker C extraction, the actual EverParse bridge, and shell/scheduler integration follow.
+   The candidate gate requires the worker proofs and standalone C tests without runtime selection.
+   The worker now has strict C extraction and a standalone neutral ABI.
+   The stable bridge gate links the actual EverParse validator and compares the Pulse worker with the stable worker.
+   No runtime lane selects the Pulse worker yet.
+   See [the worker ABI contract](PULSE_WORKER_C_ABI.md).
    This does not complete M4 or promote the toolchain.
 
 5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,
