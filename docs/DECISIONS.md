@@ -1178,3 +1178,49 @@ Validator semantics, callback routing, truthful release, serialization, and name
 No new F* axiom or admission supports this integration.
 Remaining M4 ports and M5 promotion remain open.
 See [the worker integration review](PULSE_WORKER_INTEGRATION.md).
+
+## DR-0035: Select Pulse Header-Only Worker Helpers
+
+**Status:** Accepted (2026-10-18). This M4 slice extends the existing worker lane without changing stable defaults or toolchain pins.
+
+**Decision:** Add neutral ABI functions for FORMERR and empty-NOERROR construction.
+Advance the worker ABI to version 2.
+Keep the existing question-selector signature and semantics.
+Require matching ABI versions, current source/product manifests, and the new generated exports.
+
+Extract the header builders as a separate public C bundle.
+Place the shared Pulse helper in that bundle to avoid a dependency cycle.
+Retain strict extraction and C warnings.
+Do not change F* implementations, contracts, or proof roots.
+
+Select the two builders through all four direct and scheduler-style header helpers.
+Reuse the worker adapter for bounded first-match lookup, Processing checks, embedded storage, and response separation.
+All six minimal-response helpers reject pending sends and retired connections.
+The default and earlier four lanes retain their Low* header helpers.
+
+**Semantics and domain:** Header-only builders echo both request ID bytes, including nonzero IDs.
+They require at least 12 request bytes and 12 destination bytes for success.
+They write exact flag masks, clear counts, return 12, and preserve the destination tail.
+They do not scan questions or invoke EverParse.
+The runtime transport retains the question selector and its zero-ID rule.
+
+The Pulse API requires separate storage.
+The shell also rejects response overlap with the entire connection.
+These restrictions exclude aliases that stable header helpers can accept.
+Pending-send rejection also narrows the direct-call domain compared with the earlier send lane.
+Differential correspondence applies to separate storage with no pending send.
+Stable contracts and executable behavior remain unchanged.
+
+**Gates:** Test direct generated APIs, all neutral APIs, and all six shell entry points.
+Check nonzero IDs, exact bytes, capacities, tails, source preservation, invalid descriptors, and zero validator calls for header builders.
+Require each generated object and exported function.
+Reject all six legacy response dependencies in selected objects.
+Test pending-buffer protection and reuse after matching completion.
+Retain all earlier lanes and C/MsQuic gates.
+
+**Trust and next work:** The C adapters remain trusted.
+Numeric checks do not prove pointer liveness, allocation provenance, or exclusive ownership.
+No new admission, assumed validator semantics, or ownership axiom supports this change.
+Full-worker, rich scheduler, parser-buffer, cache, and compatibility ports remain M4 work.
+M5 promotion remains open.
+See [the worker ABI contract](PULSE_WORKER_C_ABI.md) and [integration review](PULSE_WORKER_INTEGRATION.md).

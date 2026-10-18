@@ -305,6 +305,9 @@ ism_shell_process_ready_stream(
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (ism_pulse_shell_send_locked(conn, stream_id)) return 0;
 #endif
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+  return ism_pulse_shell_worker_prepare_error(conn, stream_id, response_buffer, response_capacity);
+#else
   return
     DNS_ShellBoundary_process_ready_stream_for_response(
       &conn->ctx,
@@ -312,6 +315,7 @@ ism_shell_process_ready_stream(
       response_capacity,
       stream_id
     );
+#endif
 }
 
 uint32_t
@@ -325,6 +329,9 @@ ism_shell_process_ready_stream_empty_response(
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (ism_pulse_shell_send_locked(conn, stream_id)) return 0;
 #endif
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+  return ism_pulse_shell_worker_prepare_empty_noerror(conn, stream_id, response_buffer, response_capacity);
+#else
   return
     DNS_ShellBoundary_process_ready_stream_for_empty_response(
       &conn->ctx,
@@ -332,6 +339,7 @@ ism_shell_process_ready_stream_empty_response(
       response_capacity,
       stream_id
     );
+#endif
 }
 
 uint32_t
@@ -369,6 +377,9 @@ ism_shell_dispatch_ready_stream(
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (ism_pulse_shell_send_locked(conn, stream_id)) return 0;
 #endif
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+  return ism_pulse_shell_worker_prepare_error(conn, stream_id, response_buffer, response_capacity);
+#else
   return
     DNS_ShellBoundary_dispatch_ready_stream_for_response_via_scheduler(
       &conn->ctx,
@@ -376,6 +387,7 @@ ism_shell_dispatch_ready_stream(
       response_capacity,
       stream_id
     );
+#endif
 }
 
 uint32_t
@@ -389,6 +401,9 @@ ism_shell_dispatch_ready_stream_empty_response(
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (ism_pulse_shell_send_locked(conn, stream_id)) return 0;
 #endif
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+  return ism_pulse_shell_worker_prepare_empty_noerror(conn, stream_id, response_buffer, response_capacity);
+#else
   return
     DNS_ShellBoundary_dispatch_ready_stream_for_empty_response_via_scheduler(
       &conn->ctx,
@@ -396,6 +411,7 @@ ism_shell_dispatch_ready_stream_empty_response(
       response_capacity,
       stream_id
     );
+#endif
 }
 
 uint32_t

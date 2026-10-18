@@ -18,6 +18,9 @@ typedef struct {
   uint8_t response[64], send[64], scratch[64];
 } Fixture;
 static Fixture f, saved;
+static uint32_t (*header_ops[])(ism_shell_connection *, uint64_t, uint8_t *, uint32_t) = {
+  ism_shell_process_ready_stream, ism_shell_dispatch_ready_stream,
+  ism_shell_process_ready_stream_empty_response, ism_shell_dispatch_ready_stream_empty_response};
 
 uint32_t __wrap_ism_pulse_worker_prepare(uint8_t *request, size_t request_capacity,
   uint32_t length, uint8_t *destination, size_t destination_capacity, uint32_t capacity)
@@ -116,10 +119,25 @@ static void scenario(unsigned mode, bool drop, bool fail)
       &f.adapter.connection, 8, f.send + first.length, 1) == 0);
     CHECK(ism_shell_dispatch_ready_stream_validated_minimal_response(
       &f.adapter.connection, 4, f.scratch, sizeof f.scratch) == 0);
+    for (unsigned op = 0; op < sizeof header_ops / sizeof header_ops[0]; ++op) {
+      CHECK(header_ops[op](&f.adapter.connection, 8, f.send, sizeof f.send) == 0);
+      CHECK(header_ops[op](&f.adapter.connection, 8, f.send + first.length, sizeof f.send - first.length) == 0);
+      CHECK(header_ops[op](&f.adapter.connection, 4, f.scratch, sizeof f.scratch) == 0);
+    }
     CHECK(worker_calls == 1 && memcmp(&f, &saved, sizeof f) == 0);
     CHECK(ism_shell_event_queue_enqueue_send_notification(&f.queue, first, drop));
     CHECK(ism_shell_event_queue_dispatch_one(&f.queue, &f.adapter));
     CHECK(!f.adapter.send_in_flight && !f.adapter.connection.send_pending);
+    for (unsigned op = 0; op < sizeof header_ops / sizeof header_ops[0]; ++op) {
+      uint8_t header[64] = {0};
+      memset(f.scratch, 0xa5, sizeof f.scratch);
+      memset(header, 0xa5, sizeof header);
+      memset(header, 0, 12);
+      header[2] = 0x81;
+      header[3] = op < 2 ? 1 : 0;
+      CHECK(header_ops[op](&f.adapter.connection, 8, f.scratch, sizeof f.scratch) == 12);
+      CHECK(memcmp(header, f.scratch, sizeof header) == 0);
+    }
     ready(8);
     CHECK(worker_calls == 2 && sends == 2 && f.adapter.send_in_flight);
     CHECK(!ism_msquic_adapter_on_send_notification(&f.adapter, first, false));

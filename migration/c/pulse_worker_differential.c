@@ -6,18 +6,36 @@
 void legacy_ism_shell_connection_init(ism_shell_connection *);
 DNS_QUIC_StreamMapping_stream_context *legacy_ism_shell_open_stream(ism_shell_connection *, uint64_t);
 uint8_t legacy_ism_shell_dispatch_stream_reset(ism_shell_connection *, uint64_t);
+uint32_t legacy_ism_shell_process_ready_stream(ism_shell_connection *, uint64_t, uint8_t *, uint32_t);
+uint32_t legacy_ism_shell_dispatch_ready_stream(ism_shell_connection *, uint64_t, uint8_t *, uint32_t);
+uint32_t legacy_ism_shell_process_ready_stream_empty_response(ism_shell_connection *, uint64_t, uint8_t *, uint32_t);
+uint32_t legacy_ism_shell_dispatch_ready_stream_empty_response(ism_shell_connection *, uint64_t, uint8_t *, uint32_t);
 uint32_t legacy_ism_shell_process_ready_stream_validated_minimal_response(
   ism_shell_connection *, uint64_t, uint8_t *, uint32_t);
 uint32_t legacy_ism_shell_dispatch_ready_stream_validated_minimal_response(
   ism_shell_connection *, uint64_t, uint8_t *, uint32_t);
 uint32_t __real_ism_pulse_worker_prepare(uint8_t *, size_t, uint32_t, uint8_t *, size_t, uint32_t);
+uint32_t __real_ism_pulse_worker_prepare_error(uint8_t *, size_t, uint32_t, uint8_t *, size_t, uint32_t);
+uint32_t __real_ism_pulse_worker_prepare_empty_noerror(uint8_t *, size_t, uint32_t, uint8_t *, size_t, uint32_t);
+uint8_t __real_ism_pulse_worker_validate_question(uint8_t *, uint32_t, uint32_t, uint32_t);
 uint32_t __real_ism_pulse_worker_abi_version(void);
+
+typedef uint32_t (*operation)(ism_shell_connection *, uint64_t, uint8_t *, uint32_t);
+static operation old_ops[] = {legacy_ism_shell_process_ready_stream_validated_minimal_response,
+  legacy_ism_shell_dispatch_ready_stream_validated_minimal_response,
+  legacy_ism_shell_process_ready_stream, legacy_ism_shell_dispatch_ready_stream,
+  legacy_ism_shell_process_ready_stream_empty_response, legacy_ism_shell_dispatch_ready_stream_empty_response};
+static operation new_ops[] = {ism_shell_process_ready_stream_validated_minimal_response,
+  ism_shell_dispatch_ready_stream_validated_minimal_response,
+  ism_shell_process_ready_stream, ism_shell_dispatch_ready_stream,
+  ism_shell_process_ready_stream_empty_response, ism_shell_dispatch_ready_stream_empty_response};
 
 static ism_shell_connection baseline, candidate, saved_baseline, saved_candidate;
 static uint8_t output[WORKER_STORAGE + 2], old_output[WORKER_STORAGE + 2];
 static uint8_t expected[WORKER_STORAGE + 2];
 static uint8_t *wanted_request;
 static uint32_t wanted_length, wanted_capacity, calls;
+static unsigned wanted_mode, validator_calls;
 static unsigned comparisons;
 static bool wrong_version;
 
@@ -26,15 +44,46 @@ uint32_t __wrap_ism_pulse_worker_abi_version(void)
   return __real_ism_pulse_worker_abi_version() + (wrong_version ? 1 : 0);
 }
 
-uint32_t __wrap_ism_pulse_worker_prepare(uint8_t *request, size_t request_capacity,
+static void observe(unsigned mode, uint8_t *request, size_t request_capacity,
   uint32_t length, uint8_t *destination, size_t destination_capacity, uint32_t capacity)
 {
+  CHECK(mode == wanted_mode);
   CHECK(request == wanted_request && request_capacity == ISM_SHELL_STREAM_BUFFER_SIZE);
   CHECK(length == wanted_length && capacity == wanted_capacity && destination_capacity == capacity);
   CHECK(destination == output + 1);
   ++calls;
+}
+
+uint32_t __wrap_ism_pulse_worker_prepare(uint8_t *request, size_t request_capacity,
+  uint32_t length, uint8_t *destination, size_t destination_capacity, uint32_t capacity)
+{
+  observe(0, request, request_capacity, length, destination, destination_capacity, capacity);
   return __real_ism_pulse_worker_prepare(request, request_capacity, length,
                                         destination, destination_capacity, capacity);
+}
+
+uint32_t __wrap_ism_pulse_worker_prepare_error(uint8_t *request, size_t request_capacity,
+  uint32_t length, uint8_t *destination, size_t destination_capacity, uint32_t capacity)
+{
+  observe(1, request, request_capacity, length, destination, destination_capacity, capacity);
+  return __real_ism_pulse_worker_prepare_error(request, request_capacity, length,
+                                               destination, destination_capacity, capacity);
+}
+
+uint32_t __wrap_ism_pulse_worker_prepare_empty_noerror(uint8_t *request, size_t request_capacity,
+  uint32_t length, uint8_t *destination, size_t destination_capacity, uint32_t capacity)
+{
+  observe(2, request, request_capacity, length, destination, destination_capacity, capacity);
+  return __real_ism_pulse_worker_prepare_empty_noerror(request, request_capacity, length,
+                                                       destination, destination_capacity, capacity);
+}
+
+uint8_t __wrap_ism_pulse_worker_validate_question(uint8_t *request, uint32_t name_length,
+                                                uint32_t offset, uint32_t length)
+{
+  CHECK(wanted_mode == 0);
+  ++validator_calls;
+  return __real_ism_pulse_worker_validate_question(request, name_length, offset, length);
 }
 
 static void compare_ready(uint64_t id, uint32_t capacity)
@@ -48,22 +97,21 @@ static void compare_ready(uint64_t id, uint32_t capacity)
   wanted_capacity = capacity;
   memcpy(&saved_baseline, &baseline, sizeof baseline);
   memcpy(&saved_candidate, &candidate, sizeof candidate);
-  typedef uint32_t (*operation)(ism_shell_connection *, uint64_t, uint8_t *, uint32_t);
-  operation old_ops[] = {legacy_ism_shell_process_ready_stream_validated_minimal_response,
-                        legacy_ism_shell_dispatch_ready_stream_validated_minimal_response};
-  operation new_ops[] = {ism_shell_process_ready_stream_validated_minimal_response,
-                        ism_shell_dispatch_ready_stream_validated_minimal_response};
-  for (unsigned op = 0; op < 2; ++op) {
+  for (unsigned op = 0; op < sizeof new_ops / sizeof new_ops[0]; ++op) {
+    wanted_mode = op / 2;
     memset(output, 0xa5, sizeof output);
     memcpy(old_output, output, sizeof output);
     memcpy(expected, output, sizeof output);
-    uint32_t want = ready ? expected_response(wanted_request, wanted_length, capacity,
-      eligible_name(wanted_request, wanted_length) != 0, expected + 1) : 0;
-    calls = 0;
+    uint32_t want = !ready ? 0 : wanted_mode == 0 ? expected_response(wanted_request, wanted_length, capacity,
+      eligible_name(wanted_request, wanted_length) != 0, expected + 1) :
+      expected_header(wanted_request, wanted_length, capacity, wanted_mode == 1, expected + 1);
+    calls = validator_calls = 0;
     uint32_t old = old_ops[op](&baseline, id, old_output + 1, capacity);
-    CHECK(calls == 0);
+    CHECK(calls == 0 && validator_calls == 0);
     uint32_t now = new_ops[op](&candidate, id, output + 1, capacity);
     CHECK(old == want && now == want && calls == (uint32_t)ready);
+    CHECK(validator_calls == (unsigned)(ready && wanted_mode == 0 &&
+      eligible_name(wanted_request, wanted_length) != 0));
     CHECK(memcmp(output, expected, sizeof output) == 0);
     CHECK(memcmp(old_output, expected, sizeof output) == 0);
     CHECK(memcmp(&baseline, &saved_baseline, sizeof baseline) == 0);
@@ -116,8 +164,12 @@ static void reject(ism_shell_connection *connection, uint8_t *destination, uint3
   memcpy(&saved_candidate, &candidate, sizeof candidate);
   memset(output, 0xa5, sizeof output);
   memcpy(expected, output, sizeof output);
-  calls = 0;
-  CHECK(ism_pulse_shell_worker_prepare(connection, 4, destination, capacity) == 0);
+  calls = validator_calls = 0;
+  operation adapters[] = {ism_pulse_shell_worker_prepare, ism_pulse_shell_worker_prepare_error,
+                          ism_pulse_shell_worker_prepare_empty_noerror};
+  for (unsigned i = 0; i < sizeof adapters / sizeof adapters[0]; ++i)
+    CHECK(adapters[i](connection, 4, destination, capacity) == 0);
+  CHECK(validator_calls == 0);
   CHECK(calls == 0 && memcmp(output, expected, sizeof output) == 0);
   CHECK(memcmp(&candidate, &saved_candidate, sizeof candidate) == 0);
 }
@@ -149,8 +201,8 @@ static void rejection(void)
   for (unsigned i = 0; i < 2; ++i) {
     candidate.send_descriptor.notification.stream_id = i == 0 ? 4 : 8;
     reject(&candidate, output + 1, WORKER_STORAGE);
-    CHECK(ism_shell_process_ready_stream_validated_minimal_response(&candidate, 4, output + 1, WORKER_STORAGE) == 0);
-    CHECK(ism_shell_dispatch_ready_stream_validated_minimal_response(&candidate, 4, output + 1, WORKER_STORAGE) == 0);
+    for (unsigned op = 0; op < sizeof new_ops / sizeof new_ops[0]; ++op)
+      CHECK(new_ops[op](&candidate, 4, output + 1, WORKER_STORAGE) == 0);
     CHECK(calls == 0 && memcmp(&candidate, &saved_candidate, sizeof candidate) == 0);
     CHECK(memcmp(output, expected, sizeof output) == 0);
   }

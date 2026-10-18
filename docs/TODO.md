@@ -155,9 +155,13 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Select both question-selector shell entry points and the actual EverParse bridge.
     Check storage separation, stream states, pending sends, queued handoff, and compiled selection.
     Retain all earlier lanes and C/MsQuic gates.
-    Header-only helpers remain Low*.
     Keep runtime-validator equivalence separate.
     See DR-0034 and [the worker integration review](PULSE_WORKER_INTEGRATION.md).
+  - [x] Select the Pulse header-only builders in the existing worker lane.
+    Add worker ABI version 2 and select all four FORMERR/empty-NOERROR shell helpers.
+    Preserve ID echo, header masks, tails, and no-write rejection without invoking EverParse.
+    Document the separate-storage requirement and apply the pending-send guard to all six response helpers.
+    See DR-0035.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

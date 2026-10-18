@@ -283,7 +283,8 @@ class MakeTests(unittest.TestCase):
     def test_worker_c_gate_is_strict_and_separate_from_everparse(self):
         commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
         for expected in ("pulse-worker-direct-smoke", "pulse-worker-abi-smoke",
-                         "ism_pulse_worker.c", "check_worker_artifacts.py record"):
+                         "ism_pulse_worker.c", "DNS_Migration_PulseWorkerMinimal.c",
+                         "DNS_Migration_PulseWorkerMinimal.o", "check_worker_artifacts.py record"):
             self.assertIn(expected, commands)
         extraction = self.dry_run("candidate-worker-extract", "FSTAR_HOME=/candidate")
         for expected in ("--warn_error +250", "-warn-error @2@4@15", "-fparentheses",
@@ -304,6 +305,17 @@ class MakeTests(unittest.TestCase):
                           "-DISM_USE_PULSE_WORKER", "pulse_worker_smoke.c"):
             self.assertNotIn(forbidden, commands)
 
+    def test_header_builders_have_public_extraction_and_versioned_abi(self):
+        extraction = self.dry_run("candidate-worker-extract", "FSTAR_HOME=/candidate")
+        self.assertIn("-bundle 'DNS.Migration.PulseWorkerMinimal=DNS.Worker.MinimalModel,DNS.Migration.PulseWorkerMinimal,Pulse.Lib.Pervasives'", extraction)
+        header = (ROOT / "migration/c/ism_pulse_worker.h").read_text()
+        self.assertIn("#define ISM_PULSE_WORKER_ABI_VERSION 2U", header)
+        commands = self.dry_run("pulse-worker-integration-check")
+        for symbol in ("ism_pulse_worker_prepare_error", "ism_pulse_worker_prepare_empty_noerror"):
+            self.assertIn(symbol, header)
+            self.assertIn("--wrap=" + symbol, commands)
+        self.assertIn("--wrap=ism_pulse_worker_validate_question", commands)
+
     def test_worker_runtime_lane_is_cumulative_and_uses_neutral_abi(self):
         commands = self.dry_run("pulse-worker-integration-check")
         for feature in ("STREAM", "TABLE", "RESPONSE", "SEND", "WORKER"):
@@ -318,7 +330,7 @@ class MakeTests(unittest.TestCase):
                          "msquic-runtime-listener-smoke", "msquic-runtime-connection-smoke"):
             self.assertIn(expected, commands)
         for forbidden in ("DNS_Migration_PulseWorkerQuestion.c", "candidate-worker-extract",
-                          "pulse_worker_smoke.c", "--include migration"):
+                          "DNS_Migration_PulseWorkerMinimal.c", "pulse_worker_smoke.c", "--include migration"):
             self.assertNotIn(forbidden, commands)
         workflow = (ROOT / ".github/workflows/verify.yml").read_text()
         self.assertIn("pulse-send-integration-check pulse-worker-integration-check", workflow)
@@ -907,7 +919,7 @@ class WorkerHandoffTests(unittest.TestCase):
             self.run_check()
 
     def test_archive_requires_real_worker_and_external_callback(self):
-        members = "DNS_Migration_PulseWorkerQuestion.o\nism_pulse_worker.o\n"
+        members = "DNS_Migration_PulseWorkerQuestion.o\nDNS_Migration_PulseWorkerMinimal.o\nism_pulse_worker.o\n"
         exports = "\n".join("0000 T " + name for name in worker_checks.EXPORTS)
         def output(args, **kwargs):
             return members if args[0] == "ar" else exports
@@ -928,12 +940,29 @@ class WorkerHandoffTests(unittest.TestCase):
         with patch("check_worker_artifacts.subprocess.check_output", return_value="test_validator.o\n"):
             with self.assertRaisesRegex(ValueError, "archive members"):
                 worker_checks.check_archive(self.output)
-        members = "DNS_Migration_PulseWorkerQuestion.o\nism_pulse_worker.o\n"
+        members = "DNS_Migration_PulseWorkerQuestion.o\nDNS_Migration_PulseWorkerMinimal.o\nism_pulse_worker.o\n"
         with patch("check_worker_artifacts.subprocess.check_output", return_value=members), \
                 patch("check_stream_artifacts.undefined_symbols", return_value={
                     "ism_pulse_worker_validate_question", "Pulse_Lib_Reference_op_Bang"}):
             with self.assertRaisesRegex(ValueError, "runtime dependencies"):
                 worker_checks.check_archive(self.output)
+
+    def test_archive_rejects_missing_header_object_or_export(self):
+        old_members = "DNS_Migration_PulseWorkerQuestion.o\nism_pulse_worker.o\n"
+        with patch("check_worker_artifacts.subprocess.check_output", return_value=old_members):
+            with self.assertRaisesRegex(ValueError, "archive members"):
+                worker_checks.check_archive(self.output)
+        members = old_members + "DNS_Migration_PulseWorkerMinimal.o\n"
+        for missing in ("ism_pulse_worker_prepare_error", "ism_pulse_worker_prepare_empty_noerror",
+                        "DNS_Migration_PulseWorkerMinimal_prepare_error_response",
+                        "DNS_Migration_PulseWorkerMinimal_prepare_empty_noerror_response"):
+            exports = "\n".join("0000 T " + name for name in worker_checks.EXPORTS - {missing})
+            def output(args, **kwargs):
+                return members if args[0] == "ar" else exports
+            with patch("check_worker_artifacts.subprocess.check_output", side_effect=output), \
+                    patch("check_stream_artifacts.undefined_symbols", return_value={"ism_pulse_worker_validate_question"}):
+                with self.assertRaisesRegex(ValueError, "exports"):
+                    worker_checks.check_archive(self.output)
 
     def test_bridge_requires_actual_wrapper_without_test_dependencies(self):
         worker_checks.check_bridge({"DnsprotocolCheckDnsUncompressedQuestion"})
@@ -944,8 +973,10 @@ class WorkerHandoffTests(unittest.TestCase):
 
     def test_worker_selection_requires_each_boundary(self):
         selected = [
-            {"ism_pulse_shell_worker_prepare"},
-            {"ism_pulse_worker_prepare", "ism_pulse_worker_abi_version", "ism_pulse_table_find"},
+            {"ism_pulse_shell_worker_prepare", "ism_pulse_shell_worker_prepare_error",
+             "ism_pulse_shell_worker_prepare_empty_noerror"},
+            {"ism_pulse_worker_prepare", "ism_pulse_worker_prepare_error",
+             "ism_pulse_worker_prepare_empty_noerror", "ism_pulse_worker_abi_version", "ism_pulse_table_find"},
             {"ism_shell_dispatch_ready_stream_validated_minimal_response"},
             {"ism_msquic_adapter_prepare_ready_response"},
             {"DnsprotocolCheckDnsUncompressedQuestion"},
@@ -959,10 +990,14 @@ class WorkerHandoffTests(unittest.TestCase):
                     worker_checks.check_selection(*wrong)
         for index in range(4):
             for symbol in ("DNS_ShellBoundary_process_ready_stream_for_validated_minimal_response",
-                           "DNS_ShellBoundary_dispatch_ready_stream_for_validated_minimal_response_via_scheduler"):
+                           "DNS_ShellBoundary_dispatch_ready_stream_for_validated_minimal_response_via_scheduler",
+                           "DNS_ShellBoundary_process_ready_stream_for_response",
+                           "DNS_ShellBoundary_process_ready_stream_for_empty_response",
+                           "DNS_ShellBoundary_dispatch_ready_stream_for_response_via_scheduler",
+                           "DNS_ShellBoundary_dispatch_ready_stream_for_empty_response_via_scheduler"):
                 wrong = [set(value) for value in selected]
                 wrong[index].add(symbol)
-                with self.assertRaisesRegex(ValueError, "legacy validator path"):
+                with self.assertRaisesRegex(ValueError, "legacy worker path"):
                     worker_checks.check_selection(*wrong)
         selected[4].add("test_validator")
         with self.assertRaisesRegex(ValueError, "Unexpected EverParse"):

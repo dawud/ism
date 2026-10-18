@@ -1,6 +1,6 @@
 # Pulse worker runtime integration
 
-DR-0034, reviewed 2026-10-18. This opt-in lane connects the [worker ABI](PULSE_WORKER_C_ABI.md) to the C/MsQuic runtime.
+DR-0034 and DR-0035, reviewed 2026-10-18. This opt-in lane connects the [worker ABI](PULSE_WORKER_C_ABI.md) to the C/MsQuic runtime.
 Stable defaults, toolchain pins, and F* contracts remain unchanged.
 
 ## Selection and build
@@ -19,14 +19,20 @@ The gate checks all five archives and their manifests.
 Only neutral headers and candidate C archives cross the toolchain boundary.
 Stable compilation supplies the actual EverParse bridge.
 
-Both question-selector shell entry points select the new adapter:
+All six minimal-response entry points select the adapter:
 
 - `ism_shell_process_ready_stream_validated_minimal_response`
 - `ism_shell_dispatch_ready_stream_validated_minimal_response`
+- `ism_shell_process_ready_stream`
+- `ism_shell_dispatch_ready_stream`
+- `ism_shell_process_ready_stream_empty_response`
+- `ism_shell_dispatch_ready_stream_empty_response`
 
 The queue retains its existing transport call.
 The transport retains its existing dispatch, framing, descriptor, and send sequence.
-Header-only FORMERR and empty-NOERROR helpers remain Low*.
+The header-only helpers select the Pulse FORMERR and empty-NOERROR builders.
+They echo the request ID without invoking EverParse.
+The runtime transport still uses the question selector and its zero-ID rule.
 Full-worker, rich scheduler, parser-buffer, cache, and legacy compatibility ports remain open.
 
 ## Storage and state mapping
@@ -54,6 +60,8 @@ The public send descriptor exposes its length but not its allocation capacity.
 A range check against descriptor length alone would leave the unused tail unprotected.
 
 This restriction narrows the direct shell-call domain compared with the earlier send lane.
+It applies to all six response entry points, including the header-only helpers.
+The header helpers also reject aliases into the connection that their stable counterparts can accept.
 It is not a claim of equivalence for arbitrary calls during a pending send.
 The transport already rejects response preparation while a send remains in flight.
 Thus, the new guard preserves the supported runtime sequence.
@@ -70,12 +78,14 @@ See [the send integration review](PULSE_SEND_INTEGRATION.md).
 
 Compiled-object checks require the worker ABI, generated table lookup, queue handoff, and actual EverParse dependency.
 They reject legacy question-selector dependencies in the selected objects.
-Differential tests compare both question-selector shell entry points with an independent baseline shell.
+Differential tests compare all six response entry points with an independent baseline shell.
+These comparisons use separate storage and no pending send.
 They check exact bytes, untouched tails, source preservation, phases, missing IDs, duplicate IDs, and compaction.
 
 Adapter tests check invalid tables, capacities, aliases, ABI mismatch, retirement, and pending sends.
 Queued runtime tests cover fragmented input, FIN, FORMERR, question echo, capacity failure, submission failure, reset, replay, and completion/drop.
 They also reject writes into the pending send buffer and its unused tail.
+After matching completion, they check that all four header helpers can prepare responses for another ready stream.
 The lane retains all earlier differential tests and C/MsQuic gates, including live loopback.
 
 The shell adapter, neutral adapter, and EverParse bridge remain trusted C.

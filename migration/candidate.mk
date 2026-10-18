@@ -62,18 +62,23 @@ candidate-worker-extract: candidate-worker-verify
 	  --codegen krml --extract '$(CANDIDATE_WORKER_MODULES)' migration/DNS.Migration.PulseWorkerQuestion.fst
 	$(FSTAR_HOME)/bin/krml -tmpdir $(CANDIDATE_WORKER_C_DIR) -skip-compilation \
 	  -warn-error @2@4@15 -fparentheses \
-	  -bundle 'DNS.Migration.PulseWorkerQuestion=DNS.QUIC.StreamModel,DNS.Worker.MinimalModel,DNS.Worker.QuestionModel,DNS.Migration.PulseStream,DNS.Migration.PulseWorkerMinimal,DNS.Migration.PulseWorkerQuestion,Pulse.Lib.Pervasives' \
+	  -bundle 'DNS.Migration.PulseWorkerMinimal=DNS.Worker.MinimalModel,DNS.Migration.PulseWorkerMinimal,Pulse.Lib.Pervasives' \
+	  -bundle 'DNS.Migration.PulseWorkerQuestion=DNS.QUIC.StreamModel,DNS.Worker.QuestionModel,DNS.Migration.PulseStream,DNS.Migration.PulseWorkerQuestion' \
 	  $(CANDIDATE_WORKER_C_DIR)/out.krml
 	@test -s $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.c
 	@test -s $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.h
+	@test -s $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerMinimal.c
+	@test -s $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerMinimal.h
 
 .PHONY: candidate-worker-library candidate-worker-c-smoke pulse-worker-artifacts-check pulse-worker-everparse-check
 candidate-worker-library: candidate-worker-extract
 	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_WORKER_C_DIR) \
+	  -c $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerMinimal.c -o $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerMinimal.o
+	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_WORKER_C_DIR) \
 	  -c $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.c -o $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.o
 	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_WORKER_C_DIR) \
 	  -c migration/c/ism_pulse_worker.c -o $(CANDIDATE_WORKER_C_DIR)/ism_pulse_worker.o
-	$(AR) rcs $(CANDIDATE_WORKER_ARCHIVE) $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.o $(CANDIDATE_WORKER_C_DIR)/ism_pulse_worker.o
+	$(AR) rcs $(CANDIDATE_WORKER_ARCHIVE) $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.o $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerMinimal.o $(CANDIDATE_WORKER_C_DIR)/ism_pulse_worker.o
 
 candidate-worker-c-smoke: candidate-worker-library
 	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_WORKER_C_DIR) -DISM_WORKER_DIRECT_TEST \
@@ -489,6 +494,7 @@ ifeq ($(PULSE_WORKER_ENABLED),1)
 	  shell/link_krml_compat_stubs.c shell/link_everparse_smoke.c \
 	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o $(PULSE_SHELL_OBJECTS) \
 	  -Wl,--wrap=ism_pulse_worker_prepare,--wrap=ism_pulse_worker_abi_version \
+	  -Wl,--wrap=ism_pulse_worker_prepare_error,--wrap=ism_pulse_worker_prepare_empty_noerror,--wrap=ism_pulse_worker_validate_question \
 	  -o $(PULSE_INTEGRATION_DIR)/worker-differential && $(PULSE_INTEGRATION_DIR)/worker-differential
 	KRML_INCLUDEDIR="$$($(KRML_HOME)/krml -locate-include)"; \
 	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \

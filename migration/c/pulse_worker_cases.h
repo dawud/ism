@@ -70,6 +70,18 @@ static void capacities(worker_case run, uint8_t *request, uint32_t length)
     run(request, length, values[i]);
 }
 
+static inline uint32_t expected_header(const uint8_t *request, uint32_t length,
+  uint32_t capacity, int formerr, uint8_t *expected)
+{
+  if (length < 12 || capacity < 12) return 0;
+  memset(expected, 0, 12);
+  expected[0] = request[0];
+  expected[1] = request[1];
+  expected[2] = formerr ? 0x81U : (uint8_t)(0x80U | (request[2] & 0x79U));
+  expected[3] = formerr ? 1U : (uint8_t)(request[3] & 0x10U);
+  return 12;
+}
+
 static void corpus(worker_case run)
 {
   uint8_t request[WORKER_STORAGE];
@@ -101,6 +113,12 @@ static void corpus(worker_case run)
     request[13] = (uint8_t)hi;
     request[15] = (uint8_t)(255 - hi);
     capacities(run, request, 17);
+  }
+  for (unsigned id = 0; id <= 255; ++id) {
+    question(request, 1);
+    request[0] = (uint8_t)id;
+    request[1] = (uint8_t)(255 - id);
+    capacities(run, request, 12);
   }
 }
 

@@ -7,15 +7,19 @@ The standalone gate does not select a runtime implementation.
 The separate fifth lane selects this ABI through [the worker runtime adapter](PULSE_WORKER_INTEGRATION.md).
 Stable defaults and toolchain pins remain unchanged.
 
-The worker handles the existing zero-ID, uncompressed question-only subset.
+The question selector handles the existing zero-ID, uncompressed question-only subset.
 It returns exact question-echo NOERROR bytes, FORMERR bytes, or no response.
+Separate header-only builders return FORMERR or empty NOERROR without applying question eligibility or the zero-ID rule.
 It does not implement an authoritative or recursive DNS server.
 
 ## Caller contract
 
 The public header is `migration/c/ism_pulse_worker.h`.
 It uses only standard C types.
-The ABI version is 1.
+The ABI version is 2.
+Version 2 adds two header-only functions without changing the question-selector signature.
+The shell rejects an ABI version mismatch.
+Archive checks require the new exports and current source/product hashes.
 
 Before calling `ism_pulse_worker_prepare`:
 
@@ -35,7 +39,7 @@ The adapter accepts null pointers only for empty storage.
 It substitutes separate local bytes for empty arrays.
 The function does not retain pointers, allocate storage, create descriptors, or send packets.
 
-## Results
+## Question-selector results
 
 | Condition | Result |
 |---|---|
@@ -53,6 +57,23 @@ The function preserves the request.
 It preserves destination bytes after the returned length.
 A zero result preserves all destination bytes.
 The validator can run even when destination capacity is insufficient.
+
+## Header-only results
+
+The new functions are `ism_pulse_worker_prepare_error` and `ism_pulse_worker_prepare_empty_noerror`.
+They use the same storage, size, and separation contract as `ism_pulse_worker_prepare`.
+They require at least 12 request bytes and 12 writable destination bytes for success.
+They do not inspect the question, enforce zero ID, or call the validator.
+
+Both functions echo the two request ID bytes and clear all four counts.
+FORMERR writes flag bytes `0x81` and `0x01`.
+Empty NOERROR writes `0x80 | (request[2] & 0x79)` and `request[3] & 0x10`.
+Success returns 12 and preserves the destination tail and source.
+Descriptor rejection or insufficient length/capacity returns zero without writes.
+
+The stable header builders permit aliases that the Pulse API rejects.
+The Pulse contracts and differential comparison require separate storage.
+This restriction does not change the stable contracts or earlier runtime lanes.
 
 ## Validator bridge
 
@@ -105,11 +126,14 @@ The worker manifest records source and product hashes, candidate pins, and the C
 It includes the bridge, schema, stable container recipe, shell adapter, and runtime tests as source inputs.
 Archive checks reject unexpected members, dependencies, and exports.
 The bridge check requires the actual generated wrapper symbol.
+The archive contains separate generated header and question objects, plus the neutral adapter.
+The header bundle contains the shared Pulse helper to avoid a dependency cycle between generated objects.
 Hashes detect accidental changes, not malicious provenance.
 
 Tests cover exact output, source and tail preservation, all flag bytes, name limits, malformed input, capacity failures, and invalid descriptors.
 The stable gate compares Pulse results with the extracted stable worker.
 It checks callback offsets, lengths, invocation counts, and actual validator rejection.
+Header tests additionally check nonzero IDs, exact header masks, and zero validator calls.
 
 The fifth lane tests runtime selection and response handoff.
 Asynchronous lifetime proofs, remaining imperative ports, and stable promotion remain separate work.

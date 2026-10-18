@@ -182,7 +182,9 @@ Execute these milestones in order, keeping the stable build available:
    DR-0034 adds the fifth opt-in lane for both question-selector shell entry points.
    It uses the actual EverParse bridge and retains response framing, send identities, and queued completion.
    The trusted shell adapter rejects all pending sends to protect the full borrowed allocation.
-   Header-only helpers remain Low*.
+   DR-0035 extends the same lane to all four header-only shell helpers through worker ABI version 2.
+   These helpers retain ID echo and exact header bytes without calling EverParse.
+   The lane requires separate storage and rejects all pending sends.
    See [the worker ABI contract](PULSE_WORKER_C_ABI.md) and [integration review](PULSE_WORKER_INTEGRATION.md).
    This does not complete M4 or promote the toolchain.
 

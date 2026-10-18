@@ -15,4 +15,12 @@ uint32_t ism_pulse_shell_worker_prepare(
   ism_shell_connection *conn, uint64_t stream_id,
   uint8_t *response, uint32_t capacity);
 
+/* These functions use the same connection and response contract. */
+uint32_t ism_pulse_shell_worker_prepare_error(
+  ism_shell_connection *conn, uint64_t stream_id,
+  uint8_t *response, uint32_t capacity);
+uint32_t ism_pulse_shell_worker_prepare_empty_noerror(
+  ism_shell_connection *conn, uint64_t stream_id,
+  uint8_t *response, uint32_t capacity);
+
 #endif

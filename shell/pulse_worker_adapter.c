@@ -3,7 +3,10 @@
 #include "ism_pulse_worker.h"
 #include "pulse_response_ranges.h"
 
-uint32_t ism_pulse_shell_worker_prepare(
+typedef uint32_t (*worker_builder)(uint8_t *, size_t, uint32_t, uint8_t *, size_t, uint32_t);
+
+static uint32_t prepare(
+  worker_builder build,
   ism_shell_connection *conn, uint64_t stream_id,
   uint8_t *response, uint32_t capacity)
 {
@@ -18,9 +21,27 @@ uint32_t ism_pulse_shell_worker_prepare(
     if (stream == &slot->ctx) {
       if (!slot->active || stream->sc_buf != slot->message_buffer ||
           stream->sc_phase.case_Processing > sizeof slot->message_buffer) return 0;
-      return ism_pulse_worker_prepare(slot->message_buffer, sizeof slot->message_buffer,
+      return build(slot->message_buffer, sizeof slot->message_buffer,
         stream->sc_phase.case_Processing, response, capacity, capacity);
     }
   }
   return 0;
+}
+
+uint32_t ism_pulse_shell_worker_prepare(
+  ism_shell_connection *conn, uint64_t stream_id, uint8_t *response, uint32_t capacity)
+{
+  return prepare(ism_pulse_worker_prepare, conn, stream_id, response, capacity);
+}
+
+uint32_t ism_pulse_shell_worker_prepare_error(
+  ism_shell_connection *conn, uint64_t stream_id, uint8_t *response, uint32_t capacity)
+{
+  return prepare(ism_pulse_worker_prepare_error, conn, stream_id, response, capacity);
+}
+
+uint32_t ism_pulse_shell_worker_prepare_empty_noerror(
+  ism_shell_connection *conn, uint64_t stream_id, uint8_t *response, uint32_t capacity)
+{
+  return prepare(ism_pulse_worker_prepare_empty_noerror, conn, stream_id, response, capacity);
 }

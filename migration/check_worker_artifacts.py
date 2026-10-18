@@ -33,6 +33,8 @@ SOURCES = (
     "migration/c/pulse_worker_runtime_smoke.c", "migration/tests/test_checks.py",
 )
 PRODUCTS = ("DNS_Migration_PulseWorkerQuestion.c", "DNS_Migration_PulseWorkerQuestion.h",
+            "DNS_Migration_PulseWorkerMinimal.c", "DNS_Migration_PulseWorkerMinimal.h",
+            "DNS_Migration_PulseWorkerMinimal.o",
             "DNS_Migration_PulseWorkerQuestion.o", "ism_pulse_worker.o", "libism_pulse_worker.a")
 MANIFEST = "worker-manifest.json"
 EXPORTS = {
@@ -41,18 +43,24 @@ EXPORTS = {
     "DNS_Migration_PulseWorkerQuestion_prepare_question_response",
     "DNS_Migration_PulseWorkerQuestion_prepare_validated_response",
     "ism_pulse_worker_abi_version", "ism_pulse_worker_prepare",
+    "ism_pulse_worker_prepare_error", "ism_pulse_worker_prepare_empty_noerror",
+    "DNS_Migration_PulseWorkerMinimal_prepare_response",
+    "DNS_Migration_PulseWorkerMinimal_prepare_error_response",
+    "DNS_Migration_PulseWorkerMinimal_prepare_empty_noerror_response",
 }
 
 
 def check_archive(directory):
     archive = directory / "libism_pulse_worker.a"
     members = subprocess.check_output(["ar", "t", str(archive)], text=True).splitlines()
-    if sorted(members) != ["DNS_Migration_PulseWorkerQuestion.o", "ism_pulse_worker.o"]:
+    if sorted(members) != ["DNS_Migration_PulseWorkerMinimal.o", "DNS_Migration_PulseWorkerQuestion.o", "ism_pulse_worker.o"]:
         raise ValueError("Unexpected Pulse worker archive members")
     symbols = shared.undefined_symbols(archive)
     if "ism_pulse_worker_validate_question" not in symbols:
         raise ValueError("Missing worker validator dependency")
     allowed = {"DNS_Migration_PulseWorkerQuestion_prepare_validated_response",
+               "DNS_Migration_PulseWorkerMinimal_prepare_error_response",
+               "DNS_Migration_PulseWorkerMinimal_prepare_empty_noerror_response",
                "ism_pulse_worker_validate_question", "memcpy", "memmove", "memset", "__stack_chk_fail"}
     if symbols - allowed:
         raise ValueError("Unexpected Pulse worker runtime dependencies: " + str(sorted(symbols - allowed)))
@@ -75,17 +83,23 @@ def options():
 
 def check_selection(shell, adapter, transport, queue, bridge):
     requirements = (
-        (shell, {"ism_pulse_shell_worker_prepare"}),
-        (adapter, {"ism_pulse_worker_prepare", "ism_pulse_worker_abi_version", "ism_pulse_table_find"}),
+        (shell, {"ism_pulse_shell_worker_prepare", "ism_pulse_shell_worker_prepare_error",
+                 "ism_pulse_shell_worker_prepare_empty_noerror"}),
+        (adapter, {"ism_pulse_worker_prepare", "ism_pulse_worker_prepare_error",
+                   "ism_pulse_worker_prepare_empty_noerror", "ism_pulse_worker_abi_version", "ism_pulse_table_find"}),
         (transport, {"ism_shell_dispatch_ready_stream_validated_minimal_response"}),
         (queue, {"ism_msquic_adapter_prepare_ready_response"}),
     )
     if any(not required <= symbols for symbols, required in requirements):
         raise ValueError("Pulse worker selection is incomplete.")
-    forbidden = {"DNS_ShellBoundary_process_ready_stream_for_validated_minimal_response",
+    forbidden = {"DNS_ShellBoundary_process_ready_stream_for_response",
+                 "DNS_ShellBoundary_process_ready_stream_for_empty_response",
+                 "DNS_ShellBoundary_dispatch_ready_stream_for_response_via_scheduler",
+                 "DNS_ShellBoundary_dispatch_ready_stream_for_empty_response_via_scheduler",
+                 "DNS_ShellBoundary_process_ready_stream_for_validated_minimal_response",
                  "DNS_ShellBoundary_dispatch_ready_stream_for_validated_minimal_response_via_scheduler"}
     if forbidden & (shell | adapter | transport | queue):
-        raise ValueError("Pulse worker selection includes a legacy validator path.")
+        raise ValueError("Pulse worker selection includes a legacy worker path.")
     check_bridge(bridge)
 
 
