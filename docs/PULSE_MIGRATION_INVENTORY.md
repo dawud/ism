@@ -56,13 +56,13 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/concurrency/DNS.Worker.Minimal.fst` | verify+extract | Exact header and question bytes, result lengths, tails, no-write rejection, and conditional selection. Exact copying requires disjoint buffers. | Stable preconditions and executable operations remain unchanged. The Pulse proof slice requires separate arrays. |
 | `src/concurrency/DNS.Worker.QuestionModel.fst` | verify | Bounded name scan, local eligibility, exact question bytes, and response selection conditional on an abstract validator decision. | Shared model with candidate extraction coverage. No DNS-validity theorem for validator success. |
 | `src/concurrency/DNS.Worker.QuestionModel.Tests.fst` | verify | Malformed names, length limits, zero-ID rejection, copying, tails, and conditional result correspondence. | Shared proof-only regressions. |
-| `migration/DNS.Migration.PulseWorkerQuestion.fst` | candidate-verify+extract | Separate array ownership, exact scan and question output, source preservation, and conditional selection. Source-preserving validator callback with an explicit window. | Standalone C port with a neutral ABI. The stable bridge calls actual EverParse C. No runtime selection. |
+| `migration/DNS.Migration.PulseWorkerQuestion.fst` | candidate-verify+extract | Separate array ownership, exact scan and question output, source preservation, and conditional selection. Source-preserving validator callback with an explicit window. | Neutral C ABI and actual EverParse bridge. The fifth runtime lane selects the question worker through trusted C. |
 | `migration/DNS.Migration.PulseWorkerQuestion.Tests.fst` | candidate-verify | Fixed-result validator clients, malformed requests, capacity limits, exact output, source preservation, and ownership rejection. | Test models only. No runtime-validator equivalence claim. |
-| `src/concurrency/DNS.Worker.MinimalModel.fst` | verify | Exact FORMERR and empty-NOERROR header bytes, result length, rejection, and unchanged tail. | Shared model with candidate extraction coverage. No runtime selection. |
+| `src/concurrency/DNS.Worker.MinimalModel.fst` | verify | Exact FORMERR and empty-NOERROR header bytes, result length, rejection, and unchanged tail. | Shared model with candidate extraction coverage. The question selector uses its FORMERR behavior in the fifth lane. |
 | `src/concurrency/DNS.Worker.MinimalModel.Tests.fst` | verify | Length limits, flag masks, counts, rejection, and tail preservation. | Shared proof-only regressions. |
-| `migration/DNS.Migration.PulseWorkerMinimal.fst` | candidate-verify+extract | Separate owned arrays, exact modeled output, unchanged source and tail, and no writes on rejection. | Standalone C extraction. No runtime selection. |
+| `migration/DNS.Migration.PulseWorkerMinimal.fst` | candidate-verify+extract | Separate owned arrays, exact modeled output, unchanged source and tail, and no writes on rejection. | Bundled worker extraction. The fifth lane uses FORMERR through the question selector. Header-only shell helpers remain Low*. |
 | `migration/DNS.Migration.PulseWorkerMinimal.Tests.fst` | candidate-verify | Owned-array success and rejection tests, flag masks, source/tail/frame preservation, and alias rejection. | Proof-only clients. No external validator or runtime integration. |
-| `src/concurrency/DNS.ShellBoundary.fst` | verify+extract | C-shaped ingress/FIN/worker/reset wrappers; phase code mapping and caller preconditions | Public ABI retained; selected C handles ingress/FIN and M4 table cleanup; worker wrappers/internal read-only lookups still Low* |
+| `src/concurrency/DNS.ShellBoundary.fst` | verify+extract | C-shaped ingress, FIN, worker, and reset wrappers. Phase mapping and caller preconditions. | Selected C handles ingress, FIN, table cleanup, and both question-selector entry points. Header-only helpers and other unported boundaries remain Low*. |
 | `src/concurrency/DNS.ShellResponseBoundary.fst` | verify+extract | Exact shared-model framing, byte-copy/tail/source/context preservation and no-write rejection; send/completion wrappers | Stable fallback and response oracle; response-enabled shell replaces framing only, retaining stable descriptor handoff; lifetime proofs remain M4 |
 | `src/concurrency/DNS.ShellScheduler.fst` | verify+extract | Per-event liveness and mutation requirements; no scheduler/race-freedom proof | M4: preserve serialized event dispatch and C helper interfaces |
 | `src/concurrency/DNS.Worker.fst` | verify | Parser/serializer-based response construction, bounded copies and send preparation; loop discards descriptor, test-zone default | M4: port buffers, reuse pure models; production extraction is separate work |
@@ -116,6 +116,10 @@ external seams require explicit review as each replacement is integrated:
   The lane passes both C gates and all six MsQuic gates.
   See [PULSE_SEND_INTEGRATION.md](PULSE_SEND_INTEGRATION.md).
   The shadow mapping and transport obligations remain trusted.
+- [x] M4 opt-in question-worker integration: checked table mapping, Processing state, separate storage, pending-send rejection, and queued response handoff.
+  Both question-selector shell entry points use the actual EverParse bridge.
+  Header-only helpers remain Low*.
+  See [PULSE_WORKER_INTEGRATION.md](PULSE_WORKER_INTEGRATION.md).
 - [ ] `shell/ism_shell.c`, `ism_event_queue.c`, `msquic_adapter.c`,
   `msquic_runtime.c`, and `msquic_connection_runtime.c`: calls into
   `DNS.ShellBoundary` and `DNS.ShellResponseBoundary`, receive/FIN/reset ordering,
@@ -154,12 +158,13 @@ Its C gates test the real ports separately from the value pilot.
 The stream, table, response, send, and worker ports expose checked C ABIs.
 The stable CI job also tests the standalone worker with the actual EverParse bridge.
 Send C tests also cover allocation failure and cleanup.
-The stable CI job runs four opt-in gates:
+The stable CI job runs five opt-in gates:
 
 - `pulse-integration-check` selects ingress and FIN.
 - `pulse-table-integration-check` also selects shell table operations.
 - `pulse-response-integration-check` also selects response framing.
 - `pulse-send-integration-check` also selects send ownership and retained notification identity.
+- `pulse-worker-integration-check` also selects the question worker and actual EverParse bridge.
 
 Only checked C archives cross toolchains.
 The default and older lanes retain their previous selection.
@@ -182,7 +187,7 @@ It does not depend on the later contents of aliased stable buffers.
 | Empty-NOERROR flags | Writes `0x80 \| (request[2] & 0x79)` and `request[3] & 0x10`. | Same shared model. |
 | Counts and tail | Clears bytes 4 through 11. Preserves every later destination byte. | Same shared model. |
 | Ownership domain | Original preconditions permit byte-buffer aliasing. Output uses the initial request bytes. | Requires separate owned arrays and truthful lengths. Preserves source bytes and compatible caller-framed resources. |
-| Runtime scope | Existing Low* worker still serves all runtime lanes. | No extraction, C ABI, or runtime selection in this slice. |
+| Runtime scope | Default and earlier lanes retain the Low* worker. Header-only helpers remain Low*. | The fifth lane selects the question worker. Its FORMERR branch uses the header builder. |
 
 The stable postconditions retain their previous guarantees.
 The strengthened contracts add exact bytes and rejection behavior without new preconditions.
@@ -223,13 +228,14 @@ The focused gate is `candidate-worker-verify`.
 It requires the shared stream proof for bounded copying and all eight worker proof roots.
 The standalone C gate extracts both implementations and their shared models.
 Proof clients remain outside extraction.
-No runtime lane selects the Pulse worker.
+The fifth opt-in lane selects both question-selector shell entry points.
 Stable verification includes all four shared model files.
 
 The actual EverParse bridge uses the existing callback contract.
 Its C mapping remains trusted.
 See [the worker ABI review](PULSE_WORKER_C_ABI.md) and DR-0033.
-Runtime integration and shell/scheduler ports remain open.
+The trusted runtime mapping appears in [the worker integration review](PULSE_WORKER_INTEGRATION.md) and DR-0034.
+Remaining shell/scheduler ports stay open.
 The worker bridge does not establish full DNS semantics, runtime-validator equivalence, asynchronous lifetime safety, or toolchain promotion.
 
 ## M4 send ownership contract correspondence
@@ -966,3 +972,44 @@ Hosted CI was not run during this task.
 
 DR-0033 records the ABI and trust limits.
 Runtime integration remains the next worker item.
+
+## M4 worker runtime integration evidence (2026-10-18)
+
+The pinned candidate image passed `make candidate-check CANDIDATE_LANE=candidate-v2026.09.13-worker-runtime`.
+The pinned stable image passed `make verify`, `make extract`, both C smoke gates, and all six MsQuic smoke gates.
+The actual EverParse bridge gate passed 31,318 comparisons.
+
+All five mixed gates passed against the final candidate manifests:
+
+```bash
+make pulse-worker-everparse-check pulse-worker-integration-check \
+  pulse-integration-check pulse-table-integration-check \
+  pulse-response-integration-check pulse-send-integration-check \
+  CANDIDATE_LANE=candidate-v2026.09.13-worker-runtime
+```
+
+The new shell differential passed 62,674 comparisons across both question-selector entry points.
+It checked exact output, unchanged source and metadata, tails, stream phases, missing IDs, duplicate IDs, and compaction.
+Negative tests checked invalid tables, numeric ranges, aliases, ABI mismatch, retirement, and pending sends.
+The runtime test passed 20 combinations of request, capacity, completion/drop, and submission outcomes.
+A separate scenario checked reset before response preparation.
+
+Queued tests checked fragmented ingress, FIN, ready events, response bytes, pending-buffer protection, and notification replay.
+The new lane also passed all earlier differential tests and C/MsQuic gates, including live loopback.
+Compiled-object checks required the worker ABI and actual EverParse bridge.
+The default lane and earlier four lanes retained their previous selection.
+
+Native Clang AddressSanitizer and UndefinedBehaviorSanitizer runs passed for both new test binaries.
+These builds instrumented all five candidate ports, their adapters, stable generated C, and the selected shell/queue path.
+They used separate headers from the pinned candidate and stable images.
+These native tests supplement CI and are not new CI requirements.
+
+All 74 migration guard tests passed.
+The stable generated shell-boundary and response-boundary C files retained their previous hashes.
+Existing stable extraction and macro-redefinition warnings remain.
+Hosted CI was not run during this task.
+
+DR-0034 records the narrower direct-call domain during pending sends.
+The new adapter remains trusted C.
+This evidence does not establish external-validator equivalence, asynchronous ownership correspondence, or full DNS semantics.
+Remaining M4 ports and M5 promotion remain open.

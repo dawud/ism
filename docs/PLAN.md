@@ -179,8 +179,11 @@ Execute these milestones in order, keeping the stable build available:
    The candidate gate requires the worker proofs and standalone C tests without runtime selection.
    The worker now has strict C extraction and a standalone neutral ABI.
    The stable bridge gate links the actual EverParse validator and compares the Pulse worker with the stable worker.
-   No runtime lane selects the Pulse worker yet.
-   See [the worker ABI contract](PULSE_WORKER_C_ABI.md).
+   DR-0034 adds the fifth opt-in lane for both question-selector shell entry points.
+   It uses the actual EverParse bridge and retains response framing, send identities, and queued completion.
+   The trusted shell adapter rejects all pending sends to protect the full borrowed allocation.
+   Header-only helpers remain Low*.
+   See [the worker ABI contract](PULSE_WORKER_C_ABI.md) and [integration review](PULSE_WORKER_INTEGRATION.md).
    This does not complete M4 or promote the toolchain.
 
 5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,

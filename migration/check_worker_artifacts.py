@@ -25,6 +25,12 @@ SOURCES = (
     "migration/c/pulse_response_ranges.h", "migration/c/pulse_worker_smoke.c",
     "migration/c/pulse_worker_cases.h", "migration/c/pulse_worker_everparse_smoke.c",
     "everparse/DNSProtocol.3d",
+    "shell/ism_shell.c", "shell/ism_shell.h",
+    "shell/pulse_worker_adapter.c", "shell/pulse_worker_adapter.h",
+    "shell/pulse_table_adapter.c", "shell/pulse_table_adapter.h",
+    "shell/msquic_adapter.c", "shell/ism_event_queue.c",
+    "migration/c/legacy_shell_oracle.c", "migration/c/pulse_worker_differential.c",
+    "migration/c/pulse_worker_runtime_smoke.c", "migration/tests/test_checks.py",
 )
 PRODUCTS = ("DNS_Migration_PulseWorkerQuestion.c", "DNS_Migration_PulseWorkerQuestion.h",
             "DNS_Migration_PulseWorkerQuestion.o", "ism_pulse_worker.o", "libism_pulse_worker.a")
@@ -67,16 +73,40 @@ def options():
     return dict(sources=SOURCES, products=PRODUCTS, manifest=MANIFEST, archive_check=check_archive)
 
 
+def check_selection(shell, adapter, transport, queue, bridge):
+    requirements = (
+        (shell, {"ism_pulse_shell_worker_prepare"}),
+        (adapter, {"ism_pulse_worker_prepare", "ism_pulse_worker_abi_version", "ism_pulse_table_find"}),
+        (transport, {"ism_shell_dispatch_ready_stream_validated_minimal_response"}),
+        (queue, {"ism_msquic_adapter_prepare_ready_response"}),
+    )
+    if any(not required <= symbols for symbols, required in requirements):
+        raise ValueError("Pulse worker selection is incomplete.")
+    forbidden = {"DNS_ShellBoundary_process_ready_stream_for_validated_minimal_response",
+                 "DNS_ShellBoundary_dispatch_ready_stream_for_validated_minimal_response_via_scheduler"}
+    if forbidden & (shell | adapter | transport | queue):
+        raise ValueError("Pulse worker selection includes a legacy validator path.")
+    check_bridge(bridge)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("record", "check", "bridge"))
+    parser.add_argument("mode", choices=("record", "check", "bridge", "selection"))
     parser.add_argument("--root", type=Path, default=Path("."))
     parser.add_argument("--directory", type=Path)
     parser.add_argument("--object", type=Path)
+    for name in ("adapter", "transport", "queue", "bridge"):
+        parser.add_argument("--" + name, type=Path)
     parser.add_argument("--cc", default="cc")
     args = parser.parse_args()
     try:
-        if args.mode == "bridge":
+        if args.mode == "selection":
+            objects = [getattr(args, name) for name in ("object", "adapter", "transport", "queue", "bridge")]
+            if any(path is None for path in objects):
+                raise ValueError("The selection objects are required.")
+            check_selection(*(shared.undefined_symbols(path) for path in objects))
+            print("Pulse worker selection passed.")
+        elif args.mode == "bridge":
             if args.object is None:
                 raise ValueError("The object is required.")
             check_bridge(shared.undefined_symbols(args.object))

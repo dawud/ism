@@ -3,7 +3,8 @@
 ## Scope
 
 The standalone archive contains the extracted Pulse minimal worker and a neutral C adapter.
-It does not select the worker in any runtime lane.
+The standalone gate does not select a runtime implementation.
+The separate fifth lane selects this ABI through [the worker runtime adapter](PULSE_WORKER_INTEGRATION.md).
 Stable defaults and toolchain pins remain unchanged.
 
 The worker handles the existing zero-ID, uncompressed question-only subset.
@@ -101,7 +102,7 @@ Only the candidate archive and neutral headers cross the compiler boundary.
 No candidate generated header, checked module, or KaRaMeL input enters the stable build.
 
 The worker manifest records source and product hashes, candidate pins, and the C target.
-It includes the bridge, schema, and stable container recipe as source inputs.
+It includes the bridge, schema, stable container recipe, shell adapter, and runtime tests as source inputs.
 Archive checks reject unexpected members, dependencies, and exports.
 The bridge check requires the actual generated wrapper symbol.
 Hashes detect accidental changes, not malicious provenance.
@@ -110,4 +111,5 @@ Tests cover exact output, source and tail preservation, all flag bytes, name lim
 The stable gate compares Pulse results with the extracted stable worker.
 It checks callback offsets, lengths, invocation counts, and actual validator rejection.
 
-Runtime selection, asynchronous lifetimes, remaining imperative ports, and stable promotion remain separate work.
+The fifth lane tests runtime selection and response handoff.
+Asynchronous lifetime proofs, remaining imperative ports, and stable promotion remain separate work.

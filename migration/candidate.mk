@@ -360,16 +360,23 @@ candidate-check: migration-inventory-check candidate-c-smoke candidate-stream-c-
 PULSE_TABLE_ENABLED ?= 0
 PULSE_RESPONSE_ENABLED ?= 0
 PULSE_SEND_ENABLED ?= 0
-PULSE_INTEGRATION_KIND = $(if $(filter 1,$(PULSE_SEND_ENABLED)),-send,$(if $(filter 1,$(PULSE_RESPONSE_ENABLED)),-response,$(if $(filter 1,$(PULSE_TABLE_ENABLED)),-table)))
+PULSE_WORKER_ENABLED ?= 0
+PULSE_INTEGRATION_KIND = $(if $(filter 1,$(PULSE_WORKER_ENABLED)),-worker,$(if $(filter 1,$(PULSE_SEND_ENABLED)),-send,$(if $(filter 1,$(PULSE_RESPONSE_ENABLED)),-response,$(if $(filter 1,$(PULSE_TABLE_ENABLED)),-table))))
 PULSE_INTEGRATION_DIR = dist/pulse$(PULSE_INTEGRATION_KIND)-integration-$(FSTAR_VERSION)
 PULSE_INTEGRATION_OBJ_DIR = obj/pulse$(PULSE_INTEGRATION_KIND)-integration-$(FSTAR_VERSION)
 PULSE_SHELL_FLAGS = -DISM_USE_PULSE_STREAM=1 -I migration/c $(if $(filter 1,$(PULSE_TABLE_ENABLED)),-DISM_USE_PULSE_TABLE=1) \
                     $(if $(filter 1,$(PULSE_RESPONSE_ENABLED)),-DISM_USE_PULSE_RESPONSE=1) \
-                    $(if $(filter 1,$(PULSE_SEND_ENABLED)),-DISM_USE_PULSE_SEND=1)
+                    $(if $(filter 1,$(PULSE_SEND_ENABLED)),-DISM_USE_PULSE_SEND=1) \
+                    $(if $(filter 1,$(PULSE_WORKER_ENABLED)),-DISM_USE_PULSE_WORKER=1)
 PULSE_SHELL_OBJECTS = $(PULSE_INTEGRATION_OBJ_DIR)/pulse_stream_adapter.o $(CANDIDATE_STREAM_ARCHIVE) \
                      $(if $(filter 1,$(PULSE_TABLE_ENABLED)),$(PULSE_INTEGRATION_OBJ_DIR)/pulse_table_adapter.o $(CANDIDATE_TABLE_ARCHIVE)) \
                      $(if $(filter 1,$(PULSE_RESPONSE_ENABLED)),$(PULSE_INTEGRATION_OBJ_DIR)/pulse_response_adapter.o $(CANDIDATE_RESPONSE_ARCHIVE)) \
-                     $(if $(filter 1,$(PULSE_SEND_ENABLED)),$(PULSE_INTEGRATION_OBJ_DIR)/pulse_send_adapter.o $(CANDIDATE_SEND_ARCHIVE))
+                     $(if $(filter 1,$(PULSE_SEND_ENABLED)),$(PULSE_INTEGRATION_OBJ_DIR)/pulse_send_adapter.o $(CANDIDATE_SEND_ARCHIVE)) \
+                     $(if $(filter 1,$(PULSE_WORKER_ENABLED)),$(PULSE_INTEGRATION_OBJ_DIR)/pulse_worker_adapter.o $(PULSE_INTEGRATION_OBJ_DIR)/ism_pulse_worker_everparse.o $(CANDIDATE_WORKER_ARCHIVE))
+
+.PHONY: pulse-worker-integration-check
+pulse-worker-integration-check: extract pulse-worker-artifacts-check
+	$(MAKE) -o extract pulse-integration-check PULSE_TABLE_ENABLED=1 PULSE_RESPONSE_ENABLED=1 PULSE_SEND_ENABLED=1 PULSE_WORKER_ENABLED=1
 
 .PHONY: pulse-send-integration-check pulse-send-artifacts-check
 pulse-send-artifacts-check:
@@ -398,6 +405,17 @@ pulse-response-integration-check: extract pulse-response-artifacts-check
 
 pulse-integration-check: extract pulse-stream-artifacts-check
 	@mkdir -p $(PULSE_INTEGRATION_DIR) $(PULSE_INTEGRATION_OBJ_DIR)
+ifeq ($(PULSE_WORKER_ENABLED),1)
+	python3 migration/check_worker_artifacts.py check --directory $(CANDIDATE_WORKER_C_DIR) --cc '$(CC)'
+	KRML_INCLUDEDIR="$$($(KRML_HOME)/krml -locate-include)"; \
+	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \
+	$(CC) $(C_SMOKE_CFLAGS) $(PULSE_SHELL_FLAGS) -O2 -Wall -Wextra -Werror \
+	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
+	  -c shell/pulse_worker_adapter.c -o $(PULSE_INTEGRATION_OBJ_DIR)/pulse_worker_adapter.o
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -I migration/c \
+	  -I $(EVERPARSE_OUT_DIR) -I $(EVERPARSE_HOME)/src/3d/prelude \
+	  -c migration/c/ism_pulse_worker_everparse.c -o $(PULSE_INTEGRATION_OBJ_DIR)/ism_pulse_worker_everparse.o
+endif
 ifeq ($(PULSE_SEND_ENABLED),1)
 	python3 migration/check_send_artifacts.py check --directory $(CANDIDATE_SEND_C_DIR) --cc '$(CC)'
 	KRML_INCLUDEDIR="$$($(KRML_HOME)/krml -locate-include)"; \
@@ -455,6 +473,32 @@ ifeq ($(PULSE_SEND_ENABLED),1)
 	  $(PULSE_INTEGRATION_OBJ_DIR)/ism_event_queue.o $(PULSE_SHELL_OBJECTS) \
 	  -Wl,--wrap=malloc,--wrap=calloc,--wrap=free -o $(PULSE_INTEGRATION_DIR)/send-runtime-smoke && \
 	$(PULSE_INTEGRATION_DIR)/send-runtime-smoke
+endif
+ifeq ($(PULSE_WORKER_ENABLED),1)
+	python3 migration/check_worker_artifacts.py selection \
+	  --object $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o \
+	  --adapter $(PULSE_INTEGRATION_OBJ_DIR)/pulse_worker_adapter.o \
+	  --transport $(PULSE_INTEGRATION_OBJ_DIR)/msquic_adapter.o \
+	  --queue $(PULSE_INTEGRATION_OBJ_DIR)/ism_event_queue.o \
+	  --bridge $(PULSE_INTEGRATION_OBJ_DIR)/ism_pulse_worker_everparse.o
+	KRML_INCLUDEDIR="$$($(KRML_HOME)/krml -locate-include)"; \
+	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \
+	$(CC) $(C_SMOKE_CFLAGS) $(PULSE_SHELL_FLAGS) -I shell -O2 \
+	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
+	  migration/c/pulse_worker_differential.c migration/c/legacy_shell_oracle.c \
+	  shell/link_krml_compat_stubs.c shell/link_everparse_smoke.c \
+	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o $(PULSE_SHELL_OBJECTS) \
+	  -Wl,--wrap=ism_pulse_worker_prepare,--wrap=ism_pulse_worker_abi_version \
+	  -o $(PULSE_INTEGRATION_DIR)/worker-differential && $(PULSE_INTEGRATION_DIR)/worker-differential
+	KRML_INCLUDEDIR="$$($(KRML_HOME)/krml -locate-include)"; \
+	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \
+	$(CC) $(C_SMOKE_CFLAGS) $(PULSE_SHELL_FLAGS) -I shell -O2 \
+	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
+	  migration/c/pulse_worker_runtime_smoke.c shell/link_krml_compat_stubs.c shell/link_everparse_smoke.c \
+	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o \
+	  $(PULSE_INTEGRATION_OBJ_DIR)/msquic_adapter.o $(PULSE_INTEGRATION_OBJ_DIR)/ism_event_queue.o \
+	  $(PULSE_SHELL_OBJECTS) -Wl,--wrap=ism_pulse_worker_prepare \
+	  -o $(PULSE_INTEGRATION_DIR)/worker-runtime-smoke && $(PULSE_INTEGRATION_DIR)/worker-runtime-smoke
 endif
 ifeq ($(PULSE_RESPONSE_ENABLED),1)
 	python3 migration/check_response_artifacts.py selection --object $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o \

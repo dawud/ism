@@ -6,6 +6,9 @@
 
 #include "DNS_ShellBoundary.h"
 #include "DNS_ShellResponseBoundary.h"
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER && !ISM_USE_PULSE_SEND
+#error "Pulse worker selection requires Pulse send selection."
+#endif
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
 #include "ism_pulse_send.h"
 #if !ISM_USE_PULSE_TABLE || !ISM_USE_PULSE_RESPONSE || !ISM_USE_PULSE_STREAM

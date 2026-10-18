@@ -151,8 +151,13 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Keep compiler inputs separate and require source/product manifests.
     Add direct C, neutral ABI, and stable-worker comparison gates.
     See DR-0033 and [the worker ABI contract](PULSE_WORKER_C_ABI.md).
-  - [ ] Integrate the worker through an opt-in runtime lane.
+  - [x] Integrate the worker through an opt-in runtime lane.
+    Select both question-selector shell entry points and the actual EverParse bridge.
+    Check storage separation, stream states, pending sends, queued handoff, and compiled selection.
+    Retain all earlier lanes and C/MsQuic gates.
+    Header-only helpers remain Low*.
     Keep runtime-validator equivalence separate.
+    See DR-0034 and [the worker integration review](PULSE_WORKER_INTEGRATION.md).
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

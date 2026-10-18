@@ -304,6 +304,35 @@ class MakeTests(unittest.TestCase):
                           "-DISM_USE_PULSE_WORKER", "pulse_worker_smoke.c"):
             self.assertNotIn(forbidden, commands)
 
+    def test_worker_runtime_lane_is_cumulative_and_uses_neutral_abi(self):
+        commands = self.dry_run("pulse-worker-integration-check")
+        for feature in ("STREAM", "TABLE", "RESPONSE", "SEND", "WORKER"):
+            self.assertIn("-DISM_USE_PULSE_" + feature + "=1", commands)
+        for expected in ("check_worker_artifacts.py check", "check_worker_artifacts.py selection",
+                         "shell/pulse_worker_adapter.c", "ism_pulse_worker_everparse.c",
+                         "libism_pulse_worker.a", "pulse_worker_differential.c",
+                         "legacy_shell_oracle.c", "pulse_worker_runtime_smoke.c",
+                         "--wrap=ism_pulse_worker_prepare", "--wrap=ism_pulse_worker_abi_version",
+                         "SMOKE_DIR=dist/pulse-worker-integration-v2026.09.13",
+                         "msquic-runtime-stream-smoke", "msquic-runtime-lifecycle-smoke",
+                         "msquic-runtime-listener-smoke", "msquic-runtime-connection-smoke"):
+            self.assertIn(expected, commands)
+        for forbidden in ("DNS_Migration_PulseWorkerQuestion.c", "candidate-worker-extract",
+                          "pulse_worker_smoke.c", "--include migration"):
+            self.assertNotIn(forbidden, commands)
+        workflow = (ROOT / ".github/workflows/verify.yml").read_text()
+        self.assertIn("pulse-send-integration-check pulse-worker-integration-check", workflow)
+        self.assertIn("dist/pulse-worker-integration-*/", workflow)
+        self.assertIn("obj/pulse-worker-integration-*/", workflow)
+
+    def test_worker_selection_does_not_change_earlier_lanes(self):
+        for target in ("c-link-smoke", "pulse-integration-check", "pulse-table-integration-check",
+                       "pulse-response-integration-check", "pulse-send-integration-check"):
+            commands = self.dry_run(target)
+            for forbidden in ("-DISM_USE_PULSE_WORKER=1", "shell/pulse_worker_adapter.c",
+                              "libism_pulse_worker.a"):
+                self.assertNotIn(forbidden, commands)
+
     def test_response_proofs_are_required_and_focused_gate_remains_proof_only(self):
         commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
         loop = next(line for line in commands.splitlines()
@@ -855,7 +884,9 @@ class WorkerHandoffTests(unittest.TestCase):
 
     def test_changed_worker_bridge_schema_or_archive_fails(self):
         for name in ("migration/c/ism_pulse_worker_everparse.c", "everparse/DNSProtocol.3d",
-                     "migration/c/ism_pulse_worker_validator.h", "Containerfile"):
+                     "migration/c/ism_pulse_worker_validator.h", "Containerfile",
+                     "shell/pulse_worker_adapter.c", "shell/ism_shell.c",
+                     "migration/c/legacy_shell_oracle.c"):
             path = self.root / name
             before = path.read_text()
             path.write_text("changed")
@@ -910,6 +941,32 @@ class WorkerHandoffTests(unittest.TestCase):
             worker_checks.check_bridge(set())
         with self.assertRaisesRegex(ValueError, "Unexpected EverParse"):
             worker_checks.check_bridge({"DnsprotocolCheckDnsUncompressedQuestion", "test_validator"})
+
+    def test_worker_selection_requires_each_boundary(self):
+        selected = [
+            {"ism_pulse_shell_worker_prepare"},
+            {"ism_pulse_worker_prepare", "ism_pulse_worker_abi_version", "ism_pulse_table_find"},
+            {"ism_shell_dispatch_ready_stream_validated_minimal_response"},
+            {"ism_msquic_adapter_prepare_ready_response"},
+            {"DnsprotocolCheckDnsUncompressedQuestion"},
+        ]
+        worker_checks.check_selection(*selected)
+        for index, symbols in enumerate(selected):
+            for symbol in symbols:
+                wrong = [set(value) for value in selected]
+                wrong[index].remove(symbol)
+                with self.assertRaises(ValueError):
+                    worker_checks.check_selection(*wrong)
+        for index in range(4):
+            for symbol in ("DNS_ShellBoundary_process_ready_stream_for_validated_minimal_response",
+                           "DNS_ShellBoundary_dispatch_ready_stream_for_validated_minimal_response_via_scheduler"):
+                wrong = [set(value) for value in selected]
+                wrong[index].add(symbol)
+                with self.assertRaisesRegex(ValueError, "legacy validator path"):
+                    worker_checks.check_selection(*wrong)
+        selected[4].add("test_validator")
+        with self.assertRaisesRegex(ValueError, "Unexpected EverParse"):
+            worker_checks.check_selection(*selected)
 
 
 if __name__ == "__main__":

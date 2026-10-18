@@ -51,8 +51,8 @@ It pins F* `v2026.09.13`, bundled KaRaMeL, and Z3 4.13.3.
 Its blocking CI job checks shared models, real Pulse ports, proof regressions, and both original pilots.
 The C gates cover ingress, tables, response framing, send ownership, the standalone worker, and the value pilot.
 
-The stable CI job tests four opt-in lanes with differential, audit, callback, and live MsQuic tests.
-They select ingress, then table operations, then response framing, then send ownership.
+The stable CI job tests five opt-in lanes with differential, audit, callback, and live MsQuic tests.
+They select ingress, then table operations, response framing, send ownership, and the question worker.
 These mixed C lanes leave the default Low* implementation and toolchain pins unchanged.
 See the [stream ABI](docs/PULSE_C_ABI.md), [table ABI](docs/PULSE_TABLE_C_ABI.md), and [response ABI](docs/PULSE_RESPONSE_C_ABI.md).
 The [send ABI](docs/PULSE_SEND_C_ABI.md), [send integration review](docs/PULSE_SEND_INTEGRATION.md), and [contract inventory](docs/PULSE_MIGRATION_INVENTORY.md) state the send scope.
@@ -108,7 +108,8 @@ The minimal-worker proof slice covers FORMERR and empty-NOERROR construction aga
 The stable and Pulse builders prove exact headers, result lengths, destination tails, and no-write rejection.
 Pulse requires separate owned arrays and preserves the source.
 The stable builders retain their existing aliasing domain.
-No runtime lane selects the Pulse worker yet.
+The fifth opt-in lane selects the Pulse question worker through a reviewed C adapter.
+Header-only helpers remain Low*.
 
 The question-worker proof slice adds exact question echo and conditional response selection.
 Both implementations use a shared model for the bounded name scan and response bytes.
@@ -199,6 +200,21 @@ Outputs use `dist/pulse-send-integration-v2026.09.13/` and the matching `obj/` d
 The [send integration review](docs/PULSE_SEND_INTEGRATION.md) states the C mapping and namespace obligations.
 The stable descriptor handoff remains, and the new adapters remain trusted.
 This is not an end-to-end ownership proof or a stable toolchain update.
+
+To select the Pulse question worker as well, run the fifth lane:
+
+```bash
+podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
+  localhost/verified-dns-server:latest make pulse-worker-integration-check
+```
+
+Run the candidate checks first, using the same checkout and candidate lane.
+This lane selects both question-selector shell entry points and the actual EverParse bridge.
+It rejects every pending send, including direct shell calls for unrelated streams.
+This narrower shell-call domain protects the full borrowed send allocation.
+The transport already rejects response preparation while a send remains in flight.
+Outputs use `dist/pulse-worker-integration-v2026.09.13/` and the matching `obj/` directory.
+See [the worker integration review](docs/PULSE_WORKER_INTEGRATION.md) for storage, dispatch, and trust limits.
 
 For a native installation of the locked bundle:
 

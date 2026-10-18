@@ -1145,3 +1145,36 @@ Test exact bytes, malformed input, capacity failures, source preservation, and i
 Review worker dispatch, storage ownership, and response handoff before runtime selection.
 Remaining M4 ports and M5 promotion remain open.
 See [the worker ABI contract](PULSE_WORKER_C_ABI.md).
+
+## DR-0034: Integrate the Pulse Worker in an Opt-In Runtime Lane
+
+**Status:** Accepted (2026-10-18). This M4 slice leaves stable defaults, earlier lanes, toolchain pins, and F* contracts unchanged.
+
+**Decision:** Add `pulse-worker-integration-check` as the fifth cumulative lane.
+Select the Pulse worker for both question-selector shell response entry points.
+Keep header-only helpers, full-worker code, and unported scheduler boundaries outside this selection.
+Use the existing transport, response framing, send identity, and completion sequence.
+
+Add a trusted C adapter that checks the connection, embedded table, Processing state, storage bounds, and response separation.
+Use generated first-match table lookup.
+Pass the complete embedded message capacity and logical request length to the neutral worker ABI.
+Do not allocate storage or retain pointers.
+
+Reject all pending sends, including requests for unrelated streams.
+The send descriptor omits allocation capacity, so a descriptor-length check cannot protect the unused tail.
+This narrows the direct shell-call domain.
+The transport already rejects new responses while a send remains in flight.
+Earlier lanes retain their existing behavior.
+
+**Gates:** Check all five archive manifests and actual compiled selection.
+Require the real EverParse bridge.
+Compare both shell entry points with an independent baseline.
+Test state checks, exact bytes, preservation, aliases, pending sends, queued dispatch, failure, and notification identity.
+Retain all C/MsQuic gates and the earlier four lanes.
+
+**Trust and next work:** The new shell adapter remains unverified C.
+Numeric checks do not establish live allocations or exclusive ownership.
+Validator semantics, callback routing, truthful release, serialization, and namespace draining remain external obligations.
+No new F* axiom or admission supports this integration.
+Remaining M4 ports and M5 promotion remain open.
+See [the worker integration review](PULSE_WORKER_INTEGRATION.md).

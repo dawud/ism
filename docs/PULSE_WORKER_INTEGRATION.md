@@ -1,0 +1,84 @@
+# Pulse worker runtime integration
+
+DR-0034, reviewed 2026-10-18. This opt-in lane connects the [worker ABI](PULSE_WORKER_C_ABI.md) to the C/MsQuic runtime.
+Stable defaults, toolchain pins, and F* contracts remain unchanged.
+
+## Selection and build
+
+First run `make candidate-check` in the pinned candidate image.
+Then run `make pulse-worker-integration-check` in the stable image.
+Use the same `CANDIDATE_LANE` value for both commands if you override it.
+
+The fifth lane enables `ISM_USE_PULSE_WORKER` with all four earlier Pulse selections.
+The worker flag requires the send flag, which requires stream, table, and response selection.
+All translation units that share shell records must use the same flags.
+The worker flag adds no record fields.
+
+Outputs use `dist/pulse-worker-integration-v2026.09.13/` and the matching `obj/` directory.
+The gate checks all five archives and their manifests.
+Only neutral headers and candidate C archives cross the toolchain boundary.
+Stable compilation supplies the actual EverParse bridge.
+
+Both question-selector shell entry points select the new adapter:
+
+- `ism_shell_process_ready_stream_validated_minimal_response`
+- `ism_shell_dispatch_ready_stream_validated_minimal_response`
+
+The queue retains its existing transport call.
+The transport retains its existing dispatch, framing, descriptor, and send sequence.
+Header-only FORMERR and empty-NOERROR helpers remain Low*.
+Full-worker, rich scheduler, parser-buffer, cache, and legacy compatibility ports remain open.
+
+## Storage and state mapping
+
+The trusted `shell/pulse_worker_adapter.c` checks numeric ranges, connection alignment, retirement, and pending sends before lookup.
+It requires the entire connection and declared response range to be separate.
+The table adapter checks the bounded table and uses generated first-match lookup.
+The worker adapter accepts only a matching active embedded context in `Processing`.
+
+The selected context must retain its embedded message pointer.
+The logical request length must fit the 65535-byte message buffer.
+The worker receives that full storage capacity, the logical request length, and the declared response capacity.
+It preserves connection metadata and message bytes.
+It neither allocates storage nor retains a pointer.
+
+Direct callers must supply live storage, truthful capacities, and exclusive access.
+They must serialize worker calls with receive, reset, send, and completion.
+Numeric checks do not establish pointer provenance, actual allocation size, or Pulse ownership.
+
+## Pending sends and response handoff
+
+The worker adapter rejects every pending send, including requests for unrelated stream IDs.
+This protects the full borrowed send allocation.
+The public send descriptor exposes its length but not its allocation capacity.
+A range check against descriptor length alone would leave the unused tail unprotected.
+
+This restriction narrows the direct shell-call domain compared with the earlier send lane.
+It is not a claim of equivalence for arbitrary calls during a pending send.
+The transport already rejects response preparation while a send remains in flight.
+Thus, the new guard preserves the supported runtime sequence.
+The earlier four lanes retain their existing behavior.
+
+After worker return, the existing response adapter adds the DoQ prefix.
+The existing send adapter captures the original identity and protects the send buffer.
+Matching completion or drop releases that buffer and closes the reserved stream.
+Queued ready events do not establish a general scheduling or fairness guarantee.
+Truthful release, callback routing, serialization, and namespace draining remain external obligations.
+See [the send integration review](PULSE_SEND_INTEGRATION.md).
+
+## Checks and limits
+
+Compiled-object checks require the worker ABI, generated table lookup, queue handoff, and actual EverParse dependency.
+They reject legacy question-selector dependencies in the selected objects.
+Differential tests compare both question-selector shell entry points with an independent baseline shell.
+They check exact bytes, untouched tails, source preservation, phases, missing IDs, duplicate IDs, and compaction.
+
+Adapter tests check invalid tables, capacities, aliases, ABI mismatch, retirement, and pending sends.
+Queued runtime tests cover fragmented input, FIN, FORMERR, question echo, capacity failure, submission failure, reset, replay, and completion/drop.
+They also reject writes into the pending send buffer and its unused tail.
+The lane retains all earlier differential tests and C/MsQuic gates, including live loopback.
+
+The shell adapter, neutral adapter, and EverParse bridge remain trusted C.
+No new F* admission, assumption, or ownership axiom supports this integration.
+Tests do not prove C-to-Pulse ownership correspondence, external-validator equivalence, asynchronous lifetime safety, or full DNS semantics.
+M4 and M5 remain open.

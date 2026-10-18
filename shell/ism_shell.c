@@ -1,4 +1,7 @@
 #include "ism_shell.h"
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+#include "pulse_worker_adapter.h"
+#endif
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
 #include "pulse_send_adapter.h"
 #endif
@@ -342,6 +345,9 @@ ism_shell_process_ready_stream_validated_minimal_response(
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (ism_pulse_shell_send_locked(conn, stream_id)) return 0;
 #endif
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+  return ism_pulse_shell_worker_prepare(conn, stream_id, response_buffer, response_capacity);
+#else
   return
     DNS_ShellBoundary_process_ready_stream_for_validated_minimal_response(
       &conn->ctx,
@@ -349,6 +355,7 @@ ism_shell_process_ready_stream_validated_minimal_response(
       response_capacity,
       stream_id
     );
+#endif
 }
 
 uint32_t
@@ -402,6 +409,9 @@ ism_shell_dispatch_ready_stream_validated_minimal_response(
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (ism_pulse_shell_send_locked(conn, stream_id)) return 0;
 #endif
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+  return ism_pulse_shell_worker_prepare(conn, stream_id, response_buffer, response_capacity);
+#else
   return
     DNS_ShellBoundary_dispatch_ready_stream_for_validated_minimal_response_via_scheduler(
       &conn->ctx,
@@ -409,6 +419,7 @@ ism_shell_dispatch_ready_stream_validated_minimal_response(
       response_capacity,
       stream_id
     );
+#endif
 }
 
 uint8_t
