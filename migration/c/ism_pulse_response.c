@@ -7,6 +7,19 @@ uint32_t ism_pulse_response_abi_version(void)
   return ISM_PULSE_RESPONSE_ABI_VERSION;
 }
 
+uint32_t ism_pulse_response_prepare(
+  uint8_t *response, size_t response_capacity, uint32_t length,
+  uint64_t stream_id, uint8_t fin_code, ism_pulse_response_descriptor *out)
+{
+  if (length > response_capacity ||
+      (uintptr_t)out % _Alignof(ism_pulse_response_descriptor) != 0 ||
+      !ism_response_disjoint(response, response_capacity, out, sizeof *out)) return 0U;
+  DNS_Migration_PulseResponse_descriptor d =
+    DNS_Migration_PulseResponse_prepare_descriptor(response, length, stream_id, fin_code);
+  *out = (ism_pulse_response_descriptor){d.stream_id, d.data, d.length, d.fin ? 1U : 0U};
+  return 1U;
+}
+
 uint32_t ism_pulse_response_frame(
   uint8_t *response, size_t response_capacity, uint32_t length,
   uint8_t *destination, size_t destination_capacity, uint32_t capacity)

@@ -162,6 +162,10 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Preserve ID echo, header masks, tails, and no-write rejection without invoking EverParse.
     Document the separate-storage requirement and apply the pending-send guard to all six response helpers.
     See DR-0035.
+  - [x] Replace synchronous descriptor preparation and failed-allocation phase conversion in the worker lane.
+    Add response ABI version 2 with exact metadata and byte-preservation proofs.
+    Keep send reservation separate and retain earlier lane selection.
+    See DR-0036.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

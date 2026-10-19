@@ -19,7 +19,7 @@ uint32_t ism_pulse_stream_abi_version(void)
 
 static ism_pulse_result rejected(void)
 {
-  return (ism_pulse_result){ .phase = { .tag = ISM_PULSE_DONE }, .code = 3U };
+  return (ism_pulse_result){ .phase = { .tag = ISM_PULSE_DONE }, .code = ISM_PULSE_CODE_DONE };
 }
 
 static ism_pulse_result encode(DNS_QUIC_StreamModel_stream_phase in)

@@ -43,15 +43,15 @@ transitively on legacy code and must be checked after splitting those imports.
 | `migration/DNS.Migration.PulseMultiplexer.Tests.fst` | candidate-verify | Real owned-context allocate/close/reopen, failure and byte-preservation regressions | Candidate imperative proof tests; not extracted |
 | `src/transport/DNS.QUIC.ResponseModel.fst` | verify+extract | Exact framed length/rejection, big-endian prefix round trip, byte-exact payload and unchanged tail | Shared stable/Pulse framing specification; checked extraction on both compilers |
 | `src/transport/DNS.QUIC.ResponseModel.Tests.fst` | verify | Zero/max length, exact/short capacity, uint32 rejection and prefix byte boundaries | Stable and candidate verification-only regressions |
-| `migration/DNS.Migration.PulseResponse.fst` | candidate-verify+extract | Real separate source/destination ownership. Exact framing, source preservation, and no writes on rejection. | The response-enabled and send-enabled lanes select framing. PulseSend supplies separate descriptor and completion contracts. The C mapping remains trusted. |
-| `migration/DNS.Migration.PulseResponse.Tests.fst` | candidate-verify | Owned-array framing, failure, input/tail preservation, maximum length and unrelated frame regressions | Candidate imperative proof tests; not extracted |
+| `migration/DNS.Migration.PulseResponse.fst` | candidate-verify+extract | Real separate array ownership proves exact framing and unchanged source bytes. Pulse also proves exact synchronous descriptor fields and unchanged response bytes. | The worker lane selects both APIs through trusted C. Response-only and send-enabled lanes select framing with stable descriptor preparation. The C mapping remains trusted. |
+| `migration/DNS.Migration.PulseResponse.Tests.fst` | candidate-verify | Synchronous descriptor fields and owned-byte preservation join the framing regressions. | Candidate proof clients remain outside extraction. |
 | `migration/DNS.Migration.PulseSend.fsti` | candidate-verify+extract | Sealed idle/buffer and guarded connection resources. Non-wrapping generations, descriptor identity, guarded operations, and exact reserved-context completion. | Interface with an implementation, not an axiom. The send-enabled runtime selects its C ABI. |
 | `migration/DNS.Migration.PulseSend.fst` | candidate-verify+extract | Real Box, array, table, and context ownership. Protected generations, first-match begin, guarded operations, and exact reserved-context removal. | Persistent neutral session ABI and an opt-in runtime lane. Shadow mapping, external release, routing, and namespace draining remain trusted. |
 | `migration/DNS.Migration.PulseSend.Tests.fst` | candidate-verify | Framing-to-send, mismatch, completion/drop and ownership reuse regressions | Candidate proof-only clients of the sealed interface |
 | `migration/DNS.Migration.PulseSend.Reservation.Tests.fst` | candidate-verify | Unrelated close/reopen during send, reservation guards, moved cursor, duplicate-ID identity and negative context/control ownership regressions | Candidate proof-only interleaving tests; not concurrent execution or C tests |
 | `migration/DNS.Migration.PulseSend.Identity.Tests.fst` | candidate-verify | General older-generation rejection, same-ID/context/buffer reuse, mixed completion/drop, idle duplicates, wrong/future identities, exhaustion and negative idle/pending lifecycle tests | Candidate proof-only replay tests scoped to a live slot; not cross-slot routing or runtime callback proofs |
 | `src/transport/DNS.QUIC.MsQuicIngress.fst` | verify+extract | Authenticated fragment liveness/length, context-buffer disjointness and mutation bounds; authentication/borrow tokens are unit | M3 shell bypasses legacy data wrapper via reviewed C ABI; full wrapper port remains M4; no stronger MsQuic claim |
-| `src/transport/DNS.QUIC.MsQuicEgress.fst` | verify+extract | Live response buffer, length bound, and exact descriptor pointer, ID, length, and FIN. No runtime completion proof. | Stable descriptor handoff remains. The send-enabled lane then obtains a Pulse descriptor and reservation. |
+| `src/transport/DNS.QUIC.MsQuicEgress.fst` | verify+extract | Live response buffer, length bound, and exact descriptor pointer, ID, length, and FIN. No runtime completion proof. | Older lanes retain this descriptor handoff. The worker lane selects synchronous Pulse preparation before the separate send reservation. |
 | `src/transport/DNS.QUIC.MsQuicSendCompletion.fst` | verify+extract | Live descriptor and connection/table preconditions. Cleanup delegates to close. Runtime completion remains trusted. | Older lanes retain their completion paths. The send-enabled lane selects generated notification matching and reserved-context cleanup through trusted C. |
 | `src/concurrency/DNS.Worker.Minimal.fst` | verify+extract | Exact header and question bytes, result lengths, tails, no-write rejection, and conditional selection. Exact copying requires disjoint buffers. | Stable preconditions and executable operations remain unchanged. The Pulse proof slice requires separate arrays. |
 | `src/concurrency/DNS.Worker.QuestionModel.fst` | verify | Bounded name scan, local eligibility, exact question bytes, and response selection conditional on an abstract validator decision. | Shared model with candidate extraction coverage. No DNS-validity theorem for validator success. |
@@ -62,8 +62,8 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/concurrency/DNS.Worker.MinimalModel.Tests.fst` | verify | Length limits, flag masks, counts, rejection, and tail preservation. | Shared proof-only regressions. |
 | `migration/DNS.Migration.PulseWorkerMinimal.fst` | candidate-verify+extract | Separate owned arrays, exact modeled output, unchanged source and tail, and no writes on rejection. | Public header-builder extraction and worker ABI version 2. The fifth lane selects both header builders and the question selector. |
 | `migration/DNS.Migration.PulseWorkerMinimal.Tests.fst` | candidate-verify | Owned-array success and rejection tests, flag masks, source/tail/frame preservation, and alias rejection. | Proof-only clients. No external validator or runtime integration. |
-| `src/concurrency/DNS.ShellBoundary.fst` | verify+extract | C-shaped ingress, FIN, worker, and reset wrappers. Phase mapping and caller preconditions. | Selected C handles ingress, FIN, table cleanup, and all six minimal-response entry points. Other unported boundaries remain Low*. |
-| `src/concurrency/DNS.ShellResponseBoundary.fst` | verify+extract | Exact shared-model framing, byte-copy/tail/source/context preservation and no-write rejection; send/completion wrappers | Stable fallback and response oracle; response-enabled shell replaces framing only, retaining stable descriptor handoff; lifetime proofs remain M4 |
+| `src/concurrency/DNS.ShellBoundary.fst` | verify+extract | C-shaped ingress, FIN, worker, and reset wrappers. Phase mapping and caller preconditions. | The worker shell uses the neutral Done code and calls no legacy shell helper. |
+| `src/concurrency/DNS.ShellResponseBoundary.fst` | verify+extract | Contracts cover exact framing, copied bytes, unchanged source and tail, context preservation, and no-write rejection. The module also contains send and completion wrappers. | Stable fallback and response oracle. The worker lane replaces descriptor preparation without changing send reservation. |
 | `src/concurrency/DNS.ShellScheduler.fst` | verify+extract | Per-event liveness and mutation requirements; no scheduler/race-freedom proof | M4: preserve serialized event dispatch and C helper interfaces |
 | `src/concurrency/DNS.Worker.fst` | verify | Parser/serializer-based response construction, bounded copies and send preparation; loop discards descriptor, test-zone default | M4: port buffers, reuse pure models; production extraction is separate work |
 | `src/concurrency/DNS.Cache.Sharded.fst` | verify | First-shard sequential delegation; live tables; unit permission, weak wrapper postconditions and no locks | M4: preserve sequential preconditions; real sharding/concurrency remains separate |
@@ -1058,3 +1058,54 @@ DR-0035 records ABI version 2 and the explicit aliasing and pending-send restric
 No F* implementation, contract, admission, or proof root changed.
 The C adapters remain trusted.
 M4 and M5 remain open.
+
+## M4 synchronous descriptor integration evidence (2026-10-19)
+
+The pinned candidate image passed `make candidate-check CANDIDATE_LANE=candidate-v2026.09.13-shell-egress`.
+The final response gate also passed after the ABI-comment and error-message cleanup.
+The new Pulse function proves exact pointer, ID, length, and FIN fields while preserving the owned array.
+Its proof client checks arbitrary IDs and FIN codes, empty descriptors, full descriptors, and unrelated resources.
+Strict extraction exports the generated function and its neutral ABI wrapper.
+
+The pinned stable image passed `make verify`, `make extract`, both C smoke gates, and all six MsQuic smoke gates.
+The stable shell-boundary and response-boundary C hashes remain unchanged.
+
+All five integration lanes and the actual EverParse bridge passed:
+
+```bash
+make -o extract pulse-worker-everparse-check pulse-worker-integration-check \
+  pulse-integration-check pulse-table-integration-check \
+  pulse-response-integration-check pulse-send-integration-check \
+  CANDIDATE_LANE=candidate-v2026.09.13-shell-egress
+```
+
+This command reused the completed stable extraction.
+The final artifact checks accepted all five manifests.
+Compiled worker objects import neither legacy shell helper.
+The response adapter imports only the three neutral response functions.
+Earlier lanes retain their previous helper selection.
+
+The descriptor tests cover 3,840 cases per API across three IDs, five lengths, and all 256 FIN codes.
+They also reject malformed bounds, wrapped ranges, output aliases, null storage, and misaligned outputs without writes.
+The framing tests retain 240 direct/ABI comparisons.
+The shell differential checks 1,440 cases for each of direct and framed preparation.
+It checks complete connection and byte preservation, every phase, missing IDs, and full-table rejection through both data entry points.
+The handoff observer calls the real Pulse ABI and checks exact metadata and ABI-mismatch rejection.
+
+Native Clang AddressSanitizer and UndefinedBehaviorSanitizer runs passed for four test binaries:
+
+- Direct and neutral response APIs.
+- The response adapter handoff.
+- The shell response differential.
+- The worker queue runtime.
+
+The integration sanitizer builds instrument all five candidate ports and the selected shell adapters.
+They use separate headers from the pinned stable and candidate images.
+All 79 migration guard tests, the inventory check, and `git diff --check` passed.
+The prose linter reported no findings in the new prose.
+Existing stable extraction and macro-redefinition warnings remain.
+Hosted CI was not run during this task.
+
+DR-0036 records the synchronous scope and trusted C mapping.
+No send generation, replay rule, or completion behavior changed.
+Generated-type dependencies, remaining M4 ports, and M5 promotion remain open.

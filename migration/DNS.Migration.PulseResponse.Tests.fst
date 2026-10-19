@@ -7,6 +7,25 @@ module P = DNS.Migration.PulseResponse
 module SZ = FStar.SizeT
 module T = DNS.QUIC.ResponseModel.Tests
 
+fn synchronous_descriptor_preserves_resources (id:FStar.UInt64.t) (fin_code:FStar.UInt8.t)
+requires emp
+ensures emp
+{
+  let mut bytes = [| 0xa5uy; 12sz |];
+  let mut unrelated = 42ul;
+  let empty = P.prepare_descriptor bytes 0ul id fin_code;
+  assert (pure (empty.data == bytes /\ empty.stream_id == id /\ empty.length == 0ul /\
+    empty.fin == not (FStar.UInt8.eq fin_code 0uy)));
+  let full = P.prepare_descriptor bytes 12ul id fin_code;
+  assert (pure (full.data == bytes /\ full.stream_id == id /\ full.length == 12ul /\
+    full.fin == not (FStar.UInt8.eq fin_code 0uy)));
+  let first = bytes.(0sz);
+  let last = bytes.(11sz);
+  let other = !unrelated;
+  assert (pure (first == 0xa5uy /\ last == 0xa5uy /\ other == 42ul));
+  ()
+}
+
 fn empty_response_and_short_prefix_capacity ()
 requires emp
 ensures emp

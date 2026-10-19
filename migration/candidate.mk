@@ -508,13 +508,15 @@ ifeq ($(PULSE_WORKER_ENABLED),1)
 endif
 ifeq ($(PULSE_RESPONSE_ENABLED),1)
 	python3 migration/check_response_artifacts.py selection --object $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o \
-	  --adapter $(PULSE_INTEGRATION_OBJ_DIR)/pulse_response_adapter.o
+	  --adapter $(PULSE_INTEGRATION_OBJ_DIR)/pulse_response_adapter.o $(if $(filter 1,$(PULSE_WORKER_ENABLED)),--worker)
 	KRML_INCLUDEDIR="$$($(KRML_HOME)/krml -locate-include)"; \
 	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \
-	$(CC) $(C_SMOKE_CFLAGS) -I migration/c -I shell -Wall -Wextra -Werror \
+	$(CC) $(C_SMOKE_CFLAGS) $(PULSE_SHELL_FLAGS) -I shell -Wall -Wextra -Werror \
 	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
 	  migration/c/pulse_response_handoff_smoke.c $(PULSE_INTEGRATION_OBJ_DIR)/pulse_response_adapter.o \
-	  $(CANDIDATE_RESPONSE_ARCHIVE) -o $(PULSE_INTEGRATION_DIR)/response-handoff-smoke && \
+	  $(CANDIDATE_RESPONSE_ARCHIVE) -Xlinker --wrap=ism_pulse_response_abi_version \
+	  $(if $(filter 1,$(PULSE_WORKER_ENABLED)),-Xlinker --wrap=ism_pulse_response_prepare) \
+	  -o $(PULSE_INTEGRATION_DIR)/response-handoff-smoke && \
 	$(PULSE_INTEGRATION_DIR)/response-handoff-smoke
 	KRML_INCLUDEDIR="$$($(KRML_HOME)/krml -locate-include)"; \
 	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \

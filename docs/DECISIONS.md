@@ -1224,3 +1224,40 @@ No new admission, assumed validator semantics, or ownership axiom supports this 
 Full-worker, rich scheduler, parser-buffer, cache, and compatibility ports remain M4 work.
 M5 promotion remains open.
 See [the worker ABI contract](PULSE_WORKER_C_ABI.md) and [integration review](PULSE_WORKER_INTEGRATION.md).
+
+## DR-0036: Replace the Remaining Shell Helper Calls
+
+**Status:** Accepted (2026-10-19). This M4 task extends only the opt-in worker lane.
+
+**Decision:** Add synchronous descriptor preparation to `DNS.Migration.PulseResponse` and response ABI version 2.
+Prove exact pointer, stream ID, length, and FIN fields while preserving the owned response array.
+Every nonzero FIN code maps to true.
+The proof permits zero length and preserves unrelated caller resources.
+It adds no assumption or admission.
+
+The neutral adapter checks bounds, output alignment, and separation from the response allocation.
+It requires a nonnull response pointer, including for zero capacity.
+Success returns one and writes the descriptor output only.
+Rejection returns zero without writes.
+The descriptor carries no generation or reservation and does not transfer ownership across callbacks.
+
+Select this operation for direct and framed shell preparation in the worker lane.
+The trusted shell adapter obtains the stream ID from the stable context and checks context alignment and ABI identity.
+It preserves the existing length-only shell result, including zero for an empty direct response.
+It adds no Processing restriction.
+Reuse the neutral Done code for failed allocation in both data entry points.
+Keep the stable defaults and earlier four lanes unchanged.
+
+**Send lifetime:** Descriptor preparation does not allocate a session, reserve a send, or advance a generation.
+The existing send adapter remains the only reservation step in the transport sequence.
+Keep notification identity, replay protection, pending-send guards, and completion behavior unchanged.
+
+**Gates and trust:** Require both descriptor exports, current manifests, and absence of the two legacy helpers in selected worker objects.
+Check exact metadata, all FIN codes, empty responses, rejected inputs, ABI mismatch, full tables, and unchanged bytes and connections.
+Retain all five integration lanes and C/MsQuic gates.
+
+The neutral and shell adapters remain trusted C.
+Numeric checks cannot prove allocation provenance, pointer liveness, truthful capacity, or exclusive ownership.
+The synchronous proof does not establish C-to-Pulse correspondence or transport lifetime safety.
+Generated-type dependencies and remaining M4 ports remain open.
+M5 promotion remains open.

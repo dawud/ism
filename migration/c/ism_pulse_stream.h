@@ -13,6 +13,7 @@
 #define ISM_PULSE_AWAITING_FIN 3U
 #define ISM_PULSE_PROCESSING 4U
 #define ISM_PULSE_DONE 5U
+#define ISM_PULSE_CODE_DONE 3U
 #define ISM_PULSE_MESSAGE_CAPACITY 65535U
 
 typedef struct ism_pulse_phase_s {

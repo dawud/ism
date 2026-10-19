@@ -210,6 +210,11 @@ podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
 
 Run the candidate checks first, using the same checkout and candidate lane.
 This lane selects all six minimal-response entry points and the actual EverParse bridge for the question selector.
+The worker lane also selects synchronous Pulse descriptor preparation through response ABI version 2.
+It uses the neutral Done code for failed stream allocation.
+It no longer calls the legacy phase-code or descriptor helpers.
+Generated stable types and trusted C adapters remain.
+
 It rejects every pending send, including direct shell calls for unrelated streams.
 This narrower shell-call domain protects the full borrowed send allocation.
 The transport already rejects response preparation while a send remains in flight.

@@ -8,9 +8,31 @@ module S = FStar.Seq
 module G = FStar.Ghost
 module U8 = FStar.UInt8
 module U32 = FStar.UInt32
+module U64 = FStar.UInt64
 module SZ = FStar.SizeT
 module M = DNS.QUIC.ResponseModel
 module P = DNS.Migration.PulseStream
+
+noeq
+type descriptor = {
+  stream_id: U64.t;
+  data: A.array U8.t;
+  length: U32.t;
+  fin: bool;
+}
+
+(* The caller owns the response bytes for this synchronous call.
+   This operation does not reserve a send or retain storage. *)
+fn prepare_descriptor (response:A.array U8.t) (length:U32.t) (id:U64.t) (fin_code:U8.t)
+  (#bytes:G.erased (S.seq U8.t))
+requires A.pts_to response bytes ** pure (U32.v length <= S.length bytes)
+returns result:descriptor
+ensures A.pts_to response bytes ** pure (
+  result.stream_id == id /\ result.data == response /\ result.length == length /\
+  result.fin == not (U8.eq fin_code 0uy))
+{
+  {stream_id = id; data = response; length = length; fin = not (U8.eq fin_code 0uy)}
+}
 
 (* Synchronous framing into separate caller-owned storage. Contexts, messages
    and unrelated resources are framed; this does not submit a send or retain

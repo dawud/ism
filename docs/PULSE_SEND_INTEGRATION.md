@@ -30,7 +30,9 @@ Idle table reload preserves the generation.
 Allocation failure prevents submission, and partial allocation failure frees the first allocation.
 The adapter never owns or frees caller message or response bytes.
 
-Before submission, the shell retains the stable descriptor handoff and obtains a Pulse descriptor.
+Before submission, the shell prepares descriptor metadata and then obtains a Pulse reservation descriptor.
+The send-enabled lane retains the stable preparation helper.
+The worker lane replaces that helper with synchronous Pulse preparation through response ABI version 2.
 The latter records the original physical context, stream ID, generation, bytes, length, and FIN.
 The whole send capacity must remain live and immutable until truthful release.
 Only one send can remain pending per connection.
@@ -51,7 +53,8 @@ No theorem connects arbitrary live-shell phase updates to Pulse ownership.
 Direct C callers must preserve live storage, truthful capacities, separation, and serialized access.
 They must not write through aliases, mutate reserved metadata, or reinitialize a live connection.
 Numeric checks do not establish pointer liveness or exclusive ownership.
-Remaining worker lookups, stable descriptor tokens, and unported shell boundaries still use Low* code.
+Remaining unported shell boundaries still use Low* code.
+The worker lane removes the legacy phase-code and descriptor calls but retains stable generated types.
 
 ## Notification identity
 

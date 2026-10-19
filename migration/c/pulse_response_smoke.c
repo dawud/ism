@@ -9,6 +9,47 @@ static uint8_t input[65536], saved_input[65536];
 static uint8_t output[65541], saved_output[65541];
 static unsigned comparisons;
 
+static void descriptors(void)
+{
+  uint64_t ids[] = {0, 1, UINT64_MAX};
+  uint32_t lengths[] = {0, 1, 12, 65535, 65536};
+  memset(input, 0x17, sizeof input);
+  memcpy(saved_input, input, sizeof input);
+  for (unsigned i = 0; i < sizeof ids / sizeof ids[0]; ++i)
+    for (unsigned l = 0; l < sizeof lengths / sizeof lengths[0]; ++l)
+      for (unsigned fin = 0; fin <= UINT8_MAX; ++fin) {
+        DNS_Migration_PulseResponse_descriptor direct =
+          DNS_Migration_PulseResponse_prepare_descriptor(input, lengths[l], ids[i], (uint8_t)fin);
+        CHECK(direct.data == input && direct.stream_id == ids[i] && direct.length == lengths[l]);
+        CHECK(direct.fin == (fin != 0));
+        ism_pulse_response_descriptor out;
+        CHECK(ism_pulse_response_prepare(input, sizeof input, lengths[l], ids[i], (uint8_t)fin, &out) == 1);
+        CHECK(out.data == input && out.stream_id == ids[i] && out.length == lengths[l]);
+        CHECK(out.fin == (fin != 0));
+        CHECK(memcmp(input, saved_input, sizeof input) == 0);
+      }
+  ism_pulse_response_descriptor out, before;
+  memset(&out, 0x79, sizeof out); memcpy(&before, &out, sizeof out);
+#define BAD(call) do { CHECK((call) == 0); CHECK(memcmp(&out, &before, sizeof out) == 0); \
+  CHECK(memcmp(input, saved_input, sizeof input) == 0); } while (0)
+  BAD(ism_pulse_response_prepare(NULL, 0, 0, 0, 0, &out));
+  BAD(ism_pulse_response_prepare(NULL, 1, 1, 0, 0, &out));
+  BAD(ism_pulse_response_prepare(input, 11, 12, 0, 0, &out));
+  BAD(ism_pulse_response_prepare(input, sizeof input, UINT32_MAX, 0, 0, &out));
+  BAD(ism_pulse_response_prepare((uint8_t *)(UINTPTR_MAX - 3), 12, 12, 0, 0, &out));
+  BAD(ism_pulse_response_prepare(input, sizeof input, 12, 0, 0, NULL));
+  BAD(ism_pulse_response_prepare(input, sizeof input, 12, 0, 0,
+                                (ism_pulse_response_descriptor *)(UINTPTR_MAX - 7)));
+  BAD(ism_pulse_response_prepare(input, sizeof input, 12, 0, 0,
+                                (ism_pulse_response_descriptor *)((uint8_t *)&out + 1)));
+  BAD(ism_pulse_response_prepare((uint8_t *)&out, sizeof out, 0, 0, 0, &out));
+  BAD(ism_pulse_response_prepare((uint8_t *)&out + 1, sizeof out - 1, 1, 0, 0, &out));
+#undef BAD
+  CHECK(ism_pulse_response_prepare(input, 0, 0, 0, 255, &out) == 1);
+  CHECK(out.data == input && out.length == 0 && out.fin == 1);
+  puts("Response descriptor checks passed.");
+}
+
 static void compare(uint32_t length, uint32_t capacity, unsigned api, unsigned pattern)
 {
   for (size_t i = 0; i < sizeof input; ++i)
@@ -34,6 +75,7 @@ static void compare(uint32_t length, uint32_t capacity, unsigned api, unsigned p
 int main(void)
 {
   CHECK(ism_pulse_response_abi_version() == ISM_PULSE_RESPONSE_ABI_VERSION);
+  descriptors();
   uint32_t lengths[] = {0, 1, 12, 255, 256, 65534, 65535, 65536};
   for (unsigned l = 0; l < sizeof lengths / sizeof lengths[0]; ++l) {
     uint32_t n = lengths[l], capacities[] = {0, 1, n + 1, n + 2, 65539};

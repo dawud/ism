@@ -325,6 +325,8 @@ class MakeTests(unittest.TestCase):
                          "libism_pulse_worker.a", "pulse_worker_differential.c",
                          "legacy_shell_oracle.c", "pulse_worker_runtime_smoke.c",
                          "--wrap=ism_pulse_worker_prepare", "--wrap=ism_pulse_worker_abi_version",
+                         "pulse_response_adapter.o --worker", "--wrap=ism_pulse_response_prepare",
+                         "--wrap=ism_pulse_response_abi_version",
                          "SMOKE_DIR=dist/pulse-worker-integration-v2026.09.13",
                          "msquic-runtime-stream-smoke", "msquic-runtime-lifecycle-smoke",
                          "msquic-runtime-listener-smoke", "msquic-runtime-connection-smoke"):
@@ -342,7 +344,8 @@ class MakeTests(unittest.TestCase):
                        "pulse-response-integration-check", "pulse-send-integration-check"):
             commands = self.dry_run(target)
             for forbidden in ("-DISM_USE_PULSE_WORKER=1", "shell/pulse_worker_adapter.c",
-                              "libism_pulse_worker.a"):
+                              "libism_pulse_worker.a", "pulse_response_adapter.o --worker",
+                              "--wrap=ism_pulse_response_prepare"):
                 self.assertNotIn(forbidden, commands)
 
     def test_response_proofs_are_required_and_focused_gate_remains_proof_only(self):
@@ -757,6 +760,41 @@ class ResponseHandoffTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "runtime dependencies"):
                 response_checks.check_archive(self.output)
 
+    def test_descriptor_exports_are_required(self):
+        members = "DNS_Migration_PulseResponse.o\nism_pulse_response.o\n"
+        for missing in (None, "ism_pulse_response_prepare", "DNS_Migration_PulseResponse_prepare_descriptor"):
+            exports = "\n".join("0000 T " + name for name in response_checks.EXPORTS - {missing})
+            with patch("check_response_artifacts.subprocess.check_output", side_effect=[members, exports]), \
+                    patch("check_stream_artifacts.undefined_symbols", return_value=set()):
+                if missing is None:
+                    response_checks.check_archive(self.output)
+                else:
+                    with self.assertRaisesRegex(ValueError, "exports"):
+                        response_checks.check_archive(self.output)
+
+    def test_worker_requires_descriptor_and_rejects_legacy_helpers(self):
+        shell = {"ism_pulse_prepare_doq_response", "ism_pulse_prepare_response"}
+        adapter = {"ism_pulse_response_frame", "ism_pulse_response_abi_version", "ism_pulse_response_prepare"}
+        response_checks.check_selection(shell, adapter, worker=True)
+        for index, symbols in enumerate((shell, adapter)):
+            for symbol in symbols:
+                wrong = [set(shell), set(adapter)]
+                wrong[index].remove(symbol)
+                with self.assertRaises(ValueError):
+                    response_checks.check_selection(*wrong, worker=True)
+            for legacy in ("DNS_ShellBoundary_shell_phase_code",
+                           "DNS_ShellResponseBoundary_prepare_response_send_for_stream"):
+                wrong = [set(shell), set(adapter)]
+                wrong[index].add(legacy)
+                with self.assertRaisesRegex(ValueError, "legacy shell helper"):
+                    response_checks.check_selection(*wrong, worker=True)
+
+    def test_descriptor_selection_is_worker_only(self):
+        header = (ROOT / "migration/c/ism_pulse_response.h").read_text()
+        self.assertIn("ISM_PULSE_RESPONSE_ABI_VERSION 2U", header)
+        for missing in ("DNS_Migration_PulseResponse_prepare_descriptor", "ism_pulse_response_prepare"):
+            self.assertIn(missing, response_checks.EXPORTS)
+
 
 class SendHandoffTests(unittest.TestCase):
     def setUp(self):
@@ -989,7 +1027,9 @@ class WorkerHandoffTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     worker_checks.check_selection(*wrong)
         for index in range(4):
-            for symbol in ("DNS_ShellBoundary_process_ready_stream_for_validated_minimal_response",
+            for symbol in ("DNS_ShellBoundary_shell_phase_code",
+                           "DNS_ShellResponseBoundary_prepare_response_send_for_stream",
+                           "DNS_ShellBoundary_process_ready_stream_for_validated_minimal_response",
                            "DNS_ShellBoundary_dispatch_ready_stream_for_validated_minimal_response_via_scheduler",
                            "DNS_ShellBoundary_process_ready_stream_for_response",
                            "DNS_ShellBoundary_process_ready_stream_for_empty_response",

@@ -92,7 +92,9 @@ def check_selection(shell, adapter, transport, queue, bridge):
     )
     if any(not required <= symbols for symbols, required in requirements):
         raise ValueError("Pulse worker selection is incomplete.")
-    forbidden = {"DNS_ShellBoundary_process_ready_stream_for_response",
+    forbidden = {"DNS_ShellBoundary_shell_phase_code",
+                 "DNS_ShellResponseBoundary_prepare_response_send_for_stream",
+                 "DNS_ShellBoundary_process_ready_stream_for_response",
                  "DNS_ShellBoundary_process_ready_stream_for_empty_response",
                  "DNS_ShellBoundary_dispatch_ready_stream_for_response_via_scheduler",
                  "DNS_ShellBoundary_dispatch_ready_stream_for_empty_response_via_scheduler",

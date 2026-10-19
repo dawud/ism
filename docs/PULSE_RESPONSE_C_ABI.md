@@ -14,11 +14,13 @@ storage before MsQuic completes or drops the send.
 
 ## Neutral ABI and byte semantics
 
-`migration/c/ism_pulse_response.h` defines native C ABI version 1. It passes only
-byte pointers, `size_t` allocation/slice capacities and uint32 lengths; no
-generated context, descriptor, array wrapper or enum crosses compiler lanes.
-Both sides require a flat-address target with `sizeof(size_t) >= 4` and matching
-`size_t`/`uintptr_t` widths; manifests require matching C compiler target triples.
+`migration/c/ism_pulse_response.h` defines native C ABI version 2.
+The framing API retains its signature and byte semantics.
+The new descriptor API uses a neutral record with byte pointers and integer fields.
+No generated context, descriptor, array wrapper, or enum crosses compiler lanes.
+
+The native layout requires 64-bit pointers and matching `size_t` and `uintptr_t` widths.
+Manifests require matching C compiler target triples.
 The evaluated target is Linux x86_64, not a wire encoding or a portability proof.
 
 `ism_pulse_response_frame(response, response_capacity, length, destination,
@@ -41,6 +43,9 @@ overlap. Returning zero for invalid descriptors is defensive C behavior, not a
 claim that invalid pointers satisfy a Pulse precondition.
 
 ## Adapter and ownership review
+
+The response-only and send-enabled lanes retain the stable descriptor handoff.
+The worker lane selects the synchronous Pulse descriptor described below.
 
 `migration/c/ism_pulse_response.c` includes only candidate generated headers.
 It validates the descriptors and calls the extracted `PulseResponse` array
@@ -109,3 +114,35 @@ Rollback is selecting the ordinary stable targets, `pulse-integration-check`,
 or `pulse-table-integration-check` without the response flag. Stable pins and
 the public generated shell/response ABI remain unchanged. M4 descriptor/
 completion and other imperative ports, and M5 toolchain promotion, remain open.
+
+## Synchronous descriptor preparation in the worker lane
+
+DR-0036 extends response ABI version 2 with `ism_pulse_response_prepare`.
+Its arguments are the response pointer, declared capacity, length, stream ID, FIN code, and descriptor output.
+The neutral descriptor contains the same pointer, ID, length, and normalized FIN value.
+The native layout requires 64-bit pointers.
+Static assertions check its size and field offsets.
+No candidate-generated type crosses the compiler boundary.
+
+The caller owns live response storage for the call.
+The length must fit the declared capacity.
+The output must be live, aligned, and separate from the full declared response range.
+Null response pointers, wrapped ranges, invalid bounds, and output aliases return zero without writes.
+Success returns one, including for zero length, and changes only the output descriptor.
+A zero-capacity response still requires a nonnull pointer.
+
+The worker lane selects this operation for direct and framed preparation.
+The shell API returns the descriptor length and does not expose the metadata record.
+It supplies the response length as the available capacity because its public API exposes no allocation size.
+The shell adapter reads the ID from the live stable context.
+It preserves the context and response bytes without restricting the stream phase.
+A zero-length direct result remains indistinguishable from rejection in the existing shell API.
+
+The framing operation retains its existing semantics.
+The response-only and send-enabled lanes retain the stable descriptor helper.
+The worker handoff observer calls the real neutral ABI and checks the resulting fields.
+Earlier lanes retain their test-only stable observer.
+Neither observer enters production binaries.
+
+Descriptor preparation does not create a send session or retain an ownership borrow.
+The separate send operation still reserves storage and assigns notification identity.

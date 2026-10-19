@@ -1,7 +1,7 @@
 # Pulse worker runtime integration
 
-DR-0034 and DR-0035, reviewed 2026-10-18. This opt-in lane connects the [worker ABI](PULSE_WORKER_C_ABI.md) to the C/MsQuic runtime.
-Stable defaults, toolchain pins, and F* contracts remain unchanged.
+DR-0034, DR-0035, and DR-0036 define this opt-in lane.
+Stable defaults, toolchain pins, and stable F* contracts remain unchanged.
 
 ## Selection and build
 
@@ -29,7 +29,9 @@ All six minimal-response entry points select the adapter:
 - `ism_shell_dispatch_ready_stream_empty_response`
 
 The queue retains its existing transport call.
-The transport retains its existing dispatch, framing, descriptor, and send sequence.
+The transport retains its dispatch, framing, preparation, and send sequence.
+Synchronous preparation now selects Pulse and does not reserve a send.
+The existing send adapter alone starts the reservation and advances notification identity.
 The header-only helpers select the Pulse FORMERR and empty-NOERROR builders.
 They echo the request ID without invoking EverParse.
 The runtime transport still uses the question selector and its zero-ID rule.
@@ -77,7 +79,9 @@ See [the send integration review](PULSE_SEND_INTEGRATION.md).
 ## Checks and limits
 
 Compiled-object checks require the worker ABI, generated table lookup, queue handoff, and actual EverParse dependency.
-They reject legacy question-selector dependencies in the selected objects.
+Compiled-object checks reject all six legacy worker helpers and both remaining legacy shell helpers.
+The response adapter must call the neutral descriptor API in this lane.
+The earlier four lanes retain their previous selection.
 Differential tests compare all six response entry points with an independent baseline shell.
 These comparisons use separate storage and no pending send.
 They check exact bytes, untouched tails, source preservation, phases, missing IDs, duplicate IDs, and compaction.

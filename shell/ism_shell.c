@@ -175,11 +175,15 @@ ism_shell_on_authenticated_stream_data(
     ism_shell_open_stream(conn, stream_id);
   if (stream == NULL)
   {
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+    return ISM_PULSE_CODE_DONE;
+#else
     return DNS_ShellBoundary_shell_phase_code(
       (DNS_QUIC_StreamMapping_stream_phase){
         .tag = DNS_QUIC_StreamMapping_Done
       }
     );
+#endif
   }
 
 #if defined(ISM_USE_PULSE_STREAM) && ISM_USE_PULSE_STREAM
@@ -210,11 +214,15 @@ ism_shell_dispatch_authenticated_stream_data(
     ism_shell_open_stream(conn, stream_id);
   if (stream == NULL)
   {
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+    return ISM_PULSE_CODE_DONE;
+#else
     return DNS_ShellBoundary_shell_phase_code(
       (DNS_QUIC_StreamMapping_stream_phase){
         .tag = DNS_QUIC_StreamMapping_Done
       }
     );
+#endif
   }
 
 #if defined(ISM_USE_PULSE_STREAM) && ISM_USE_PULSE_STREAM
@@ -250,7 +258,11 @@ ism_shell_prepare_response_send(
   }
 
   return
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+    ism_pulse_prepare_response(
+#else
     DNS_ShellResponseBoundary_prepare_response_send_for_stream(
+#endif
       stream,
       response_buffer,
       response_len,

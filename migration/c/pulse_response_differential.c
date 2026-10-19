@@ -8,6 +8,9 @@ void legacy_ism_shell_connection_init(ism_shell_connection *);
 DNS_QUIC_StreamMapping_stream_context *legacy_ism_shell_open_stream(ism_shell_connection *, uint64_t);
 uint32_t legacy_ism_shell_prepare_doq_response_send(
   ism_shell_connection *, uint64_t, uint8_t *, uint32_t, uint8_t *, uint32_t, bool);
+uint32_t legacy_ism_shell_prepare_response_send(ism_shell_connection *, uint64_t, uint8_t *, uint32_t, bool);
+uint8_t legacy_ism_shell_on_authenticated_stream_data(ism_shell_connection *, uint64_t, uint8_t *, uint32_t);
+uint8_t legacy_ism_shell_dispatch_authenticated_stream_data(ism_shell_connection *, uint64_t, uint8_t *, uint32_t);
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "response differential line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 static ism_shell_connection baseline, candidate, saved_baseline, saved_candidate;
@@ -30,6 +33,12 @@ static void compare(uint64_t id, uint32_t length, uint32_t capacity, bool fin)
   CHECK(old == expected && now == expected);
   CHECK(memcmp(input, saved_input, sizeof input) == 0);
   CHECK(memcmp(old_output, new_output, sizeof old_output) == 0);
+  CHECK(memcmp(&baseline, &saved_baseline, sizeof baseline) == 0);
+  CHECK(memcmp(&candidate, &saved_candidate, sizeof candidate) == 0);
+  uint32_t direct_old = legacy_ism_shell_prepare_response_send(&baseline, id, input, length, fin);
+  uint32_t direct_now = ism_shell_prepare_response_send(&candidate, id, input, length, fin);
+  CHECK(direct_old == (id != 4 ? length : 0) && direct_now == direct_old);
+  CHECK(memcmp(input, saved_input, sizeof input) == 0);
   CHECK(memcmp(&baseline, &saved_baseline, sizeof baseline) == 0);
   CHECK(memcmp(&candidate, &saved_candidate, sizeof candidate) == 0);
   for (size_t i = 0; i < 65539; ++i) {
@@ -90,9 +99,31 @@ int main(void)
   REJECT(ism_pulse_prepare_doq_response(ctx, input, 12, NULL, 14, 1));
   REJECT(ism_pulse_prepare_doq_response(ctx, input, 12, (uint8_t *)(UINTPTR_MAX - 3), 14, 1));
   REJECT(ism_pulse_prepare_doq_response(ctx, (uint8_t *)(UINTPTR_MAX - 3), 12, new_output, 14, 1));
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+  REJECT(ism_pulse_prepare_response(NULL, input, 12, 1));
+  REJECT(ism_pulse_prepare_response(ctx, NULL, 12, 1));
+  REJECT(ism_pulse_prepare_response(ctx, (uint8_t *)(UINTPTR_MAX - 3), 12, 1));
+  REJECT(ism_pulse_prepare_response(
+    (DNS_QUIC_StreamMapping_stream_context *)((uint8_t *)ctx + 1), input, 12, 1));
+  CHECK(ism_shell_prepare_response_send(&candidate, 0, (uint8_t *)ctx, sizeof *ctx, true) == sizeof *ctx);
+  CHECK(memcmp(&candidate, &saved_candidate, sizeof candidate) == 0);
+#endif
   CHECK(ism_pulse_prepare_doq_response(ctx, input, 12, new_output + 1, 14, 255) == 14);
   CHECK(new_output[0] == 0x79 && new_output[1] == 0 && new_output[2] == 12 && new_output[15] == 0x79);
   CHECK(memcmp(&candidate, &saved_candidate, sizeof candidate) == 0);
+  CHECK(legacy_ism_shell_open_stream(&baseline, 8) != NULL);
+  CHECK(legacy_ism_shell_open_stream(&baseline, 12) != NULL);
+  CHECK(ism_shell_open_stream(&candidate, 8) != NULL);
+  CHECK(ism_shell_open_stream(&candidate, 12) != NULL);
+  memcpy(&saved_baseline, &baseline, sizeof baseline);
+  memcpy(&saved_candidate, &candidate, sizeof candidate);
+  CHECK(legacy_ism_shell_on_authenticated_stream_data(&baseline, 16, input, 0) == 3);
+  CHECK(ism_shell_on_authenticated_stream_data(&candidate, 16, input, 0) == 3);
+  CHECK(legacy_ism_shell_dispatch_authenticated_stream_data(&baseline, 16, input, 0) == 3);
+  CHECK(ism_shell_dispatch_authenticated_stream_data(&candidate, 16, input, 0) == 3);
+  CHECK(memcmp(&baseline, &saved_baseline, sizeof baseline) == 0);
+  CHECK(memcmp(&candidate, &saved_candidate, sizeof candidate) == 0);
+  puts("Pulse shell helper checks passed.");
   printf("Pulse/baseline shell response differential: %u comparisons and rejection checks passed\n", comparisons);
   return 0;
 }
