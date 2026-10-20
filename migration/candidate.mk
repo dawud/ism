@@ -382,6 +382,7 @@ PULSE_SHELL_OBJECTS = $(PULSE_INTEGRATION_OBJ_DIR)/pulse_stream_adapter.o $(CAND
 .PHONY: pulse-worker-integration-check
 pulse-worker-integration-check: extract pulse-worker-artifacts-check
 	$(MAKE) -o extract pulse-integration-check PULSE_TABLE_ENABLED=1 PULSE_RESPONSE_ENABLED=1 PULSE_SEND_ENABLED=1 PULSE_WORKER_ENABLED=1
+	$(MAKE) pulse-worker-runtime-check
 
 .PHONY: pulse-send-integration-check pulse-send-artifacts-check
 pulse-send-artifacts-check:
@@ -541,9 +542,9 @@ ifeq ($(PULSE_TABLE_ENABLED),1)
 endif
 	KRML_INCLUDEDIR="$$($(KRML_HOME)/krml -locate-include)"; \
 	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \
-	$(CC) $(C_SMOKE_CFLAGS) -I migration/c -I shell \
+	$(CC) $(C_SMOKE_CFLAGS) $(if $(filter 1,$(PULSE_WORKER_ENABLED)),$(PULSE_SHELL_FLAGS)) -I migration/c -I shell \
 	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
-	  migration/c/pulse_stream_differential.c shell/link_krml_compat_stubs.c \
+	  migration/c/pulse_stream_differential.c $(if $(filter 1,$(PULSE_WORKER_ENABLED)),migration/c/legacy_shell_oracle.c) shell/link_krml_compat_stubs.c \
 	  shell/link_everparse_smoke.c \
 	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_SHELL_OBJECTS) \
 	  -o $(PULSE_INTEGRATION_DIR)/stream-differential && \
@@ -556,3 +557,5 @@ endif
 	  SHELL_IMPL_SOURCE=$(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o \
 	  SHELL_INGRESS_CFLAGS='$(PULSE_SHELL_FLAGS)' \
 	  SHELL_INGRESS_OBJECTS='$(PULSE_SHELL_OBJECTS)'
+
+include migration/runtime.mk

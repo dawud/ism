@@ -134,7 +134,7 @@ A zero-capacity response still requires a nonnull pointer.
 The worker lane selects this operation for direct and framed preparation.
 The shell API returns the descriptor length and does not expose the metadata record.
 It supplies the response length as the available capacity because its public API exposes no allocation size.
-The shell adapter reads the ID from the live stable context.
+The shell adapter reads the ID from the live shell context.
 It preserves the context and response bytes without restricting the stream phase.
 A zero-length direct result remains indistinguishable from rejection in the existing shell API.
 

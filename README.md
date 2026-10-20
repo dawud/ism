@@ -213,7 +213,11 @@ This lane selects all six minimal-response entry points and the actual EverParse
 The worker lane also selects synchronous Pulse descriptor preparation through response ABI version 2.
 It uses the neutral Done code for failed stream allocation.
 It no longer calls the legacy phase-code or descriptor helpers.
-Generated stable types and trusted C adapters remain.
+The worker lane now uses independent shell-owned records.
+Trusted C adapters remain.
+The worker gate also runs `pulse-worker-runtime-check` without legacy shell headers or objects.
+Its outputs use `dist/pulse-worker-runtime-v2026.09.13/` and the matching `obj/` directory.
+This independent build still uses the actual EverParse wrapper and all five checked candidate archives.
 
 It rejects every pending send, including direct shell calls for unrelated streams.
 This narrower shell-call domain protects the full borrowed send allocation.
@@ -261,8 +265,8 @@ rejection, exhaustion and reserved-context completion/drop cleanup.
 The send-enabled runtime retains original receipts and selects the generated send operations.
 Its C mapping remains trusted.
 It does not prove cross-session routing, safe callback draining, truthful transport release, or runtime synchronization.
-The stable descriptor handoff and unit tokens remain.
-Worker wrappers still use internal read-only Low* lookups.
+The earlier send lane retains the stable descriptor handoff and unit tokens.
+The worker lane selects Pulse descriptors and all six minimal-response helpers.
 Other imperative ports and stable promotion remain open.
 
 Base-image/system packages are not fully locked; `toolchain.json` records the

@@ -1261,3 +1261,34 @@ Numeric checks cannot prove allocation provenance, pointer liveness, truthful ca
 The synchronous proof does not establish C-to-Pulse correspondence or transport lifetime safety.
 Generated-type dependencies and remaining M4 ports remain open.
 M5 promotion remains open.
+
+## DR-0037: Remove Legacy Types from the Opt-In Worker Shell
+
+**Status:** Accepted (2026-10-20). This M4 task changes only the opt-in worker representation.
+
+**Decision:** Use shell-owned C records for the worker lane.
+Use phase tags 16 through 21 and a distinct phase layout.
+Keep explicit field conversions between shell records and neutral Pulse ABI records.
+Never cast records between compiler representations.
+The stable default and earlier four lanes retain aliases to their existing generated types.
+Every translation unit that shares shell records must select the same lane.
+
+Require `pulse-worker-runtime-check` within the existing worker integration gate.
+Compile its shell, adapters, callback code, and fixtures without legacy generated headers.
+Link all five checked candidate archives and the actual pinned EverParse wrapper.
+Exclude legacy shell, protocol, security, and compatibility objects from this runtime binary set.
+Check compiler dependency files and linked symbols before executing the tests.
+Retain separate baseline differential tests and all earlier gates.
+
+**Baseline comparisons:** A test-only bridge copies fields into the independently compiled default shell.
+It maps phase tags and active-slot pointers explicitly.
+It copies message storage and maps results into the neutral shell records.
+It preserves unchanged neutral phase fields and does not cast connection types.
+These fixtures require valid embedded tables and separate response storage.
+They do not establish equivalence for arbitrary aliases or pending sends.
+
+**Trust and limits:** Shell records and field conversions remain trusted C.
+The bridge adds test code, not a production mock or proof assumption.
+Dependency checks establish build separation, not C-to-Pulse ownership correspondence.
+The task changes no F* proof, contract, verification root, toolchain pin, or default selection.
+Actual validator semantics, asynchronous ownership, remaining M4 ports, and M5 promotion remain open.

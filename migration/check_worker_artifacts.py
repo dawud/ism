@@ -8,6 +8,7 @@ import sys
 import check_stream_artifacts as shared
 
 SOURCES = (
+    *shared.SHELL_TYPE_SOURCES,
     "Makefile", "Containerfile", "migration/candidate.mk", "migration/toolchain.lock",
     "migration/check_toolchain.py", "migration/check_stream_artifacts.py",
     "migration/check_worker_artifacts.py",
@@ -28,7 +29,18 @@ SOURCES = (
     "shell/ism_shell.c", "shell/ism_shell.h",
     "shell/pulse_worker_adapter.c", "shell/pulse_worker_adapter.h",
     "shell/pulse_table_adapter.c", "shell/pulse_table_adapter.h",
+    "shell/pulse_stream_adapter.c", "shell/pulse_stream_adapter.h",
+    "shell/pulse_response_adapter.c", "shell/pulse_response_adapter.h",
+    "shell/pulse_send_adapter.c", "shell/pulse_send_adapter.h",
     "shell/msquic_adapter.c", "shell/ism_event_queue.c",
+    "shell/msquic_adapter.h", "shell/ism_event_queue.h",
+    "shell/msquic_runtime.c", "shell/msquic_runtime.h",
+    "shell/msquic_connection_runtime.c", "shell/msquic_connection_runtime.h",
+    "shell/link_shell_scaffold_smoke.c", "shell/link_msquic_adapter_smoke.c",
+    "shell/link_msquic_runtime_smoke.c", "shell/link_event_queue_smoke.c",
+    "shell/link_proof_audit_smoke.c", "shell/link_everparse_smoke.c",
+    "shell/msquic_connection_smoke.c", "shell/msquic_stream_smoke.c",
+    "migration/c/pulse_send_runtime_smoke.c",
     "migration/c/legacy_shell_oracle.c", "migration/c/pulse_worker_differential.c",
     "migration/c/pulse_worker_runtime_smoke.c", "migration/tests/test_checks.py",
 )

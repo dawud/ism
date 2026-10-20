@@ -8,6 +8,7 @@ import sys
 import check_stream_artifacts as shared
 
 SOURCES = (
+    *shared.SHELL_TYPE_SOURCES,
     "Makefile", "migration/candidate.mk", "migration/toolchain.lock",
     "migration/check_toolchain.py", "migration/check_stream_artifacts.py",
     "migration/check_response_artifacts.py",

@@ -146,6 +146,8 @@ jobs:
             obj/pulse-send-integration-*/
             dist/pulse-worker-integration-*/
             obj/pulse-worker-integration-*/
+            dist/pulse-worker-runtime-*/
+            obj/pulse-worker-runtime-*/
             dist/candidate-*/pulse-stream/
             dist/candidate-*/pulse-multiplexer/
             dist/candidate-*/pulse-response/

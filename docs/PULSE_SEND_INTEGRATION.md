@@ -54,7 +54,8 @@ Direct C callers must preserve live storage, truthful capacities, separation, an
 They must not write through aliases, mutate reserved metadata, or reinitialize a live connection.
 Numeric checks do not establish pointer liveness or exclusive ownership.
 Remaining unported shell boundaries still use Low* code.
-The worker lane removes the legacy phase-code and descriptor calls but retains stable generated types.
+The worker lane removes legacy helper calls and stable generated shell types.
+Its independent runtime gate retains actual EverParse and the neutral Pulse ABIs.
 
 ## Notification identity
 

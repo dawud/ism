@@ -7,6 +7,14 @@
 
 /* The shared model must not rename or renumber the stable tagged-union ABI.
    These constructor tags are distinct from shell_phase_code's 0..4 results. */
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+/* Check the selected shell tag mapping. */
+_Static_assert(sizeof(((ism_stream_phase *)0)->tag) == 1, "Shell tag width changed.");
+_Static_assert(ISM_STREAM_LENGTH == 16 && ISM_STREAM_LENGTH_HIGH == 17 &&
+               ISM_STREAM_BODY == 18 && ISM_STREAM_AWAITING_FIN == 19 &&
+               ISM_STREAM_PROCESSING == 20 && ISM_STREAM_DONE == 21,
+               "Neutral shell tags changed.");
+#else
 _Static_assert(sizeof(DNS_QUIC_StreamMapping_stream_phase_tags) == 1,
                "stable stream tag width changed");
 _Static_assert(DNS_QUIC_StreamMapping_ReadingLength == 0 &&
@@ -16,6 +24,7 @@ _Static_assert(DNS_QUIC_StreamMapping_ReadingLength == 0 &&
                DNS_QUIC_StreamMapping_Processing == 4 &&
                DNS_QUIC_StreamMapping_Done == 5,
                "stable stream constructor tags changed");
+#endif
 
 bool ism_smoke_proof_audit(void)
 {
@@ -90,8 +99,8 @@ bool ism_smoke_proof_audit(void)
 
   /* The old close left [B,B]; reopening then destroyed B in the F* allocator. */
   ism_shell_connection_init(&conn);
-  DNS_QUIC_StreamMapping_stream_context *a = ism_shell_open_stream(&conn, 0);
-  DNS_QUIC_StreamMapping_stream_context *b = ism_shell_open_stream(&conn, 4);
+  ism_stream_context *a = ism_shell_open_stream(&conn, 0);
+  ism_stream_context *b = ism_shell_open_stream(&conn, 4);
   if (a == NULL || b == NULL || a == b ||
       ism_shell_dispatch_stream_reset(&conn, 0) != 1U ||
       conn.ctx.cc_num != 1 || conn.active[0] != b || conn.active[1] != a ||

@@ -42,13 +42,15 @@ their existing meaning (for example `AwaitingFin 0`).
 
 ## Ownership and writeback review
 
-`shell/pulse_table_adapter.c` includes only stable generated types and the neutral
-ABI. It validates the connection's embedded table pointer, bounded counts, full
-pointer permutation, embedded buffer identity and agreement of `active` flags
-with the active prefix. It reads context fields from the physical embedded pool,
-not by dereferencing unrecognized table entries. Initialization still occurs in
-`ism_shell_connection_init`: every context points to its own 65535-byte message
-buffer and the complete table starts as the identity permutation.
+The shell adapter uses independent records in the worker lane and stable generated types in earlier lanes.
+Both representations map fields explicitly to the neutral ABI.
+The shell adapter checks the connection's embedded table pointer, bounded counts, complete pointer permutation, and embedded buffer identity.
+It also checks agreement between active flags and the active prefix.
+It reads context fields from the physical embedded pool without dereferencing unrecognized table entries.
+
+Initialization occurs in `ism_shell_connection_init`.
+Every context points to its own 65535-byte message buffer.
+The complete table starts as the identity permutation.
 
 `migration/c/ism_pulse_table.c` includes only candidate generated types. It
 validates bounds, permutation, phase representability, capacities, pointer-range

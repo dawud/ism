@@ -71,10 +71,10 @@ static void initialize(uint64_t id)
 
 static uint32_t begin(uint64_t id)
 {
-  DNS_QUIC_StreamMapping_stream_context *s = ism_shell_open_stream(&f.adapter.connection, id);
+  ism_stream_context *s = ism_shell_open_stream(&f.adapter.connection, id);
   CHECK(s != NULL);
   memset(s->sc_buf, 0, 12);
-  s->sc_phase = (DNS_QUIC_StreamMapping_stream_phase){.tag = DNS_QUIC_StreamMapping_Processing,
+  s->sc_phase = (ism_stream_phase){.tag = ISM_STREAM_PROCESSING,
                                                    .case_Processing = 12};
   return ism_msquic_adapter_prepare_ready_response(&f.adapter, id);
 }
@@ -154,8 +154,8 @@ static void interleaving(bool drop)
   CHECK(ism_shell_open_stream(c, 44) == &c->streams[0].ctx);
   uint8_t prefix = 0;
   CHECK(ism_shell_dispatch_authenticated_stream_data(c, 44, &prefix, 1) == 0);
-  CHECK(c->streams[0].ctx.sc_phase.tag == DNS_QUIC_StreamMapping_ReadingLengthHigh);
-  DNS_QUIC_StreamMapping_stream_phase reserved_phase = c->streams[1].ctx.sc_phase;
+  CHECK(c->streams[0].ctx.sc_phase.tag == ISM_STREAM_LENGTH_HIGH);
+  ism_stream_phase reserved_phase = c->streams[1].ctx.sc_phase;
   c->streams[1].ctx.sc_phase = c->streams[0].ctx.sc_phase;
   CHECK(QUIC_FAILED(complete(captured_cookie, drop)) && f.runtime.send_in_flight && c->send_pending);
   c->streams[1].ctx.sc_phase = reserved_phase;
@@ -165,7 +165,7 @@ static void interleaving(bool drop)
   CHECK(QUIC_SUCCEEDED(complete(captured_cookie, drop)));
   CHECK(c->ctx.cc_num == 2 && c->active[0] == &c->streams[2].ctx && c->active[1] == &c->streams[0].ctx);
   CHECK(!c->streams[1].active && c->streams[0].active && c->streams[2].active);
-  CHECK(c->streams[0].ctx.sc_phase.tag == DNS_QUIC_StreamMapping_ReadingLengthHigh);
+  CHECK(c->streams[0].ctx.sc_phase.tag == ISM_STREAM_LENGTH_HIGH);
   CHECK(ism_msquic_adapter_dispose(&f.adapter));
   ++sequences;
 }

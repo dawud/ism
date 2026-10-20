@@ -4,12 +4,12 @@
 
 #if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
 uint32_t ism_pulse_prepare_response(
-  DNS_QUIC_StreamMapping_stream_context *stream,
+  ism_stream_context *stream,
   uint8_t *response, uint32_t length, uint8_t fin_code)
 {
   if (ism_pulse_response_abi_version() != ISM_PULSE_RESPONSE_ABI_VERSION ||
       !ism_response_range_ok(stream, sizeof *stream) ||
-      (uintptr_t)stream % _Alignof(DNS_QUIC_StreamMapping_stream_context) != 0 ||
+      (uintptr_t)stream % _Alignof(ism_stream_context) != 0 ||
       stream->sc_buf == NULL) return 0U;
   ism_pulse_response_descriptor d;
   if (!ism_pulse_response_prepare(response, length, length, stream->sc_id, fin_code, &d)) return 0U;
@@ -18,13 +18,13 @@ uint32_t ism_pulse_prepare_response(
 #endif
 
 uint32_t ism_pulse_prepare_doq_response(
-  DNS_QUIC_StreamMapping_stream_context *stream,
+  ism_stream_context *stream,
   uint8_t *response, uint32_t length,
   uint8_t *destination, uint32_t capacity, uint8_t fin_code)
 {
   if (ism_pulse_response_abi_version() != ISM_PULSE_RESPONSE_ABI_VERSION ||
       !ism_response_disjoint(stream, sizeof(*stream), destination, capacity) ||
-      (uintptr_t)stream % _Alignof(DNS_QUIC_StreamMapping_stream_context) != 0 ||
+      (uintptr_t)stream % _Alignof(ism_stream_context) != 0 ||
       stream->sc_buf == NULL) return 0U;
   /* The public shell API exposes only the source length and destination
    * capacity. Borrow those prefixes; no candidate generated types cross here. */

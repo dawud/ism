@@ -1,6 +1,6 @@
 # Pulse worker runtime integration
 
-DR-0034, DR-0035, and DR-0036 define this opt-in lane.
+DR-0034 through DR-0037 define this opt-in lane.
 Stable defaults, toolchain pins, and stable F* contracts remain unchanged.
 
 ## Selection and build
@@ -12,7 +12,10 @@ Use the same `CANDIDATE_LANE` value for both commands if you override it.
 The fifth lane enables `ISM_USE_PULSE_WORKER` with all four earlier Pulse selections.
 The worker flag requires the send flag, which requires stream, table, and response selection.
 All translation units that share shell records must use the same flags.
-The worker flag adds no record fields.
+The worker flag selects independent shell records with a distinct phase layout and tags 16 through 21.
+The default and earlier four lanes retain their generated types through aliases.
+These shell layouts are not interchangeable.
+The five neutral Pulse ABIs remain unchanged.
 
 Outputs use `dist/pulse-worker-integration-v2026.09.13/` and the matching `obj/` directory.
 The gate checks all five archives and their manifests.
@@ -36,6 +39,24 @@ The header-only helpers select the Pulse FORMERR and empty-NOERROR builders.
 They echo the request ID without invoking EverParse.
 The runtime transport still uses the question selector and its zero-ID rule.
 Full-worker, rich scheduler, parser-buffer, cache, and legacy compatibility ports remain open.
+
+## Independent runtime build
+
+The worker integration gate also invokes `make pulse-worker-runtime-check`.
+This target requires current candidate manifests and the actual pinned EverParse generator.
+It does not require stable extraction.
+Its compiler include paths exclude legacy shell headers and KaRaMeL headers.
+Its binaries exclude legacy shell, protocol, security, and compatibility objects.
+Compiler dependency files and linked symbols enforce this separation before execution.
+
+The target runs shell regressions, send failures and replay, worker queue tests, callback tests, and a live MsQuic exchange.
+Its outputs use `dist/pulse-worker-runtime-v2026.09.13/` and the matching `obj/` directory.
+The earlier mixed gate remains available for generated-boundary tests and baseline comparisons.
+
+The baseline comparison bridge calls the independently compiled default shell.
+It copies fields and message bytes between distinct records and maps table pointers by physical slot.
+It requires valid embedded storage and separate response buffers.
+It does not replace a production algorithm or prove equivalence for arbitrary aliases.
 
 ## Storage and state mapping
 

@@ -1,0 +1,32 @@
+#ifndef ISM_SHELL_TYPES_H
+#define ISM_SHELL_TYPES_H
+
+#include "ism_shell_limits.h"
+
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+#include "ism_shell_neutral.h"
+typedef ism_neutral_phase ism_stream_phase;
+typedef ism_neutral_stream_context ism_stream_context;
+typedef ism_neutral_connection_context ism_connection_context;
+#define ISM_STREAM_LENGTH ISM_NEUTRAL_LENGTH
+#define ISM_STREAM_LENGTH_HIGH ISM_NEUTRAL_LENGTH_HIGH
+#define ISM_STREAM_BODY ISM_NEUTRAL_BODY
+#define ISM_STREAM_AWAITING_FIN ISM_NEUTRAL_AWAITING_FIN
+#define ISM_STREAM_PROCESSING ISM_NEUTRAL_PROCESSING
+#define ISM_STREAM_DONE ISM_NEUTRAL_DONE
+#else
+/* The earlier lanes retain their generated types through aliases. */
+#include "DNS_ShellBoundary.h"
+#include "DNS_ShellResponseBoundary.h"
+typedef DNS_QUIC_StreamMapping_stream_phase ism_stream_phase;
+typedef DNS_QUIC_StreamMapping_stream_context ism_stream_context;
+typedef DNS_QUIC_Multiplexer_connection_context ism_connection_context;
+#define ISM_STREAM_LENGTH DNS_QUIC_StreamMapping_ReadingLength
+#define ISM_STREAM_LENGTH_HIGH DNS_QUIC_StreamMapping_ReadingLengthHigh
+#define ISM_STREAM_BODY DNS_QUIC_StreamMapping_ReadingMessage
+#define ISM_STREAM_AWAITING_FIN DNS_QUIC_StreamMapping_AwaitingFin
+#define ISM_STREAM_PROCESSING DNS_QUIC_StreamMapping_Processing
+#define ISM_STREAM_DONE DNS_QUIC_StreamMapping_Done
+#endif
+
+#endif

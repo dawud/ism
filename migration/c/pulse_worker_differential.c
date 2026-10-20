@@ -4,7 +4,7 @@
 #include "pulse_worker_cases.h"
 
 void legacy_ism_shell_connection_init(ism_shell_connection *);
-DNS_QUIC_StreamMapping_stream_context *legacy_ism_shell_open_stream(ism_shell_connection *, uint64_t);
+ism_stream_context *legacy_ism_shell_open_stream(ism_shell_connection *, uint64_t);
 uint8_t legacy_ism_shell_dispatch_stream_reset(ism_shell_connection *, uint64_t);
 uint32_t legacy_ism_shell_process_ready_stream(ism_shell_connection *, uint64_t, uint8_t *, uint32_t);
 uint32_t legacy_ism_shell_dispatch_ready_stream(ism_shell_connection *, uint64_t, uint8_t *, uint32_t);
@@ -88,10 +88,10 @@ uint8_t __wrap_ism_pulse_worker_validate_question(uint8_t *request, uint32_t nam
 
 static void compare_ready(uint64_t id, uint32_t capacity)
 {
-  DNS_QUIC_StreamMapping_stream_context *selected = NULL;
+  ism_stream_context *selected = NULL;
   for (uint32_t i = 0; i < candidate.ctx.cc_num; ++i)
     if (candidate.active[i]->sc_id == id) { selected = candidate.active[i]; break; }
-  bool ready = selected != NULL && selected->sc_phase.tag == DNS_QUIC_StreamMapping_Processing;
+  bool ready = selected != NULL && selected->sc_phase.tag == ISM_STREAM_PROCESSING;
   wanted_request = ready ? selected->sc_buf : NULL;
   wanted_length = ready ? selected->sc_phase.case_Processing : 0;
   wanted_capacity = capacity;
@@ -124,8 +124,8 @@ static void compare(uint8_t *request, uint32_t length, uint32_t capacity)
 {
   memcpy(baseline.streams[1].message_buffer, request, WORKER_STORAGE);
   memcpy(candidate.streams[1].message_buffer, request, WORKER_STORAGE);
-  baseline.streams[1].ctx.sc_phase = (DNS_QUIC_StreamMapping_stream_phase){
-    .tag = DNS_QUIC_StreamMapping_Processing, .case_Processing = length};
+  baseline.streams[1].ctx.sc_phase = (ism_stream_phase){
+    .tag = ISM_STREAM_PROCESSING, .case_Processing = length};
   candidate.streams[1].ctx.sc_phase = baseline.streams[1].ctx.sc_phase;
   compare_ready(4, capacity);
 }
@@ -134,15 +134,15 @@ static void states(void)
 {
   question(baseline.streams[1].message_buffer, 1);
   question(candidate.streams[1].message_buffer, 1);
-  DNS_QUIC_StreamMapping_stream_phase phases[] = {
-    {.tag = DNS_QUIC_StreamMapping_ReadingLength},
-    {.tag = DNS_QUIC_StreamMapping_ReadingLengthHigh, .case_ReadingLengthHigh = 0},
-    {.tag = DNS_QUIC_StreamMapping_ReadingMessage, .case_ReadingMessage = {.fst = 17, .snd = 12}},
-    {.tag = DNS_QUIC_StreamMapping_AwaitingFin, .case_AwaitingFin = 17},
-    {.tag = DNS_QUIC_StreamMapping_Done},
-    {.tag = DNS_QUIC_StreamMapping_Processing, .case_Processing = 0},
-    {.tag = DNS_QUIC_StreamMapping_Processing, .case_Processing = 65535},
-    {.tag = DNS_QUIC_StreamMapping_Processing, .case_Processing = 17}
+  ism_stream_phase phases[] = {
+    {.tag = ISM_STREAM_LENGTH},
+    {.tag = ISM_STREAM_LENGTH_HIGH, .case_ReadingLengthHigh = 0},
+    {.tag = ISM_STREAM_BODY, .case_ReadingMessage = {.fst = 17, .snd = 12}},
+    {.tag = ISM_STREAM_AWAITING_FIN, .case_AwaitingFin = 17},
+    {.tag = ISM_STREAM_DONE},
+    {.tag = ISM_STREAM_PROCESSING, .case_Processing = 0},
+    {.tag = ISM_STREAM_PROCESSING, .case_Processing = 65535},
+    {.tag = ISM_STREAM_PROCESSING, .case_Processing = 17}
   };
   for (unsigned p = 0; p < sizeof phases / sizeof phases[0]; ++p) {
     baseline.streams[1].ctx.sc_phase = candidate.streams[1].ctx.sc_phase = phases[p];
@@ -177,10 +177,10 @@ static void reject(ism_shell_connection *connection, uint8_t *destination, uint3
 static void rejection(void)
 {
   ism_shell_connection_init(&candidate);
-  DNS_QUIC_StreamMapping_stream_context *s = ism_shell_open_stream(&candidate, 4);
+  ism_stream_context *s = ism_shell_open_stream(&candidate, 4);
   CHECK(s != NULL);
   question(s->sc_buf, 1);
-  s->sc_phase = (DNS_QUIC_StreamMapping_stream_phase){.tag = DNS_QUIC_StreamMapping_Processing,
+  s->sc_phase = (ism_stream_phase){.tag = ISM_STREAM_PROCESSING,
                                                     .case_Processing = 17};
   reject(NULL, output + 1, WORKER_STORAGE);
   reject((ism_shell_connection *)((uint8_t *)&candidate + 1), output + 1, WORKER_STORAGE);
@@ -215,14 +215,14 @@ static void rejection(void)
   s->sc_phase.case_Processing = 17;
   s->sc_phase.tag = UINT8_MAX;
   reject(&candidate, output + 1, WORKER_STORAGE);
-  s->sc_phase.tag = DNS_QUIC_StreamMapping_Processing;
+  s->sc_phase.tag = ISM_STREAM_PROCESSING;
   s->sc_buf = output;
   reject(&candidate, output + 1, WORKER_STORAGE);
   s->sc_buf = candidate.streams[0].message_buffer;
   candidate.ctx.cc_num = ISM_SHELL_MAX_STREAMS + 1;
   reject(&candidate, output + 1, WORKER_STORAGE);
   candidate.ctx.cc_num = 1;
-  candidate.active[0] = (DNS_QUIC_StreamMapping_stream_context *)(uintptr_t)1;
+  candidate.active[0] = (ism_stream_context *)(uintptr_t)1;
   reject(&candidate, output + 1, WORKER_STORAGE);
   candidate.active[0] = s;
   candidate.streams[0].active = false;

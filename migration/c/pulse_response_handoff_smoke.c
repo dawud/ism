@@ -8,7 +8,7 @@
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "response handoff line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 static uint8_t input[12], output[19];
-static DNS_QUIC_StreamMapping_stream_context context;
+static ism_stream_context context;
 static unsigned calls;
 static uint8_t expected_fin;
 static uint32_t expected_length;
@@ -38,7 +38,7 @@ uint32_t __wrap_ism_pulse_response_prepare(uint8_t *data, size_t capacity, uint3
 }
 #else
 uint32_t DNS_ShellResponseBoundary_prepare_response_send_for_stream(
-  DNS_QUIC_StreamMapping_stream_context *ctx, uint8_t *data, uint32_t length, uint8_t fin)
+  ism_stream_context *ctx, uint8_t *data, uint32_t length, uint8_t fin)
 {
   CHECK(ctx == &context && ctx->sc_id == UINT64_MAX && ctx->sc_buf == input);
   CHECK(data == output + 1 && length == expected_length && fin == expected_fin);
@@ -51,8 +51,8 @@ uint32_t DNS_ShellResponseBoundary_prepare_response_send_for_stream(
 
 int main(void)
 {
-  context = (DNS_QUIC_StreamMapping_stream_context){
-    .sc_id = UINT64_MAX, .sc_phase = {.tag = DNS_QUIC_StreamMapping_Processing,
+  context = (ism_stream_context){
+    .sc_id = UINT64_MAX, .sc_phase = {.tag = ISM_STREAM_PROCESSING,
       .case_Processing = 12}, .sc_buf = input};
   memset(output, 0x79, sizeof output);
   wrong_version = true;
@@ -80,7 +80,7 @@ int main(void)
       for (unsigned i = 0; i < sizeof output; ++i) CHECK(output[i] == 0x79);
       for (unsigned i = 0; i < sizeof input; ++i) CHECK(input[i] == 0xa5);
       CHECK(context.sc_id == UINT64_MAX && context.sc_buf == input &&
-            context.sc_phase.tag == DNS_QUIC_StreamMapping_Processing &&
+            context.sc_phase.tag == ISM_STREAM_PROCESSING &&
             context.sc_phase.case_Processing == 12);
     }
   }

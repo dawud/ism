@@ -5,7 +5,7 @@
 #include <string.h>
 
 void legacy_ism_shell_connection_init(ism_shell_connection *);
-DNS_QUIC_StreamMapping_stream_context *legacy_ism_shell_open_stream(ism_shell_connection *, uint64_t);
+ism_stream_context *legacy_ism_shell_open_stream(ism_shell_connection *, uint64_t);
 uint32_t legacy_ism_shell_prepare_doq_response_send(
   ism_shell_connection *, uint64_t, uint8_t *, uint32_t, uint8_t *, uint32_t, bool);
 uint32_t legacy_ism_shell_prepare_response_send(ism_shell_connection *, uint64_t, uint8_t *, uint32_t, bool);
@@ -58,13 +58,13 @@ int main(void)
   CHECK(legacy_ism_shell_open_stream(&baseline, UINT64_MAX) != NULL);
   CHECK(ism_shell_open_stream(&candidate, 0) != NULL);
   CHECK(ism_shell_open_stream(&candidate, UINT64_MAX) != NULL);
-  DNS_QUIC_StreamMapping_stream_phase phases[] = {
-    {.tag = DNS_QUIC_StreamMapping_ReadingLength},
-    {.tag = DNS_QUIC_StreamMapping_ReadingLengthHigh, .case_ReadingLengthHigh = 255},
-    {.tag = DNS_QUIC_StreamMapping_ReadingMessage, .case_ReadingMessage = {.fst = 256, .snd = 12}},
-    {.tag = DNS_QUIC_StreamMapping_AwaitingFin, .case_AwaitingFin = 12},
-    {.tag = DNS_QUIC_StreamMapping_Processing, .case_Processing = 12},
-    {.tag = DNS_QUIC_StreamMapping_Done}
+  ism_stream_phase phases[] = {
+    {.tag = ISM_STREAM_LENGTH},
+    {.tag = ISM_STREAM_LENGTH_HIGH, .case_ReadingLengthHigh = 255},
+    {.tag = ISM_STREAM_BODY, .case_ReadingMessage = {.fst = 256, .snd = 12}},
+    {.tag = ISM_STREAM_AWAITING_FIN, .case_AwaitingFin = 12},
+    {.tag = ISM_STREAM_PROCESSING, .case_Processing = 12},
+    {.tag = ISM_STREAM_DONE}
   };
   uint64_t ids[] = {0, UINT64_MAX, 4};
   uint32_t lengths[] = {0, 1, 12, 255, 256, 65534, 65535, 65536};
@@ -86,7 +86,7 @@ int main(void)
   memcpy(&saved_candidate, &candidate, sizeof candidate);
   memcpy(saved_input, input, sizeof input);
   memset(new_output, 0x79, sizeof new_output); memcpy(old_output, new_output, sizeof new_output);
-  DNS_QUIC_StreamMapping_stream_context *ctx = &candidate.streams[0].ctx;
+  ism_stream_context *ctx = &candidate.streams[0].ctx;
 #define REJECT(call) do { CHECK((call) == 0); \
   CHECK(memcmp(&candidate, &saved_candidate, sizeof candidate) == 0); \
   CHECK(memcmp(input, saved_input, sizeof input) == 0); \
@@ -104,7 +104,7 @@ int main(void)
   REJECT(ism_pulse_prepare_response(ctx, NULL, 12, 1));
   REJECT(ism_pulse_prepare_response(ctx, (uint8_t *)(UINTPTR_MAX - 3), 12, 1));
   REJECT(ism_pulse_prepare_response(
-    (DNS_QUIC_StreamMapping_stream_context *)((uint8_t *)ctx + 1), input, 12, 1));
+    (ism_stream_context *)((uint8_t *)ctx + 1), input, 12, 1));
   CHECK(ism_shell_prepare_response_send(&candidate, 0, (uint8_t *)ctx, sizeof *ctx, true) == sizeof *ctx);
   CHECK(memcmp(&candidate, &saved_candidate, sizeof candidate) == 0);
 #endif

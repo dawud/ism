@@ -14,8 +14,8 @@ static uint32_t prepare(
       (uintptr_t)conn % _Alignof(ism_shell_connection) != 0 ||
       conn->send_retired || conn->send_pending ||
       ism_pulse_worker_abi_version() != ISM_PULSE_WORKER_ABI_VERSION) return 0;
-  DNS_QUIC_StreamMapping_stream_context *stream = ism_pulse_table_find(conn, stream_id);
-  if (stream == NULL || stream->sc_phase.tag != DNS_QUIC_StreamMapping_Processing) return 0;
+  ism_stream_context *stream = ism_pulse_table_find(conn, stream_id);
+  if (stream == NULL || stream->sc_phase.tag != ISM_STREAM_PROCESSING) return 0;
   for (uint32_t i = 0; i < ISM_SHELL_MAX_STREAMS; ++i) {
     ism_shell_stream *slot = &conn->streams[i];
     if (stream == &slot->ctx) {

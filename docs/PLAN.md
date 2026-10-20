@@ -193,6 +193,11 @@ Execute these milestones in order, keeping the stable build available:
    The existing send operation remains separate.
    This does not remove stable generated types or complete M4.
 
+   DR-0037 removes generated shell types from the selected worker runtime.
+   A separate runtime build checks dependency files and linked symbols for legacy dependencies.
+   Baseline comparisons retain the actual legacy shell through a test-only field bridge.
+   Remaining M4 ports and M5 promotion stay open.
+
 5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,
    `make everparse-verify`, `make extract`, `make c-compile-smoke`,
    `make c-link-smoke`, and all existing `msquic-runtime-*-smoke` gates with the

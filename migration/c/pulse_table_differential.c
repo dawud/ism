@@ -4,8 +4,8 @@
 #include <string.h>
 
 void legacy_ism_shell_connection_init(ism_shell_connection *);
-DNS_QUIC_StreamMapping_stream_context *legacy_ism_shell_find_stream(ism_shell_connection *, uint64_t);
-DNS_QUIC_StreamMapping_stream_context *legacy_ism_shell_open_stream(ism_shell_connection *, uint64_t);
+ism_stream_context *legacy_ism_shell_find_stream(ism_shell_connection *, uint64_t);
+ism_stream_context *legacy_ism_shell_open_stream(ism_shell_connection *, uint64_t);
 uint8_t legacy_ism_shell_dispatch_stream_reset(ism_shell_connection *, uint64_t);
 uint8_t legacy_ism_shell_complete_response_send(ism_shell_connection *, uint64_t, uint8_t *, uint32_t, bool);
 uint8_t legacy_ism_shell_dispatch_response_send_finished(ism_shell_connection *, uint64_t, uint8_t *, uint32_t, bool);
@@ -17,7 +17,7 @@ static ism_shell_connection old, candidate, saved;
 static uint8_t response[1];
 static unsigned comparisons;
 
-static unsigned physical(ism_shell_connection *c, DNS_QUIC_StreamMapping_stream_context *p)
+static unsigned physical(ism_shell_connection *c, ism_stream_context *p)
 {
   if (p == NULL) return ISM_SHELL_MAX_STREAMS;
   for (unsigned i = 0; i < ISM_SHELL_MAX_STREAMS; ++i)
@@ -56,8 +56,8 @@ static void initialize(unsigned *order, unsigned capacity, unsigned count, bool 
       c->active[i] = &c->streams[order[i]].ctx;
       c->streams[order[i]].active = i < count;
       c->streams[i].ctx.sc_id = (duplicates ? i % 2 : i) * UINT64_C(4);
-      c->streams[i].ctx.sc_phase = (DNS_QUIC_StreamMapping_stream_phase){
-        .tag = DNS_QUIC_StreamMapping_Processing, .case_Processing = 12 + i};
+      c->streams[i].ctx.sc_phase = (ism_stream_phase){
+        .tag = ISM_STREAM_PROCESSING, .case_Processing = 12 + i};
       memset(c->streams[i].message_buffer, (int)(0x70 + i), ISM_SHELL_STREAM_BUFFER_SIZE);
     }
   }
@@ -141,8 +141,8 @@ int main(void)
   ism_shell_connection_init(&candidate); candidate.streams[0].ctx.sc_buf = NULL; rejected_shell();
   ism_shell_connection_init(&candidate); candidate.streams[0].ctx.sc_phase.tag = 99; rejected_shell();
   ism_shell_connection_init(&candidate);
-  candidate.streams[0].ctx.sc_phase = (DNS_QUIC_StreamMapping_stream_phase){
-    .tag = DNS_QUIC_StreamMapping_AwaitingFin, .case_AwaitingFin = 65536}; rejected_shell();
+  candidate.streams[0].ctx.sc_phase = (ism_stream_phase){
+    .tag = ISM_STREAM_AWAITING_FIN, .case_AwaitingFin = 65536}; rejected_shell();
   printf("Pulse/baseline shell table differential: %u comparisons passed\n", comparisons);
   return 0;
 }

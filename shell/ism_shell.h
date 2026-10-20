@@ -4,8 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "DNS_ShellBoundary.h"
-#include "DNS_ShellResponseBoundary.h"
+#include "ism_shell_types.h"
 #if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER && !ISM_USE_PULSE_SEND
 #error "Pulse worker selection requires Pulse send selection."
 #endif
@@ -16,12 +15,13 @@
 #endif
 #endif
 
-#define ISM_SHELL_MAX_STREAMS 4U
-#define ISM_SHELL_STREAM_BUFFER_SIZE 65535U
-
+#if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER
+typedef ism_neutral_shell_stream ism_shell_stream;
+typedef ism_neutral_shell_connection ism_shell_connection;
+#else
 typedef struct ism_shell_stream_s
 {
-  DNS_QUIC_StreamMapping_stream_context ctx;
+  ism_stream_context ctx;
   uint8_t message_buffer[ISM_SHELL_STREAM_BUFFER_SIZE];
   bool active;
 }
@@ -29,8 +29,8 @@ ism_shell_stream;
 
 typedef struct ism_shell_connection_s
 {
-  DNS_QUIC_Multiplexer_connection_context ctx;
-  DNS_QUIC_StreamMapping_stream_context *active[ISM_SHELL_MAX_STREAMS];
+  ism_connection_context ctx;
+  ism_stream_context *active[ISM_SHELL_MAX_STREAMS];
   ism_shell_stream streams[ISM_SHELL_MAX_STREAMS];
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   ism_pulse_send_session *send_session;
@@ -40,13 +40,14 @@ typedef struct ism_shell_connection_s
 #endif
 }
 ism_shell_connection;
+#endif
 
 void ism_shell_connection_init(ism_shell_connection *conn);
 
-DNS_QUIC_StreamMapping_stream_context
+ism_stream_context
 *ism_shell_find_stream(ism_shell_connection *conn, uint64_t stream_id);
 
-DNS_QUIC_StreamMapping_stream_context
+ism_stream_context
 *ism_shell_open_stream(ism_shell_connection *conn, uint64_t stream_id);
 
 uint8_t

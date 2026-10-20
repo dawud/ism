@@ -44,12 +44,12 @@ static void apply_order(ism_shell_connection *conn, const ism_pulse_table *wire)
     s->active = active[i];
     if (!active[i]) {
       s->ctx.sc_id = 0;
-      s->ctx.sc_phase = (DNS_QUIC_StreamMapping_stream_phase){.tag = DNS_QUIC_StreamMapping_ReadingLength};
+      s->ctx.sc_phase = (ism_stream_phase){.tag = ISM_STREAM_LENGTH};
     }
   }
 }
 
-DNS_QUIC_StreamMapping_stream_context *ism_pulse_shell_send_find(ism_shell_connection *conn, uint64_t id)
+ism_stream_context *ism_pulse_shell_send_find(ism_shell_connection *conn, uint64_t id)
 {
   ism_pulse_table wire;
   if (!correspondence(conn, &wire)) return NULL;
@@ -57,7 +57,7 @@ DNS_QUIC_StreamMapping_stream_context *ism_pulse_shell_send_find(ism_shell_conne
   return i < wire.count ? &conn->streams[wire.order[i]].ctx : NULL;
 }
 
-DNS_QUIC_StreamMapping_stream_context *ism_pulse_shell_send_open(ism_shell_connection *conn, uint64_t id)
+ism_stream_context *ism_pulse_shell_send_open(ism_shell_connection *conn, uint64_t id)
 {
   ism_pulse_table wire;
   if (!correspondence(conn, &wire)) return NULL;

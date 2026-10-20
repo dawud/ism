@@ -14,6 +14,7 @@ import check_table_artifacts as table_checks
 import check_response_artifacts as response_checks
 import check_send_artifacts as send_checks
 import check_worker_artifacts as worker_checks
+import check_runtime_independence as runtime_checks
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -338,6 +339,19 @@ class MakeTests(unittest.TestCase):
         self.assertIn("pulse-send-integration-check pulse-worker-integration-check", workflow)
         self.assertIn("dist/pulse-worker-integration-*/", workflow)
         self.assertIn("obj/pulse-worker-integration-*/", workflow)
+
+    def test_worker_runtime_has_no_legacy_build_inputs(self):
+        commands = self.dry_run("pulse-worker-runtime-check")
+        for required in ("check_runtime_independence.py", "-MMD", "--dependencies", "--binary",
+                         "pulse_runtime_link_smoke.c", "pulse_send_runtime_smoke.c",
+                         "pulse_worker_runtime_smoke.c", "msquic_connection_smoke.c", "msquic_stream_smoke.c",
+                         "ism_pulse_worker_everparse.c", "DNSProtocolWrapper.c", "everparse.sh"):
+            self.assertIn(required, commands)
+        for forbidden in ("DNS_ShellBoundary.c", "DNS_ShellResponseBoundary.c", "DNS_Protocol.c",
+                          "link_krml_compat_stubs.c", "legacy_shell_oracle.c", "-I dist ",
+                          "-I dist/internal", "--codegen", "--extract"):
+            self.assertNotIn(forbidden, commands)
+        self.assertIn("make pulse-worker-runtime-check", self.dry_run("pulse-worker-integration-check"))
 
     def test_worker_selection_does_not_change_earlier_lanes(self):
         for target in ("c-link-smoke", "pulse-integration-check", "pulse-table-integration-check",
@@ -1042,6 +1056,34 @@ class WorkerHandoffTests(unittest.TestCase):
         selected[4].add("test_validator")
         with self.assertRaisesRegex(ValueError, "Unexpected EverParse"):
             worker_checks.check_selection(*selected)
+
+
+class RuntimeIndependenceTests(unittest.TestCase):
+    def test_neutral_dependencies_pass(self):
+        runtime_checks.check_dependencies("runtime.o: shell/ism_shell.c \\\n shell/ism_shell_neutral.h migration/c/ism_pulse_send.h")
+        runtime_checks.check_dependencies("bridge.o: migration/c/ism_pulse_worker_everparse.c generated/everparse/DNSProtocolWrapper.h")
+
+    def test_legacy_dependencies_fail(self):
+        for name in ("dist/DNS_ShellBoundary.h", "dist/internal/DNS_Protocol.h",
+                     "dist/DNS_ShellResponseBoundary.h", "shell/link_krml_compat_stubs.c"):
+            with self.assertRaisesRegex(ValueError, "legacy dependency"):
+                runtime_checks.check_dependencies("runtime.o: shell/ism_shell.c " + name)
+
+    def test_incomplete_dependencies_fail(self):
+        for content in ("", "runtime.o:", "shell/ism_shell.c"):
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                runtime_checks.check_dependencies(content)
+
+    def test_runtime_requires_actual_boundaries(self):
+        runtime_checks.check_symbols(runtime_checks.REQUIRED)
+        for missing in runtime_checks.REQUIRED:
+            with self.assertRaisesRegex(ValueError, "missing"):
+                runtime_checks.check_symbols(runtime_checks.REQUIRED - {missing})
+
+    def test_linked_legacy_objects_fail(self):
+        for prefix in runtime_checks.FORBIDDEN:
+            with self.assertRaisesRegex(ValueError, "legacy dependency"):
+                runtime_checks.check_symbols(runtime_checks.REQUIRED | {prefix + "test"})
 
 
 if __name__ == "__main__":

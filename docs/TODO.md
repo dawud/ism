@@ -166,6 +166,11 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Add response ABI version 2 with exact metadata and byte-preservation proofs.
     Keep send reservation separate and retain earlier lane selection.
     See DR-0036.
+  - [x] Remove legacy generated types from the worker shell.
+    Use independent C records and explicit phase mapping.
+    Add a runtime gate without legacy shell headers, objects, or compatibility stubs.
+    Retain actual EverParse, baseline comparisons, and earlier lanes.
+    See DR-0037.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

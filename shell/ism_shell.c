@@ -22,8 +22,8 @@ static void
 ism_shell_reset_stream(ism_shell_stream *stream)
 {
   stream->ctx.sc_id = 0U;
-  stream->ctx.sc_phase = (DNS_QUIC_StreamMapping_stream_phase){
-    .tag = DNS_QUIC_StreamMapping_ReadingLength
+  stream->ctx.sc_phase = (ism_stream_phase){
+    .tag = ISM_STREAM_LENGTH
   };
   stream->ctx.sc_buf = stream->message_buffer;
   stream->active = false;
@@ -32,7 +32,7 @@ ism_shell_reset_stream(ism_shell_stream *stream)
 static bool
 ism_shell_stream_is_active_ptr(
   const ism_shell_connection *conn,
-  const DNS_QUIC_StreamMapping_stream_context *stream
+  const ism_stream_context *stream
 )
 {
   for (uint32_t i = 0U; i < conn->ctx.cc_num; i++)
@@ -78,7 +78,7 @@ ism_shell_connection_init(ism_shell_connection *conn)
   }
 }
 
-DNS_QUIC_StreamMapping_stream_context
+ism_stream_context
 *ism_shell_find_stream(ism_shell_connection *conn, uint64_t stream_id)
 {
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
@@ -90,7 +90,7 @@ DNS_QUIC_StreamMapping_stream_context
 #else
   for (uint32_t i = 0U; i < conn->ctx.cc_num; i++)
   {
-    DNS_QUIC_StreamMapping_stream_context *stream = conn->ctx.cc_active[i];
+    ism_stream_context *stream = conn->ctx.cc_active[i];
     if (stream != NULL && stream->sc_id == stream_id)
     {
       return stream;
@@ -101,7 +101,7 @@ DNS_QUIC_StreamMapping_stream_context
 #endif
 }
 
-DNS_QUIC_StreamMapping_stream_context
+ism_stream_context
 *ism_shell_open_stream(ism_shell_connection *conn, uint64_t stream_id)
 {
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
@@ -111,7 +111,7 @@ DNS_QUIC_StreamMapping_stream_context
 #if defined(ISM_USE_PULSE_TABLE) && ISM_USE_PULSE_TABLE
   return ism_pulse_table_open(conn, stream_id);
 #else
-  DNS_QUIC_StreamMapping_stream_context *existing =
+  ism_stream_context *existing =
     ism_shell_find_stream(conn, stream_id);
   if (existing != NULL)
   {
@@ -130,8 +130,8 @@ DNS_QUIC_StreamMapping_stream_context
     if (&slot->ctx == conn->ctx.cc_active[conn->ctx.cc_num] && !slot->active)
     {
       slot->ctx.sc_id = stream_id;
-      slot->ctx.sc_phase = (DNS_QUIC_StreamMapping_stream_phase){
-        .tag = DNS_QUIC_StreamMapping_ReadingLength
+      slot->ctx.sc_phase = (ism_stream_phase){
+        .tag = ISM_STREAM_LENGTH
       };
       slot->ctx.sc_buf = slot->message_buffer;
       slot->active = true;
@@ -150,7 +150,7 @@ ism_shell_on_authenticated_stream_fin(ism_shell_connection *conn, uint64_t strea
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (ism_pulse_shell_send_locked(conn, stream_id)) return 3U;
 #endif
-  DNS_QUIC_StreamMapping_stream_context *stream =
+  ism_stream_context *stream =
     ism_shell_open_stream(conn, stream_id);
 #if defined(ISM_USE_PULSE_STREAM) && ISM_USE_PULSE_STREAM
   return stream == NULL ? 3U : ism_pulse_ingress_fin(stream);
@@ -171,7 +171,7 @@ ism_shell_on_authenticated_stream_data(
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (ism_pulse_shell_send_locked(conn, stream_id)) return 3U;
 #endif
-  DNS_QUIC_StreamMapping_stream_context *stream =
+  ism_stream_context *stream =
     ism_shell_open_stream(conn, stream_id);
   if (stream == NULL)
   {
@@ -179,8 +179,8 @@ ism_shell_on_authenticated_stream_data(
     return ISM_PULSE_CODE_DONE;
 #else
     return DNS_ShellBoundary_shell_phase_code(
-      (DNS_QUIC_StreamMapping_stream_phase){
-        .tag = DNS_QUIC_StreamMapping_Done
+      (ism_stream_phase){
+        .tag = ISM_STREAM_DONE
       }
     );
 #endif
@@ -210,7 +210,7 @@ ism_shell_dispatch_authenticated_stream_data(
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (ism_pulse_shell_send_locked(conn, stream_id)) return 3U;
 #endif
-  DNS_QUIC_StreamMapping_stream_context *stream =
+  ism_stream_context *stream =
     ism_shell_open_stream(conn, stream_id);
   if (stream == NULL)
   {
@@ -218,8 +218,8 @@ ism_shell_dispatch_authenticated_stream_data(
     return ISM_PULSE_CODE_DONE;
 #else
     return DNS_ShellBoundary_shell_phase_code(
-      (DNS_QUIC_StreamMapping_stream_phase){
-        .tag = DNS_QUIC_StreamMapping_Done
+      (ism_stream_phase){
+        .tag = ISM_STREAM_DONE
       }
     );
 #endif
@@ -250,7 +250,7 @@ ism_shell_prepare_response_send(
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (conn == NULL || conn->send_retired || conn->send_pending) return 0;
 #endif
-  DNS_QUIC_StreamMapping_stream_context *stream =
+  ism_stream_context *stream =
     ism_shell_find_stream(conn, stream_id);
   if (stream == NULL)
   {
@@ -284,7 +284,7 @@ ism_shell_prepare_doq_response_send(
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (conn == NULL || conn->send_retired || conn->send_pending) return 0;
 #endif
-  DNS_QUIC_StreamMapping_stream_context *stream =
+  ism_stream_context *stream =
     ism_shell_find_stream(conn, stream_id);
   if (stream == NULL)
   {

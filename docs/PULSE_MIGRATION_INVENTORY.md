@@ -171,6 +171,11 @@ The default and older lanes retain their previous selection.
 All C adapters remain trusted.
 Rust experiments remain separate, and whole-project candidate compatibility remains M4/M5 work.
 
+The worker gate also requires `pulse-worker-runtime-check` under DR-0037.
+That build uses independent shell records and links no legacy shell, protocol, security, or compatibility objects.
+It retains the actual EverParse wrapper and all five candidate archives.
+Dependency and symbol checks enforce build separation, not ownership correspondence.
+
 ## M4 minimal-worker contract correspondence
 
 DR-0031 adds a proof-only Pulse port for two header builders.
@@ -1109,3 +1114,52 @@ Hosted CI was not run during this task.
 DR-0036 records the synchronous scope and trusted C mapping.
 No send generation, replay rule, or completion behavior changed.
 Generated-type dependencies, remaining M4 ports, and M5 promotion remain open.
+
+## M4 independent shell representation evidence (2026-10-20)
+
+The pinned candidate image passed `make candidate-check CANDIDATE_LANE=candidate-v2026.09.13-neutral-shell`.
+This task changes no F* source, contract, or verification root.
+The final candidate run includes the corrected callback fixture link inputs.
+All five manifests include the independent shell headers, runtime build configuration, dependency guard, and baseline bridge.
+
+The pinned stable image passed `make verify`, `make extract`, both C smoke gates, and all six MsQuic smoke gates.
+The stable shell-boundary and response-boundary C hashes remain unchanged.
+The actual EverParse bridge and all five integration lanes passed with the same candidate lane.
+These integration commands reused the completed stable extraction through `-o extract`.
+
+The worker lane uses phase tags 16 through 21 and a distinct record layout.
+The default and earlier four lanes retain their original generated types through aliases.
+The test-only baseline bridge maps fields and physical slots without casting connection types.
+It invokes the actual default shell and requires valid embedded tables with separate response storage.
+
+The required `pulse-worker-runtime-check` passed:
+
+- Strict C compilation without legacy shell headers or KaRaMeL include paths.
+- Dependency and symbol checks without legacy shell, protocol, security, or compatibility objects.
+- The actual EverParse wrapper and all five checked candidate archives.
+- Shell regressions, send replay and failure cases, and worker queue tests.
+- Fake callback tests and the live MsQuic exchange.
+
+The separate mixed worker gate retained these baseline comparisons:
+
+- 1,071 stream state, byte, and FIN comparisons.
+- 32,832 table comparisons.
+- 1,440 direct and framed response cases per preparation API.
+- 198,774 worker comparisons.
+- 33,110 comparisons against the actual EverParse bridge in its separate gate.
+
+Native Clang AddressSanitizer and UndefinedBehaviorSanitizer runs passed for seven binaries.
+These include three independent runtime binaries and four baseline differential binaries.
+The sanitizer builds instrument all five candidate ports and the selected shell code.
+The baseline objects use stable headers in separate translation units.
+The independent runtime objects use neutral headers and the actual EverParse headers.
+They require no legacy F* headers or candidate-generated headers.
+
+All 85 migration guard tests, the inventory check, and `git diff --check` passed.
+The prose linter reported no findings in the new prose.
+The linter does not establish full ASD-STE100 compliance.
+Existing stable extraction and macro-redefinition warnings remain.
+Hosted CI was not run during this task.
+
+DR-0037 records the representation change and trusted test bridge.
+C-to-Pulse correspondence, validator equivalence, asynchronous ownership, remaining M4 ports, and M5 promotion remain open.

@@ -68,6 +68,17 @@ The test-only worker observer calls the real ABI before checking its output.
 No new mock or assumption supports production code.
 The Done-code constant remains part of the trusted neutral C mapping.
 
+DR-0037 adds independent shell records and explicit mappings to the trusted C boundary.
+The selected worker runtime no longer requires legacy generated shell types.
+The earlier lanes retain those types.
+The test-only baseline bridge copies fields and bytes before calling the actual default shell.
+Its fixtures require valid embedded tables and separate response storage.
+It adds no production mock, admission, or ownership axiom.
+
+The independent runtime gate links the actual EverParse wrapper and checks dependencies and symbols.
+Its tests retain the existing fake callback API, allocation-failure wrappers, and test-only credentials.
+These checks do not establish allocation provenance, C-to-Pulse correspondence, validator equivalence, or asynchronous lifetime safety.
+
 The standalone send allocation smoke uses test-only linker wrappers for malloc, calloc, and free.
 They inject failure and count cleanup.
 The production send archive contains no test hooks.

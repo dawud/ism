@@ -32,7 +32,7 @@ bool ism_pulse_table_snapshot(ism_shell_connection *conn, ism_pulse_table *wire)
   return true;
 }
 
-DNS_QUIC_StreamMapping_stream_context *ism_pulse_table_find(ism_shell_connection *conn, uint64_t id)
+ism_stream_context *ism_pulse_table_find(ism_shell_connection *conn, uint64_t id)
 {
   ism_pulse_table wire;
   if (!ism_pulse_table_snapshot(conn, &wire)) return NULL;
@@ -40,7 +40,7 @@ DNS_QUIC_StreamMapping_stream_context *ism_pulse_table_find(ism_shell_connection
   return index < wire.count ? &conn->streams[wire.order[index]].ctx : NULL;
 }
 
-DNS_QUIC_StreamMapping_stream_context *ism_pulse_table_open(ism_shell_connection *conn, uint64_t id)
+ism_stream_context *ism_pulse_table_open(ism_shell_connection *conn, uint64_t id)
 {
   ism_pulse_table wire;
   if (!ism_pulse_table_snapshot(conn, &wire)) return NULL;
