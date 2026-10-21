@@ -188,6 +188,40 @@ class MakeTests(unittest.TestCase):
         self.assertIn("pulse-stream/libism_pulse_stream.a", commands)
         self.assertIn("check_stream_artifacts.py record", commands)
 
+    def test_combined_ingress_proofs_are_required_and_not_extracted(self):
+        implementation = "migration/DNS.Migration.PulseIngress.fst"
+        clients = "migration/DNS.Migration.PulseIngress.Tests.fst"
+        commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
+        loop = next(line for line in commands.splitlines()
+                    if line.startswith("for f in " + implementation))
+        self.assertIn(clients, loop)
+        focused = self.dry_run("candidate-ingress-verify", "FSTAR_HOME=/candidate")
+        self.assertIn("$f || exit $?", focused)
+        self.assertIn("--cache_dir obj/candidate-v2026.09.13/ingress", focused)
+        self.assertIn("--include obj/candidate-v2026.09.13/stream", focused)
+        self.assertIn("migration/DNS.Migration.PulseStream.Tests.fst", focused)
+        for forbidden in ("--codegen", "--extract", "--lax", "--no_cmi", "rustc"):
+            self.assertNotIn(forbidden, focused)
+        inventory_commands = self.dry_run("migration-inventory-check")
+        candidate, extracted = inventory_commands.split("--candidate ", 1)[1].split("--candidate-extracted", 1)
+        for source in (implementation, clients):
+            self.assertIn(source, candidate)
+            self.assertNotIn(source, extracted)
+        for line in commands.splitlines():
+            if "--extract '" in line or "-bundle '" in line:
+                self.assertNotIn("DNS.Migration.PulseIngress", line)
+
+    def test_combined_ingress_keeps_baseline_and_runtime_selection(self):
+        commands = self.dry_run("verify")
+        self.assertIn("src/transport/DNS.QUIC.MsQuicIngress.fst", commands)
+        self.assertNotIn("migration/DNS.Migration.PulseIngress", commands)
+        extraction = self.dry_run("extract")
+        self.assertIn("src/transport/DNS.QUIC.MsQuicIngress.fst", extraction)
+        for target in ("pulse-integration-check", "pulse-table-integration-check",
+                       "pulse-response-integration-check", "pulse-send-integration-check",
+                       "pulse-worker-integration-check", "pulse-worker-runtime-check"):
+            self.assertNotIn("DNS.Migration.PulseIngress", self.dry_run(target))
+
     def test_mixed_gate_selects_pulse_without_mixing_extraction_inputs(self):
         commands = self.dry_run("pulse-integration-check")
         self.assertIn("check_stream_artifacts.py check", commands)

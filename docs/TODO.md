@@ -171,6 +171,13 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Add a runtime gate without legacy shell headers, objects, or compatibility stubs.
     Retain actual EverParse, baseline comparisons, and earlier lanes.
     See DR-0037.
+  - [x] Prove combined fragment processing and optional FIN in Pulse.
+    Preserve exact byte effects, input ownership, stream identity, and conditional phase validity.
+    Require positive and negative proof clients in the candidate gate.
+    Keep authentication external and document stronger separation requirements.
+    See DR-0038.
+  - [ ] Extract and review the combined ingress wrapper before runtime integration.
+    Retain the stable wrapper and earlier runtime paths until their replacement passes the required gates.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

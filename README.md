@@ -51,6 +51,10 @@ It pins F* `v2026.09.13`, bundled KaRaMeL, and Z3 4.13.3.
 Its blocking CI job checks shared models, real Pulse ports, proof regressions, and both original pilots.
 The C gates cover ingress, tables, response framing, send ownership, the standalone worker, and the value pilot.
 
+The candidate also checks a combined data/FIN wrapper through `candidate-ingress-verify`.
+This wrapper remains proof-only and does not change the five runtime lanes.
+See DR-0038 and the ingress correspondence in the contract inventory.
+
 The stable CI job tests five opt-in lanes with differential, audit, callback, and live MsQuic tests.
 They select ingress, then table operations, response framing, send ownership, and all minimal-response worker helpers.
 These mixed C lanes leave the default Low* implementation and toolchain pins unchanged.
@@ -231,6 +235,7 @@ For a native installation of the locked bundle:
 make candidate-check FSTAR_HOME=/path/to/fstar
 # Focused M2 proof gate (no C extraction):
 make candidate-stream-verify FSTAR_HOME=/path/to/fstar
+make candidate-ingress-verify FSTAR_HOME=/path/to/fstar
 # Focused M3 candidate C gate (includes verification):
 make candidate-stream-c-smoke FSTAR_HOME=/path/to/fstar
 # Focused M4 direct-table and ABI gates (includes stream/table verification):

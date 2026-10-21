@@ -1292,3 +1292,38 @@ The bridge adds test code, not a production mock or proof assumption.
 Dependency checks establish build separation, not C-to-Pulse ownership correspondence.
 The task changes no F* proof, contract, verification root, toolchain pin, or default selection.
 Actual validator semantics, asynchronous ownership, remaining M4 ports, and M5 promotion remain open.
+
+## DR-0038: Prove Combined Fragment and FIN Ingress in Pulse
+
+**Status:** Accepted (2026-10-21). This M4 task adds a proof-only wrapper.
+
+**Decision:** Add `DNS.Migration.PulseIngress.handle_authenticated_stream_fragment` over the existing Pulse stream operations.
+Process fragment data first, then apply FIN when the fragment requests it.
+Specify the combined result with the existing shared transition and byte-copy models.
+FIN checks the message after the copy, including its DNS transaction ID.
+Rejected data can still copy a bounded prefix before the phase becomes Done.
+The proof must retain this behavior.
+
+The contract preserves the stream ID, message-array identity, complete input array, and compatible caller resources.
+It gives the exact copy footprint and final phase.
+Valid phases remain valid.
+The contract does not sanitize every representable invalid phase.
+
+**Caller domain:** Require matching stream IDs and sufficient input and message storage.
+Require separate ownership for the context, message array, and input array.
+The stable contract requires input/message and context/message separation.
+Pulse additionally requires separate context and input ownership.
+Do not claim equivalence for every Low* aliasing pattern.
+
+Stream identity is a precondition, not a runtime rejection check.
+The caller still establishes authentication and transport policy.
+The Pulse wrapper does not reproduce the unit authentication or borrow tokens.
+It adds no authentication axiom, admission, or external adapter.
+Pulse ownership supplies memory permissions, not TLS authentication or callback synchronization.
+
+**Gates and limits:** Require `candidate-ingress-verify` through `candidate-check`.
+Keep the new wrapper and its proof clients outside extraction.
+Retain stable verification roots, extracted boundaries, and runtime selection.
+Check combined fragments, FIN ordering, malformed input, terminal states, empty fragments, and maximum message length.
+Require negative clients for aliasing, wrong stream identity, and input bounds.
+Extraction, C ABI review, runtime integration, remaining scheduler wrappers, and M5 promotion remain separate tasks.

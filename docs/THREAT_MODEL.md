@@ -93,6 +93,13 @@ They do not enter production archives.
 The fixture uses the selected shell, adapter, queue, and runtime to test replay and release paths.
 The existing live loopback fixture still uses test-only credentials.
 
+The ingress wrapper introduces no new trusted interface, assumption, or admission.
+Its fragment record carries values, not proof of transport authentication.
+The proof requires matching stream identity and separate context, input, and message ownership.
+The shell still establishes authentication, truthful lengths, and serialized access.
+The wrapper remains outside C extraction and runtime selection.
+See DR-0038.
+
 ## Operational assumptions
 
 All calls touching a shared connection, stream table, cache, event queue, or send slot must be exclusive and serialized, including MsQuic callbacks for different streams. Current callback tests do not establish production synchronization. The shell must hold send storage unchanged until matching completion and must never recycle live contexts. Zero-ID, premature-FIN, or extra-byte failures must close the owning DoQ connection; malformed supported DNS requests may instead receive FORMERR.
