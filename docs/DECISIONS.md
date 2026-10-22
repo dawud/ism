@@ -1327,3 +1327,37 @@ Retain stable verification roots, extracted boundaries, and runtime selection.
 Check combined fragments, FIN ordering, malformed input, terminal states, empty fragments, and maximum message length.
 Require negative clients for aliasing, wrong stream identity, and input bounds.
 Extraction, C ABI review, runtime integration, remaining scheduler wrappers, and M5 promotion remain separate tasks.
+
+## DR-0039: Extract the Combined Pulse Ingress Wrapper Through a Standalone C ABI
+
+**Status:** Accepted (2026-10-22). This M4 task adds extraction and a standalone C interface.
+
+**Decision:** Extract the DR-0038 wrapper with the pinned candidate toolchain.
+Keep its existing proof contract and required proof clients.
+Bundle the wrapper with its stream dependencies in a separate archive.
+Use strict extraction diagnostics and native C compilation with warnings as errors.
+
+Expose ingress ABI version 1 through neutral phase/result records and byte-array descriptors.
+Keep both context and fragment stream IDs explicit.
+Check matching IDs, FIN values, phase representation, capacities, address overflow, and complete-range separation before calling Pulse.
+Return canonical Done/code 3 without array mutation on descriptor rejection.
+Preserve data-then-FIN order and bounded copies on protocol rejection.
+
+The synchronous adapter uses a separate local context and retains no pointer.
+An empty fragment uses local empty input.
+The full message-capacity requirement remains in force for empty FIN.
+Truthful allocation bounds, exclusive access, and transport authentication remain caller obligations.
+
+**Evidence requirements:** Compare the neutral interface with the actual candidate wrapper and the actual stable combined wrapper.
+Test full byte effects, input preservation, guards, context identity, malformed input, empty FIN, and maximum message length.
+Keep invalid descriptors outside the oracle domain.
+Require source/product manifests, exact archive membership, exact exports, and a runtime-symbol allowlist.
+Require the standalone candidate tests and stable comparisons in CI.
+
+**Trust and limits:** The new C adapter remains unverified.
+The stable comparison includes a generated stable bundle only in a test translation unit.
+It adds no production mock, F* admission, or authentication assumption.
+Tests support correspondence under separate storage, not every aliasing pattern in the older contract.
+Keep stable extraction roots, all five runtime lanes, and toolchain pins unchanged.
+Runtime integration, remaining M4 ports, and M5 promotion remain open.
+See [the ingress ABI review](PULSE_INGRESS_C_ABI.md).

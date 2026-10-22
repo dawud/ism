@@ -51,9 +51,9 @@ It pins F* `v2026.09.13`, bundled KaRaMeL, and Z3 4.13.3.
 Its blocking CI job checks shared models, real Pulse ports, proof regressions, and both original pilots.
 The C gates cover ingress, tables, response framing, send ownership, the standalone worker, and the value pilot.
 
-The candidate also checks a combined data/FIN wrapper through `candidate-ingress-verify`.
-This wrapper remains proof-only and does not change the five runtime lanes.
-See DR-0038 and the ingress correspondence in the contract inventory.
+The candidate checks a combined data/FIN wrapper through `candidate-ingress-verify`.
+DR-0039 adds standalone C extraction and a neutral interface without changing the five runtime lanes.
+See [the ingress ABI review](docs/PULSE_INGRESS_C_ABI.md) for ownership requirements and test scope.
 
 The stable CI job tests five opt-in lanes with differential, audit, callback, and live MsQuic tests.
 They select ingress, then table operations, response framing, send ownership, and all minimal-response worker helpers.
@@ -96,7 +96,7 @@ podman run --rm \
 
 The default command is `make candidate-check`.
 It checks tool identities, the source inventory, shared models, Pulse implementations, proof clients, and both pilots.
-It extracts the stream, table, response, send, and worker ports and the value pilot to C.
+It extracts the stream, combined ingress, table, response, send, and worker ports and the value pilot to C.
 It compiles and runs their smoke tests.
 It records checked C archives and source/product manifests for the mixed gates.
 The worker now has strict C extraction and a standalone neutral ABI.
@@ -138,6 +138,13 @@ Run the standalone worker bridge gate in the pinned stable image:
 ```bash
 podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
   localhost/verified-dns-server:latest make pulse-worker-everparse-check
+```
+
+Run the standalone ingress comparison in the pinned stable image:
+
+```bash
+podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
+  localhost/verified-dns-server:latest make pulse-ingress-differential-check
 ```
 
 Then run the integrated lane in the **stable** image, on the same checkout:
@@ -236,6 +243,7 @@ make candidate-check FSTAR_HOME=/path/to/fstar
 # Focused M2 proof gate (no C extraction):
 make candidate-stream-verify FSTAR_HOME=/path/to/fstar
 make candidate-ingress-verify FSTAR_HOME=/path/to/fstar
+make candidate-ingress-c-smoke FSTAR_HOME=/path/to/fstar
 # Focused M3 candidate C gate (includes verification):
 make candidate-stream-c-smoke FSTAR_HOME=/path/to/fstar
 # Focused M4 direct-table and ABI gates (includes stream/table verification):

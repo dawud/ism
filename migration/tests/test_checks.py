@@ -15,6 +15,7 @@ import check_response_artifacts as response_checks
 import check_send_artifacts as send_checks
 import check_worker_artifacts as worker_checks
 import check_runtime_independence as runtime_checks
+import check_ingress_artifacts as ingress_checks
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -188,7 +189,7 @@ class MakeTests(unittest.TestCase):
         self.assertIn("pulse-stream/libism_pulse_stream.a", commands)
         self.assertIn("check_stream_artifacts.py record", commands)
 
-    def test_combined_ingress_proofs_are_required_and_not_extracted(self):
+    def test_combined_ingress_proofs_are_required_and_clients_not_extracted(self):
         implementation = "migration/DNS.Migration.PulseIngress.fst"
         clients = "migration/DNS.Migration.PulseIngress.Tests.fst"
         commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
@@ -206,10 +207,30 @@ class MakeTests(unittest.TestCase):
         candidate, extracted = inventory_commands.split("--candidate ", 1)[1].split("--candidate-extracted", 1)
         for source in (implementation, clients):
             self.assertIn(source, candidate)
-            self.assertNotIn(source, extracted)
+        self.assertIn(implementation, extracted)
+        self.assertNotIn(clients, extracted)
         for line in commands.splitlines():
             if "--extract '" in line or "-bundle '" in line:
-                self.assertNotIn("DNS.Migration.PulseIngress", line)
+                self.assertNotIn("DNS.Migration.PulseIngress.Tests", line)
+
+    def test_combined_ingress_extraction_is_strict_and_standalone(self):
+        commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
+        for required in ("pulse-ingress/out.krml", "-warn-error @2@4@15", "--warn_error +250",
+                         "-DISM_INGRESS_DIRECT_TEST", "pulse-ingress-abi-smoke",
+                         "check_ingress_artifacts.py record"):
+            self.assertIn(required, commands)
+        focused = self.dry_run("candidate-ingress-c-smoke", "FSTAR_HOME=/candidate")
+        for forbidden in ("--lax", "--no_cmi", "rustc", "spec/Steel", "shell/ism_shell.c",
+                          "pulse-stream/libism_pulse_stream.a"):
+            self.assertNotIn(forbidden, focused)
+        stable = self.dry_run("pulse-ingress-differential-check")
+        self.assertIn("check_ingress_artifacts.py check", stable)
+        self.assertIn("-DISM_INGRESS_LEGACY_TEST", stable)
+        self.assertIn("libism_pulse_ingress.a", stable)
+        self.assertNotIn("DNS_Migration_PulseIngress.c", stable)
+        self.assertNotIn("ISM_USE_PULSE", stable)
+        workflow = (ROOT / ".github/workflows/verify.yml").read_text()
+        self.assertIn("make pulse-ingress-differential-check", workflow)
 
     def test_combined_ingress_keeps_baseline_and_runtime_selection(self):
         commands = self.dry_run("verify")
@@ -220,7 +241,9 @@ class MakeTests(unittest.TestCase):
         for target in ("pulse-integration-check", "pulse-table-integration-check",
                        "pulse-response-integration-check", "pulse-send-integration-check",
                        "pulse-worker-integration-check", "pulse-worker-runtime-check"):
-            self.assertNotIn("DNS.Migration.PulseIngress", self.dry_run(target))
+            commands = self.dry_run(target)
+            self.assertNotIn("DNS.Migration.PulseIngress", commands)
+            self.assertNotIn("libism_pulse_ingress.a", commands)
 
     def test_mixed_gate_selects_pulse_without_mixing_extraction_inputs(self):
         commands = self.dry_run("pulse-integration-check")
@@ -1090,6 +1113,89 @@ class WorkerHandoffTests(unittest.TestCase):
         selected[4].add("test_validator")
         with self.assertRaisesRegex(ValueError, "Unexpected EverParse"):
             worker_checks.check_selection(*selected)
+
+
+class IngressHandoffTests(unittest.TestCase):
+    def setUp(self):
+        import json
+        self.temp = tempfile.TemporaryDirectory(prefix="ism-ingress-handoff-test-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.output = self.root / "output"
+        self.output.mkdir()
+        for name in ingress_checks.SOURCES:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("test source")
+        (self.root / "migration/toolchain.lock").write_text(LOCK.read_text())
+        for name in ingress_checks.PRODUCTS:
+            (self.output / name).write_text("test product")
+        self.report = dict(abi=1, c_target="test-target", lock=read_lock(LOCK),
+            sources={name: digest(self.root / name) for name in ingress_checks.SOURCES},
+            products={name: digest(self.output / name) for name in ingress_checks.PRODUCTS})
+        self.manifest = self.output / ingress_checks.MANIFEST
+        self.manifest.write_text(json.dumps(self.report))
+
+    def run_check(self, target="test-target"):
+        with patch("check_ingress_artifacts.check_archive"):
+            return validate(self.root, self.output, target, **ingress_checks.options())
+
+    def test_matching_manifest_passes(self):
+        self.assertEqual(self.run_check()["abi"], 1)
+
+    def test_changed_sources_and_products_fail(self):
+        for base, names in ((self.root, ingress_checks.SOURCES), (self.output, ingress_checks.PRODUCTS)):
+            for name in names:
+                if name == "migration/toolchain.lock":
+                    continue
+                with self.subTest(name=name):
+                    path = base / name
+                    before = path.read_text()
+                    path.write_text("changed")
+                    with self.assertRaisesRegex(ValueError, "Stale or changed"):
+                        self.run_check()
+                    path.write_text(before)
+
+    def test_wrong_target_abi_lock_or_missing_entry_fails(self):
+        import copy
+        import json
+        with self.assertRaisesRegex(ValueError, "target mismatch"):
+            self.run_check("foreign-target")
+        for change in ("abi", "lock", "sources", "products"):
+            report = copy.deepcopy(self.report)
+            if change == "abi":
+                report["abi"] = 2
+            elif change == "lock":
+                report["lock"]["FSTAR_COMMIT"] = "wrong"
+            else:
+                report[change].pop(next(iter(report[change])))
+            self.manifest.write_text(json.dumps(report))
+            with self.assertRaises(ValueError):
+                self.run_check()
+
+    def test_archive_rejects_members_runtime_shims_and_missing_exports(self):
+        with patch("check_ingress_artifacts.subprocess.check_output", return_value="mock_runtime.o\n"):
+            with self.assertRaisesRegex(ValueError, "archive members"):
+                ingress_checks.check_archive(self.output)
+        members = "DNS_Migration_PulseIngress.o\nism_pulse_ingress.o\n"
+        with patch("check_ingress_artifacts.subprocess.check_output", return_value=members), \
+                patch("check_stream_artifacts.undefined_symbols", return_value={"Pulse_Lib_Reference_op_Bang"}):
+            with self.assertRaisesRegex(ValueError, "runtime dependencies"):
+                ingress_checks.check_archive(self.output)
+        for missing in ingress_checks.EXPORTS:
+            exports = "\n".join("0000 T " + name for name in ingress_checks.EXPORTS - {missing})
+            with patch("check_ingress_artifacts.subprocess.check_output", side_effect=[members, exports]), \
+                    patch("check_stream_artifacts.undefined_symbols", return_value=set()):
+                with self.assertRaisesRegex(ValueError, "exports"):
+                    ingress_checks.check_archive(self.output)
+
+    def test_expected_archive_passes(self):
+        members = "DNS_Migration_PulseIngress.o\nism_pulse_ingress.o\n"
+        exports = "\n".join("0000 T " + name for name in ingress_checks.EXPORTS)
+        with patch("check_ingress_artifacts.subprocess.check_output", side_effect=[members, exports]), \
+                patch("check_stream_artifacts.undefined_symbols", return_value={
+                    "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment", "memcpy"}):
+            ingress_checks.check_archive(self.output)
 
 
 class RuntimeIndependenceTests(unittest.TestCase):

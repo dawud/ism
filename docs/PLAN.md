@@ -198,10 +198,11 @@ Execute these milestones in order, keeping the stable build available:
    Baseline comparisons retain the actual legacy shell through a test-only field bridge.
    Remaining M4 ports and M5 promotion stay open.
 
-   DR-0038 adds a proof-only combined ingress wrapper.
+   DR-0038 adds the combined ingress proof.
    It proves exact data-then-FIN effects and preserves separate input ownership.
+   DR-0039 adds checked C extraction, a neutral ABI, and standalone comparisons.
    The existing runtime still calls the individual data and FIN operations.
-   The combined wrapper still needs extraction, C ABI review, and runtime integration.
+   Combined-wrapper runtime integration remains open.
 
 5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,
    `make everparse-verify`, `make extract`, `make c-compile-smoke`,

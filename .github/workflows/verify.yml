@@ -116,12 +116,12 @@ jobs:
             -v "${PWD}:/workspace" \
             localhost/verified-dns-server:pulse-candidate
 
-      - name: Check the worker archive and the actual EverParse bridge
+      - name: Check the worker and ingress archives against the stable boundaries
         run: |
           docker run --rm \
             --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -v "${PWD}:/workspace" \
-            localhost/verified-dns-server:latest make pulse-worker-everparse-check
+            localhost/verified-dns-server:latest make pulse-ingress-differential-check pulse-worker-everparse-check
 
       - name: Test C and live MsQuic with all five Pulse lanes
         run: |
@@ -149,6 +149,8 @@ jobs:
             dist/pulse-worker-runtime-*/
             obj/pulse-worker-runtime-*/
             dist/candidate-*/pulse-stream/
+            dist/candidate-*/pulse-ingress/
+            dist/pulse-ingress-differential-*/
             dist/candidate-*/pulse-multiplexer/
             dist/candidate-*/pulse-response/
             dist/candidate-*/pulse-send/

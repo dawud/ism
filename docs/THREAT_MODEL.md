@@ -93,12 +93,21 @@ They do not enter production archives.
 The fixture uses the selected shell, adapter, queue, and runtime to test replay and release paths.
 The existing live loopback fixture still uses test-only credentials.
 
-The ingress wrapper introduces no new trusted interface, assumption, or admission.
+The ingress proof introduces no new F* assumption or admission.
 Its fragment record carries values, not proof of transport authentication.
 The proof requires matching stream identity and separate context, input, and message ownership.
 The shell still establishes authentication, truthful lengths, and serialized access.
-The wrapper remains outside C extraction and runtime selection.
-See DR-0038.
+
+DR-0039 adds `migration/c/ism_pulse_ingress.c` as a trusted, unverified C adapter.
+It checks descriptors and maps named phase constructors before calling the extracted wrapper.
+It cannot establish pointer provenance, exclusive access, or authentication.
+
+The stable oracle includes the generated stable bundle in a test-only translation unit.
+It calls the actual combined wrapper without replacing its algorithm or adding a production mock.
+The stable comparison reuses the existing KaRaMeL compatibility stubs and EverParse error callback for the unrelated linked bundle.
+Those test helpers do not replace the combined ingress algorithm or enter the candidate archive.
+Runtime selection remains unchanged.
+See DR-0038, DR-0039, and [the ingress ABI review](PULSE_INGRESS_C_ABI.md).
 
 ## Operational assumptions
 

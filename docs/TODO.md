@@ -176,7 +176,10 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Require positive and negative proof clients in the candidate gate.
     Keep authentication external and document stronger separation requirements.
     See DR-0038.
-  - [ ] Extract and review the combined ingress wrapper before runtime integration.
+  - [x] Extract and review the combined ingress wrapper before runtime integration.
+    Add a versioned neutral ABI, strict extraction, artifact checks, and direct/stable comparisons.
+    See DR-0039 and [the ingress ABI review](PULSE_INGRESS_C_ABI.md).
+  - [ ] Integrate the combined wrapper through an opt-in runtime path.
     Retain the stable wrapper and earlier runtime paths until their replacement passes the required gates.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
