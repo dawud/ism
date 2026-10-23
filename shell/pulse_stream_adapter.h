@@ -14,4 +14,10 @@ uint8_t ism_pulse_ingress_data(ism_stream_context *stream,
                              uint64_t stream_id, uint8_t *data, uint32_t len);
 uint8_t ism_pulse_ingress_fin(ism_stream_context *stream);
 
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+/* The caller supplies separate live storage and serializes each call. */
+uint8_t ism_pulse_ingress_combined(ism_stream_context *stream, uint64_t stream_id,
+  uint8_t *data, uint32_t capacity, uint32_t len, bool fin);
+#endif
+
 #endif

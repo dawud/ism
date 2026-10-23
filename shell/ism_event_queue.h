@@ -13,6 +13,9 @@ typedef enum ism_shell_event_kind_e
   ISM_SHELL_EVENT_SEND_COMPLETE = 3,
   ISM_SHELL_EVENT_STREAM_RESET = 4,
   ISM_SHELL_EVENT_AUTHENTICATED_STREAM_FIN = 5
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+  , ISM_SHELL_EVENT_AUTHENTICATED_STREAM_FRAGMENT = 6
+#endif
 }
 ism_shell_event_kind;
 
@@ -23,6 +26,10 @@ typedef struct ism_shell_event_s
   uint8_t *data;
   uint32_t len;
   bool dropped;
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+  uint32_t input_capacity;
+  bool fin;
+#endif
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   ism_msquic_send_receipt receipt;
 #endif
@@ -37,6 +44,11 @@ typedef struct ism_shell_event_queue_s
   uint32_t count;
 }
 ism_shell_event_queue;
+
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+bool ism_shell_event_queue_enqueue_authenticated_stream_fragment(ism_shell_event_queue *queue,
+  uint64_t stream_id, uint8_t *data, uint32_t capacity, uint32_t len, bool fin);
+#endif
 
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
 bool ism_shell_event_queue_enqueue_send_notification(ism_shell_event_queue *queue,

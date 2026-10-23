@@ -17,6 +17,9 @@
 
 #include <stddef.h>
 #include <string.h>
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+#include "pulse_response_ranges.h"
+#endif
 
 static void
 ism_shell_reset_stream(ism_shell_stream *stream)
@@ -147,6 +150,9 @@ ism_stream_context
 uint8_t
 ism_shell_on_authenticated_stream_fin(ism_shell_connection *conn, uint64_t stream_id)
 {
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+  return ism_shell_on_authenticated_stream_fragment(conn, stream_id, NULL, 0, 0, true);
+#else
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (ism_pulse_shell_send_locked(conn, stream_id)) return 3U;
 #endif
@@ -158,7 +164,20 @@ ism_shell_on_authenticated_stream_fin(ism_shell_connection *conn, uint64_t strea
   return stream == NULL ? 3U :
     DNS_ShellBoundary_dispatch_authenticated_stream_fin(stream);
 #endif
+#endif
 }
+
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+uint8_t ism_shell_on_authenticated_stream_fragment(ism_shell_connection *conn,
+  uint64_t stream_id, uint8_t *data, uint32_t capacity, uint32_t len, bool fin)
+{
+  /* Check the complete input range before opening or changing a stream. */
+  if (len > capacity || ism_pulse_shell_send_locked(conn, stream_id) ||
+      (len != 0 && !ism_response_disjoint(conn, sizeof *conn, data, capacity))) return 3U;
+  ism_stream_context *stream = ism_shell_open_stream(conn, stream_id);
+  return stream == NULL ? 3U : ism_pulse_ingress_combined(stream, stream_id, data, capacity, len, fin);
+}
+#endif
 
 uint8_t
 ism_shell_on_authenticated_stream_data(
@@ -168,6 +187,9 @@ ism_shell_on_authenticated_stream_data(
   uint32_t len
 )
 {
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+  return ism_shell_on_authenticated_stream_fragment(conn, stream_id, data, len, len, false);
+#else
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (ism_pulse_shell_send_locked(conn, stream_id)) return 3U;
 #endif
@@ -197,6 +219,7 @@ ism_shell_on_authenticated_stream_data(
       len
     );
 #endif
+#endif
 }
 
 uint8_t
@@ -207,6 +230,9 @@ ism_shell_dispatch_authenticated_stream_data(
   uint32_t len
 )
 {
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+  return ism_shell_on_authenticated_stream_fragment(conn, stream_id, data, len, len, false);
+#else
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (ism_pulse_shell_send_locked(conn, stream_id)) return 3U;
 #endif
@@ -235,6 +261,7 @@ ism_shell_dispatch_authenticated_stream_data(
       data,
       len
     );
+#endif
 #endif
 }
 

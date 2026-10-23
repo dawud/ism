@@ -1,8 +1,10 @@
-PULSE_RUNTIME_DIR = dist/pulse-worker-runtime-$(FSTAR_VERSION)
-PULSE_RUNTIME_OBJ_DIR = obj/pulse-worker-runtime-$(FSTAR_VERSION)
+PULSE_RUNTIME_KIND = $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),ingress,worker)
+PULSE_RUNTIME_DIR = dist/pulse-$(PULSE_RUNTIME_KIND)-runtime-$(FSTAR_VERSION)
+PULSE_RUNTIME_OBJ_DIR = obj/pulse-$(PULSE_RUNTIME_KIND)-runtime-$(FSTAR_VERSION)
 PULSE_RUNTIME_FLAGS = -std=c11 -O2 -D_DEFAULT_SOURCE -D_BSD_SOURCE -Wall -Wextra -Werror \
   -DISM_USE_PULSE_STREAM=1 -DISM_USE_PULSE_TABLE=1 -DISM_USE_PULSE_RESPONSE=1 \
   -DISM_USE_PULSE_SEND=1 -DISM_USE_PULSE_WORKER=1 -DISM_ENABLE_MSQUIC=1 \
+  $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),-DISM_USE_PULSE_INGRESS=1) \
   -I shell -I migration/c -I $(EVERPARSE_OUT_DIR) -I $(EVERPARSE_HOME)/src/3d/prelude $(MSQUIC_CFLAGS)
 PULSE_RUNTIME_SOURCES = shell/ism_shell.c shell/pulse_stream_adapter.c shell/pulse_table_adapter.c \
   shell/pulse_response_adapter.c shell/pulse_send_adapter.c shell/pulse_worker_adapter.c \
@@ -12,17 +14,19 @@ PULSE_RUNTIME_SOURCES = shell/ism_shell.c shell/pulse_stream_adapter.c shell/pul
   shell/link_shell_scaffold_smoke.c shell/link_msquic_adapter_smoke.c shell/link_msquic_runtime_smoke.c \
   shell/link_event_queue_smoke.c shell/link_proof_audit_smoke.c
 PULSE_RUNTIME_TESTS = migration/c/pulse_runtime_link_smoke.c migration/c/pulse_send_runtime_smoke.c \
-  migration/c/pulse_worker_runtime_smoke.c shell/msquic_connection_smoke.c shell/msquic_stream_smoke.c
+  migration/c/pulse_worker_runtime_smoke.c shell/msquic_connection_smoke.c shell/msquic_stream_smoke.c \
+  $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),migration/c/pulse_ingress_runtime_smoke.c)
 PULSE_RUNTIME_OBJECTS = $(addprefix $(PULSE_RUNTIME_OBJ_DIR)/,$(notdir $(PULSE_RUNTIME_SOURCES:.c=.o)))
 PULSE_RUNTIME_CALLBACK_OBJECTS = $(filter-out $(PULSE_RUNTIME_OBJ_DIR)/link_everparse_smoke.o,$(PULSE_RUNTIME_OBJECTS))
 PULSE_RUNTIME_TEST_OBJECTS = $(addprefix $(PULSE_RUNTIME_OBJ_DIR)/,$(notdir $(PULSE_RUNTIME_TESTS:.c=.o)))
-PULSE_RUNTIME_ARCHIVES = $(CANDIDATE_STREAM_ARCHIVE) $(CANDIDATE_TABLE_ARCHIVE) \
+PULSE_RUNTIME_ARCHIVES = $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),$(CANDIDATE_INGRESS_ARCHIVE),$(CANDIDATE_STREAM_ARCHIVE)) $(CANDIDATE_TABLE_ARCHIVE) \
   $(CANDIDATE_RESPONSE_ARCHIVE) $(CANDIDATE_SEND_ARCHIVE) $(CANDIDATE_WORKER_ARCHIVE)
-PULSE_RUNTIME_BINARIES = $(addprefix $(PULSE_RUNTIME_DIR)/,link-smoke send-runtime-smoke worker-runtime-smoke connection-smoke stream-smoke)
+PULSE_RUNTIME_BINARIES = $(addprefix $(PULSE_RUNTIME_DIR)/,link-smoke send-runtime-smoke worker-runtime-smoke connection-smoke stream-smoke $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),ingress-runtime-smoke))
 
 .PHONY: pulse-worker-runtime-check
 pulse-worker-runtime-check: pulse-stream-artifacts-check pulse-table-artifacts-check \
-  pulse-response-artifacts-check pulse-send-artifacts-check pulse-worker-artifacts-check everparse-generate
+  pulse-response-artifacts-check pulse-send-artifacts-check pulse-worker-artifacts-check everparse-generate \
+  $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),pulse-ingress-artifacts-check)
 	@mkdir -p $(PULSE_RUNTIME_DIR) $(PULSE_RUNTIME_OBJ_DIR)
 	@for source in $(PULSE_RUNTIME_SOURCES) $(PULSE_RUNTIME_TESTS); do \
 	  name=$${source##*/}; name=$${name%.c}; \
@@ -35,6 +39,14 @@ pulse-worker-runtime-check: pulse-stream-artifacts-check pulse-table-artifacts-c
 	  --queue $(PULSE_RUNTIME_OBJ_DIR)/ism_event_queue.o --bridge $(PULSE_RUNTIME_OBJ_DIR)/ism_pulse_worker_everparse.o
 	python3 migration/check_response_artifacts.py selection --object $(PULSE_RUNTIME_OBJ_DIR)/ism_shell.o \
 	  --adapter $(PULSE_RUNTIME_OBJ_DIR)/pulse_response_adapter.o --worker
+ifeq ($(PULSE_INGRESS_ENABLED),1)
+	python3 migration/check_ingress_artifacts.py selection --object $(PULSE_RUNTIME_OBJ_DIR)/ism_shell.o \
+	  --adapter $(PULSE_RUNTIME_OBJ_DIR)/pulse_stream_adapter.o \
+	  --runtime $(PULSE_RUNTIME_OBJ_DIR)/msquic_runtime.o --queue $(PULSE_RUNTIME_OBJ_DIR)/ism_event_queue.o
+	$(CC) $(PULSE_RUNTIME_OBJ_DIR)/pulse_ingress_runtime_smoke.o $(PULSE_RUNTIME_OBJECTS) $(PULSE_RUNTIME_ARCHIVES) \
+	  -Wl,--wrap=ism_pulse_ingress_fragment,--wrap=ism_pulse_ingress_abi_version -o $(PULSE_RUNTIME_DIR)/ingress-runtime-smoke
+	$(PULSE_RUNTIME_DIR)/ingress-runtime-smoke
+endif
 	$(CC) $(PULSE_RUNTIME_OBJ_DIR)/pulse_runtime_link_smoke.o $(PULSE_RUNTIME_OBJECTS) $(PULSE_RUNTIME_ARCHIVES) -o $(PULSE_RUNTIME_DIR)/link-smoke
 	$(CC) $(PULSE_RUNTIME_OBJ_DIR)/pulse_send_runtime_smoke.o $(PULSE_RUNTIME_OBJECTS) $(PULSE_RUNTIME_ARCHIVES) \
 	  -Wl,--wrap=malloc,--wrap=calloc,--wrap=free -o $(PULSE_RUNTIME_DIR)/send-runtime-smoke
@@ -43,7 +55,7 @@ pulse-worker-runtime-check: pulse-stream-artifacts-check pulse-table-artifacts-c
 	$(CC) $(PULSE_RUNTIME_OBJ_DIR)/msquic_connection_smoke.o $(PULSE_RUNTIME_CALLBACK_OBJECTS) $(PULSE_RUNTIME_ARCHIVES) -o $(PULSE_RUNTIME_DIR)/connection-smoke
 	$(CC) $(PULSE_RUNTIME_OBJ_DIR)/msquic_stream_smoke.o $(PULSE_RUNTIME_CALLBACK_OBJECTS) $(PULSE_RUNTIME_ARCHIVES) \
 	  $(MSQUIC_LDFLAGS) -pthread -o $(PULSE_RUNTIME_DIR)/stream-smoke
-	python3 migration/check_runtime_independence.py \
+	python3 migration/check_runtime_independence.py $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),--ingress) \
 	  --dependencies $(PULSE_RUNTIME_OBJECTS:.o=.d) $(PULSE_RUNTIME_TEST_OBJECTS:.o=.d) --binary $(PULSE_RUNTIME_BINARIES)
 	$(PULSE_RUNTIME_DIR)/link-smoke
 	$(PULSE_RUNTIME_DIR)/send-runtime-smoke

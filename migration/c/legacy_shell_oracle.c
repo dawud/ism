@@ -6,6 +6,7 @@
 #include "../../shell/ism_shell.h"
 #endif
 #undef ISM_USE_PULSE_WORKER
+#undef ISM_USE_PULSE_INGRESS
 #undef ISM_USE_PULSE_SEND
 #undef ISM_USE_PULSE_STREAM
 #undef ISM_USE_PULSE_TABLE

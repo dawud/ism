@@ -123,12 +123,12 @@ jobs:
             -v "${PWD}:/workspace" \
             localhost/verified-dns-server:latest make pulse-ingress-differential-check pulse-worker-everparse-check
 
-      - name: Test C and live MsQuic with all five Pulse lanes
+      - name: Test C and live MsQuic with all six Pulse lanes
         run: |
           docker run --rm \
             --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -v "${PWD}:/workspace" \
-            localhost/verified-dns-server:latest make pulse-integration-check pulse-table-integration-check pulse-response-integration-check pulse-send-integration-check pulse-worker-integration-check
+            localhost/verified-dns-server:latest make pulse-integration-check pulse-table-integration-check pulse-response-integration-check pulse-send-integration-check pulse-worker-integration-check pulse-ingress-integration-check
 
       - name: Retain mixed Pulse C integration evidence
         if: always()
@@ -148,6 +148,10 @@ jobs:
             obj/pulse-worker-integration-*/
             dist/pulse-worker-runtime-*/
             obj/pulse-worker-runtime-*/
+            dist/pulse-ingress-integration-*/
+            obj/pulse-ingress-integration-*/
+            dist/pulse-ingress-runtime-*/
+            obj/pulse-ingress-runtime-*/
             dist/candidate-*/pulse-stream/
             dist/candidate-*/pulse-ingress/
             dist/pulse-ingress-differential-*/

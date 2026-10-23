@@ -40,6 +40,14 @@ candidate-ingress-c-smoke: candidate-ingress-library
 	python3 migration/check_ingress_artifacts.py record --directory $(CANDIDATE_INGRESS_C_DIR) --cc '$(CC)'
 
 PULSE_INGRESS_CHECK_DIR = dist/pulse-ingress-differential-$(FSTAR_VERSION)
+.PHONY: pulse-ingress-integration-check pulse-ingress-runtime-check
+pulse-ingress-integration-check: extract pulse-ingress-artifacts-check
+	$(MAKE) -o extract pulse-integration-check PULSE_TABLE_ENABLED=1 PULSE_RESPONSE_ENABLED=1 PULSE_SEND_ENABLED=1 PULSE_WORKER_ENABLED=1 PULSE_INGRESS_ENABLED=1
+	$(MAKE) pulse-ingress-runtime-check
+
+pulse-ingress-runtime-check: pulse-ingress-artifacts-check
+	$(MAKE) pulse-worker-runtime-check PULSE_INGRESS_ENABLED=1
+
 pulse-ingress-artifacts-check:
 	python3 migration/check_ingress_artifacts.py check --directory $(CANDIDATE_INGRESS_C_DIR) --cc '$(CC)'
 

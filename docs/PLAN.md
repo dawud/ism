@@ -201,8 +201,11 @@ Execute these milestones in order, keeping the stable build available:
    DR-0038 adds the combined ingress proof.
    It proves exact data-then-FIN effects and preserves separate input ownership.
    DR-0039 adds checked C extraction, a neutral ABI, and standalone comparisons.
-   The existing runtime still calls the individual data and FIN operations.
-   Combined-wrapper runtime integration remains open.
+   The existing five lanes still call the individual data and FIN operations.
+
+   DR-0040 adds a sixth lane with combined queued fragments and guarded receive storage.
+   It retains duplicate-FIN handling and pending-send protection.
+   See [the ingress integration review](PULSE_INGRESS_INTEGRATION.md).
 
 5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,
    `make everparse-verify`, `make extract`, `make c-compile-smoke`,

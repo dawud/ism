@@ -1,8 +1,9 @@
 # Standalone combined Pulse ingress ABI
 
 DR-0039 adds C extraction for the combined fragment/FIN wrapper from DR-0038.
-This archive does not change runtime selection.
-The five existing runtime lanes still use separate data and FIN calls.
+This standalone archive also supports the sixth runtime lane from DR-0040.
+The five earlier lanes still use separate data and FIN calls.
+See [the integration review](PULSE_INGRESS_INTEGRATION.md) for the selected runtime path.
 
 ## Interface and representation
 
@@ -115,5 +116,5 @@ make pulse-ingress-differential-check
 
 Candidate files use `dist/<candidate-lane>/pulse-ingress/`.
 Stable comparison files use `dist/pulse-ingress-differential-v2026.09.13/`.
-The default paths, runtime selection, and toolchain pins remain unchanged.
-Combined-wrapper runtime integration, remaining M4 ports, and M5 promotion remain open.
+The standalone interface and toolchain pins remain unchanged.
+Remaining M4 ports and M5 promotion remain open.

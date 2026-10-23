@@ -106,8 +106,17 @@ The stable oracle includes the generated stable bundle in a test-only translatio
 It calls the actual combined wrapper without replacing its algorithm or adding a production mock.
 The stable comparison reuses the existing KaRaMeL compatibility stubs and EverParse error callback for the unrelated linked bundle.
 Those test helpers do not replace the combined ingress algorithm or enter the candidate archive.
-Runtime selection remains unchanged.
 See DR-0038, DR-0039, and [the ingress ABI review](PULSE_INGRESS_C_ABI.md).
+
+DR-0040 selects the combined wrapper in a sixth opt-in runtime lane.
+Its C adapter, queue fields, receive copies, and FIN tracking remain trusted.
+The receive path checks complete input ranges before copying, including separation from the entire send allocation.
+The adapter retains the earlier empty-FIN rejection for an inconsistent body state with equal counters.
+The new tests observe the real ABI and use a fake MsQuic API only in the callback fixture.
+They add no production mock or F* assumption.
+
+Earlier lanes and toolchain pins remain unchanged.
+See [the ingress integration review](PULSE_INGRESS_INTEGRATION.md).
 
 ## Operational assumptions
 

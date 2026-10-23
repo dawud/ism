@@ -1,6 +1,9 @@
 #include "ism_event_queue.h"
 
 #include <stddef.h>
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+#include "pulse_response_ranges.h"
+#endif
 
 static bool
 ism_shell_event_queue_has_storage(const ism_shell_event_queue *queue)
@@ -91,6 +94,17 @@ ism_shell_event_queue_enqueue_authenticated_stream_fin(
     .stream_id = stream_id
   });
 }
+
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+bool ism_shell_event_queue_enqueue_authenticated_stream_fragment(ism_shell_event_queue *queue,
+  uint64_t stream_id, uint8_t *data, uint32_t capacity, uint32_t len, bool fin)
+{
+  if (len > capacity || (len != 0 && data == NULL)) return false;
+  return ism_shell_event_queue_enqueue(queue, (ism_shell_event){
+    .kind = ISM_SHELL_EVENT_AUTHENTICATED_STREAM_FRAGMENT, .stream_id = stream_id,
+    .data = data, .input_capacity = capacity, .len = len, .fin = fin});
+}
+#endif
 
 bool
 ism_shell_event_queue_enqueue_ready_response(
@@ -189,6 +203,23 @@ ism_shell_event_queue_dispatch_one(
 
   switch (event.kind)
   {
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+    case ISM_SHELL_EVENT_AUTHENTICATED_STREAM_FRAGMENT:
+    {
+      if (event.len != 0 &&
+          (!ism_response_disjoint(event.data, event.input_capacity, adapter, sizeof *adapter) ||
+           !ism_response_disjoint(event.data, event.input_capacity, adapter->response_buffer, adapter->response_capacity) ||
+           !ism_response_disjoint(event.data, event.input_capacity, adapter->send_buffer, adapter->send_capacity)))
+        return false;
+      uint8_t phase = ism_shell_on_authenticated_stream_fragment(&adapter->connection,
+        event.stream_id, event.data, event.input_capacity, event.len, event.fin);
+      if (phase == 2U) {
+        if (!event.fin) return ism_msquic_adapter_prepare_ready_response(adapter, event.stream_id) > 0U;
+        if (!adapter->send_in_flight) (void)ism_msquic_adapter_prepare_ready_response(adapter, event.stream_id);
+      }
+      return phase != 3U;
+    }
+#endif
     case ISM_SHELL_EVENT_AUTHENTICATED_STREAM_BYTES:
     {
       uint8_t phase =

@@ -1361,3 +1361,43 @@ Tests support correspondence under separate storage, not every aliasing pattern 
 Keep stable extraction roots, all five runtime lanes, and toolchain pins unchanged.
 Runtime integration, remaining M4 ports, and M5 promotion remain open.
 See [the ingress ABI review](PULSE_INGRESS_C_ABI.md).
+
+## DR-0040: Integrate Combined Pulse Ingress in a Separate Runtime Lane
+
+**Status:** Accepted (2026-10-23). This M4 task adds the sixth opt-in runtime lane.
+
+**Decision:** Extend the worker lane with combined fragment and FIN dispatch.
+Require all worker-lane feature flags when selecting combined ingress.
+Link the checked ingress archive instead of the separate stream archive.
+Keep the default lane, five earlier lanes, and toolchain pins unchanged.
+
+Carry FIN on the final nonempty MsQuic receive buffer.
+Use an empty combined fragment for FIN without data.
+Require an empty queue before copying into reusable input storage.
+Dispatch each copied fragment synchronously.
+Record accepted FIN and ignore duplicate FIN notifications without repeating the response.
+
+Check the complete input allocation before copying.
+Exclude callback source bytes, runtime metadata, queue storage, adapter storage, and complete response/send allocations.
+Keep pending-stream guards and the existing send identity, replay, release, and teardown rules.
+Permit unrelated ingress while a send is pending, with response service deferred.
+
+**Compatibility:** Keep the earlier empty-FIN rejection for an inconsistent ReadingMessage state whose current and expected counts are equal.
+The raw combined wrapper can advance that state when it processes empty data first.
+The runtime adapter explicitly rejects this case without changing the standalone ABI or F* contract.
+This exception concerns an invalid phase, not a normally reachable complete-message state.
+
+**Required evidence:** Check compiled shell, adapter, runtime, and queue references.
+Require baseline comparisons, queued-event tests, callback tests, and live MsQuic exchange.
+Keep the independent runtime build free of legacy generated headers, objects, and compatibility stubs.
+Require the extracted combined wrapper and reject the separate stream implementation.
+Retain all earlier integration gates in CI.
+
+**Trust and limits:** The C compatibility check, storage checks, event mapping, and callback flags remain unverified.
+Tests observe the actual ingress ABI through wrappers that do not replace its algorithm.
+The dedicated callback fixture uses a fake MsQuic API.
+The live fixture retains test-only credentials.
+This task adds no F* assumption, admission, authentication theorem, or concurrency theorem.
+
+See [the ingress integration review](PULSE_INGRESS_INTEGRATION.md).
+Remaining imperative ports and M5 promotion remain open.

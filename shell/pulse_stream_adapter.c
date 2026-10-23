@@ -1,5 +1,9 @@
 #include "pulse_stream_adapter.h"
 #include "ism_pulse_stream.h"
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+#include "ism_pulse_ingress.h"
+#include "pulse_response_ranges.h"
+#endif
 
 _Static_assert(ISM_SHELL_STREAM_BUFFER_SIZE == ISM_PULSE_MESSAGE_CAPACITY,
                "stream buffer capacity mismatch");
@@ -81,20 +85,46 @@ static uint8_t reject(ism_stream_context *stream)
 uint8_t ism_pulse_ingress_data(ism_stream_context *stream,
                              uint64_t stream_id, uint8_t *data, uint32_t len)
 {
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+  return ism_pulse_ingress_combined(stream, stream_id, data, len, len, false);
+#else
   if (stream == NULL || stream->sc_id != stream_id ||
       ism_pulse_stream_abi_version() != ISM_PULSE_STREAM_ABI_VERSION) return reject(stream);
   ism_pulse_result result = ism_pulse_stream_data(ism_pulse_phase_to_wire(stream->sc_phase), stream_id,
     stream->sc_buf, ISM_SHELL_STREAM_BUFFER_SIZE, data, len, len);
   stream->sc_phase = ism_pulse_phase_from_wire(result.phase);
   return result.code;
+#endif
 }
 
 uint8_t ism_pulse_ingress_fin(ism_stream_context *stream)
 {
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+  return stream == NULL ? 3U : ism_pulse_ingress_combined(stream, stream->sc_id, NULL, 0, 0, true);
+#else
   if (stream == NULL || ism_pulse_stream_abi_version() != ISM_PULSE_STREAM_ABI_VERSION)
     return reject(stream);
   ism_pulse_result result = ism_pulse_stream_fin(ism_pulse_phase_to_wire(stream->sc_phase), stream->sc_id,
     stream->sc_buf, ISM_SHELL_STREAM_BUFFER_SIZE);
   stream->sc_phase = ism_pulse_phase_from_wire(result.phase);
   return result.code;
+#endif
 }
+
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+uint8_t ism_pulse_ingress_combined(ism_stream_context *stream, uint64_t stream_id,
+  uint8_t *data, uint32_t capacity, uint32_t len, bool fin)
+{
+  if (stream == NULL || (len != 0 && !ism_response_disjoint(stream, sizeof *stream, data, capacity)))
+    return 3U;
+  if (ism_pulse_ingress_abi_version() != ISM_PULSE_INGRESS_ABI_VERSION) return reject(stream);
+  /* Keep the earlier FIN rejection for an inconsistent body state. */
+  if (fin && len == 0 && stream->sc_phase.tag == ISM_STREAM_BODY &&
+      stream->sc_phase.case_ReadingMessage.fst == stream->sc_phase.case_ReadingMessage.snd)
+    return reject(stream);
+  ism_pulse_result result = ism_pulse_ingress_fragment(ism_pulse_phase_to_wire(stream->sc_phase),
+    stream->sc_id, stream_id, stream->sc_buf, ISM_SHELL_STREAM_BUFFER_SIZE, data, capacity, len, fin);
+  stream->sc_phase = ism_pulse_phase_from_wire(result.phase);
+  return result.code;
+}
+#endif

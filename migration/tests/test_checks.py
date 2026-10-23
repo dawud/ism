@@ -245,6 +245,25 @@ class MakeTests(unittest.TestCase):
             self.assertNotIn("DNS.Migration.PulseIngress", commands)
             self.assertNotIn("libism_pulse_ingress.a", commands)
 
+    def test_combined_ingress_lane_requires_runtime_gates(self):
+        commands = self.dry_run("pulse-ingress-integration-check")
+        for expected in ("-DISM_USE_PULSE_INGRESS=1", "check_ingress_artifacts.py check",
+                         "check_ingress_artifacts.py selection", "--ingress",
+                         "dist/pulse-ingress-integration-v2026.09.13",
+                         "dist/pulse-ingress-runtime-v2026.09.13",
+                         "pulse_ingress_runtime_smoke.c", "--wrap=ism_pulse_ingress_fragment",
+                         "worker-differential", "stream-differential", "stream-smoke",
+                         "msquic-runtime-stream-smoke"):
+            self.assertIn(expected, commands)
+        for line in commands.splitlines():
+            if " -o " in line:
+                self.assertNotIn("libism_pulse_stream.a", line)
+        runtime = self.dry_run("pulse-ingress-runtime-check")
+        for forbidden in ("DNS_ShellBoundary.c", "link_krml_compat_stubs.c",
+                          "DNS_Migration_PulseIngress.c", "candidate-ingress-extract"):
+            self.assertNotIn(forbidden, runtime)
+        self.assertIn("#undef ISM_USE_PULSE_INGRESS", (ROOT / "migration/c/legacy_shell_oracle.c").read_text())
+
     def test_mixed_gate_selects_pulse_without_mixing_extraction_inputs(self):
         commands = self.dry_run("pulse-integration-check")
         self.assertIn("check_stream_artifacts.py check", commands)
@@ -1197,8 +1216,44 @@ class IngressHandoffTests(unittest.TestCase):
                     "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment", "memcpy"}):
             ingress_checks.check_archive(self.output)
 
+    def test_combined_selection_requires_each_call_boundary(self):
+        selected = [
+            {"ism_pulse_ingress_combined", "ism_pulse_shell_send_locked"},
+            {"ism_pulse_ingress_fragment", "ism_pulse_ingress_abi_version"},
+            {"ism_shell_event_queue_enqueue_authenticated_stream_fragment"},
+            {"ism_shell_on_authenticated_stream_fragment", "ism_msquic_adapter_prepare_ready_response"},
+        ]
+        ingress_checks.check_selection(*selected)
+        for index, names in enumerate(selected):
+            for name in names:
+                missing = [set(s) for s in selected]
+                missing[index].remove(name)
+                with self.assertRaisesRegex(ValueError, "incomplete"):
+                    ingress_checks.check_selection(*missing)
+        for index, name in ((0, "ism_pulse_ingress_data"), (0, "ism_pulse_ingress_fin"),
+                            (1, "ism_pulse_stream_data"), (1, "ism_pulse_stream_fin"),
+                            (2, "ism_shell_event_queue_enqueue_authenticated_stream_bytes"),
+                            (2, "ism_shell_event_queue_enqueue_authenticated_stream_fin"),
+                            (3, "DNS_ShellBoundary_dispatch_authenticated_stream_data")):
+            wrong = [set(s) for s in selected]
+            wrong[index].add(name)
+            with self.assertRaisesRegex(ValueError, "separate data or FIN"):
+                ingress_checks.check_selection(*wrong)
+
 
 class RuntimeIndependenceTests(unittest.TestCase):
+    def test_combined_runtime_requires_wrapper_without_separate_stream(self):
+        required = (runtime_checks.REQUIRED - {"ism_pulse_stream_data"}) | {
+            "ism_pulse_ingress_fragment", "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment"}
+        runtime_checks.check_symbols(required, ingress=True)
+        for name in required:
+            with self.assertRaisesRegex(ValueError, "missing"):
+                runtime_checks.check_symbols(required - {name}, ingress=True)
+        for name in ("ism_pulse_stream_data", "ism_pulse_stream_fin",
+                     "DNS_Migration_PulseStream_handle_stream_data"):
+            with self.assertRaisesRegex(ValueError, "separate stream"):
+                runtime_checks.check_symbols(required | {name}, ingress=True)
+
     def test_neutral_dependencies_pass(self):
         runtime_checks.check_dependencies("runtime.o: shell/ism_shell.c \\\n shell/ism_shell_neutral.h migration/c/ism_pulse_send.h")
         runtime_checks.check_dependencies("bridge.o: migration/c/ism_pulse_worker_everparse.c generated/everparse/DNSProtocolWrapper.h")

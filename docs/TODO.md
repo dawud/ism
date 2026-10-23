@@ -179,8 +179,10 @@ C/MsQuic shell. Rust is not on this migration's critical path.
   - [x] Extract and review the combined ingress wrapper before runtime integration.
     Add a versioned neutral ABI, strict extraction, artifact checks, and direct/stable comparisons.
     See DR-0039 and [the ingress ABI review](PULSE_INGRESS_C_ABI.md).
-  - [ ] Integrate the combined wrapper through an opt-in runtime path.
-    Retain the stable wrapper and earlier runtime paths until their replacement passes the required gates.
+  - [x] Integrate the combined wrapper through an opt-in runtime path.
+    Use the combined ABI in a separate lane without changing the five earlier lanes.
+    Check compiled selection, receive storage, pending sends, duplicate FIN, and live MsQuic exchange.
+    See DR-0040 and [the ingress integration review](PULSE_INGRESS_INTEGRATION.md).
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

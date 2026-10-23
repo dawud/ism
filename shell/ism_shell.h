@@ -5,6 +5,9 @@
 #include <stdint.h>
 
 #include "ism_shell_types.h"
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS && !ISM_USE_PULSE_WORKER
+#error "Combined ingress requires the Pulse worker lane."
+#endif
 #if defined(ISM_USE_PULSE_WORKER) && ISM_USE_PULSE_WORKER && !ISM_USE_PULSE_SEND
 #error "Pulse worker selection requires Pulse send selection."
 #endif
@@ -43,6 +46,11 @@ ism_shell_connection;
 #endif
 
 void ism_shell_connection_init(ism_shell_connection *conn);
+
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+uint8_t ism_shell_on_authenticated_stream_fragment(ism_shell_connection *conn,
+  uint64_t stream_id, uint8_t *data, uint32_t capacity, uint32_t len, bool fin);
+#endif
 
 ism_stream_context
 *ism_shell_find_stream(ism_shell_connection *conn, uint64_t stream_id);

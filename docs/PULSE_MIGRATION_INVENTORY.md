@@ -34,7 +34,7 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/transport/DNS.QUIC.StreamModel.Tests.fst` | verify | Shared framing, FIN, terminal/invalid-state, uint32 bounds and copy-plan regressions | Verified on both compilers; not extracted |
 | `migration/DNS.Migration.PulseStream.fst` | candidate-verify+extract | Real reference/array ownership; exact shared-model ingress/FIN result, copied bytes and frame; input and context fields preserved | M2 proofs; M3 checked C extraction and explicit mixed-toolchain ingress/FIN lane |
 | `migration/DNS.Migration.PulseStream.Tests.fst` | candidate-verify | Imperative stack-owned array/context regressions: split prefix, byte copies, FIN/ID, invalid and terminal states | M2 proof tests, not Pulse runtime/C tests |
-| `migration/DNS.Migration.PulseIngress.fst` | candidate-verify+extract | Combined data and optional FIN, exact byte effects, input preservation, and separate ownership. Matching stream ID is a precondition. | M4 standalone C archive and neutral ABI. No transport authentication proof or runtime selection. |
+| `migration/DNS.Migration.PulseIngress.fst` | candidate-verify+extract | Combined data and optional FIN, exact byte effects, input preservation, and separate ownership. Matching stream ID is a precondition. | M4 C archive and neutral ABI. The sixth lane selects this wrapper. Authentication remains external. |
 | `migration/DNS.Migration.PulseIngress.Tests.fst` | candidate-verify | Combined fragments, FIN ordering, malformed input, terminal states, and rejected ownership misuse. | Required candidate proof clients. No extraction. |
 | `migration/DNS.Migration.PulseShellBoundary.fst` | candidate-verify | Original reference-based capacity counter; no real DoQ lifecycle | Retained pilot; optional Rust assessment is separate |
 | `migration/DNS.Migration.PulseShellBoundaryValue.fst` | candidate-verify+extract | Original pure value capacity counter; no real DoQ lifecycle | Retained candidate C smoke and optional Rust experiment |
@@ -52,7 +52,7 @@ transitively on legacy code and must be checked after splitting those imports.
 | `migration/DNS.Migration.PulseSend.Tests.fst` | candidate-verify | Framing-to-send, mismatch, completion/drop and ownership reuse regressions | Candidate proof-only clients of the sealed interface |
 | `migration/DNS.Migration.PulseSend.Reservation.Tests.fst` | candidate-verify | Unrelated close/reopen during send, reservation guards, moved cursor, duplicate-ID identity and negative context/control ownership regressions | Candidate proof-only interleaving tests; not concurrent execution or C tests |
 | `migration/DNS.Migration.PulseSend.Identity.Tests.fst` | candidate-verify | General older-generation rejection, same-ID/context/buffer reuse, mixed completion/drop, idle duplicates, wrong/future identities, exhaustion and negative idle/pending lifecycle tests | Candidate proof-only replay tests scoped to a live slot; not cross-slot routing or runtime callback proofs |
-| `src/transport/DNS.QUIC.MsQuicIngress.fst` | verify+extract | The contract requires live storage, matching stream IDs, and length bounds. Input/message and context/message storage must be separate. It preserves context liveness and limits mutation. Authentication and borrow tokens are unit. | The shell bypasses the legacy wrapper through the C ABI. DR-0038 adds a combined Pulse proof. DR-0039 adds standalone extraction and comparisons. Runtime integration remains open. |
+| `src/transport/DNS.QUIC.MsQuicIngress.fst` | verify+extract | The contract requires live storage, matching stream IDs, and length bounds. Input/message and context/message storage must be separate. It preserves context liveness and limits mutation. Authentication and borrow tokens are unit. | DR-0040 integrates the combined wrapper in a sixth lane while retaining the baseline. |
 | `src/transport/DNS.QUIC.MsQuicEgress.fst` | verify+extract | Live response buffer, length bound, and exact descriptor pointer, ID, length, and FIN. No runtime completion proof. | Older lanes retain this descriptor handoff. The worker lane selects synchronous Pulse preparation before the separate send reservation. |
 | `src/transport/DNS.QUIC.MsQuicSendCompletion.fst` | verify+extract | Live descriptor and connection/table preconditions. Cleanup delegates to close. Runtime completion remains trusted. | Older lanes retain their completion paths. The send-enabled lane selects generated notification matching and reserved-context cleanup through trusted C. |
 | `src/concurrency/DNS.Worker.Minimal.fst` | verify+extract | Exact header and question bytes, result lengths, tails, no-write rejection, and conditional selection. Exact copying requires disjoint buffers. | Stable preconditions and executable operations remain unchanged. The Pulse proof slice requires separate arrays. |
@@ -209,8 +209,12 @@ The focused command is `make candidate-ingress-verify` in the pinned candidate i
 The full candidate gate requires this command's two proof roots.
 Their outputs use the candidate's separate `ingress` cache directory.
 The proof clients stay outside extraction.
+
 DR-0039 extracts the implementation into a separate archive.
-The stable wrapper and runtime selection remain unchanged.
+The stable wrapper remains unchanged.
+DR-0040 selects the combined wrapper only in the sixth lane.
+The raw ABI retains the exact combined contract.
+The runtime adapter also preserves the earlier empty-FIN rejection for an inconsistent body state with equal counters.
 
 ## M4 minimal-worker contract correspondence
 
@@ -1313,3 +1317,67 @@ The linter does not establish full ASD-STE100 compliance.
 DR-0039 records the new trusted C adapter and separate-storage domain.
 Runtime selection and toolchain pins remain unchanged.
 Combined-wrapper runtime integration, remaining M4 ports, and M5 promotion remain open.
+
+## M4 combined ingress runtime evidence (2026-10-23)
+
+DR-0040 adds the sixth opt-in lane without changing the default, five earlier lanes, or toolchain pins.
+The new lane selects the combined archive instead of the separate stream archive.
+The existing F* source, proof contracts, and proof clients remain unchanged.
+
+The pinned candidate image passed this gate:
+
+```bash
+make candidate-check CANDIDATE_LANE=candidate-v2026.09.13-ingress-abi
+```
+
+The pinned stable image passed these gates:
+
+```bash
+make pulse-ingress-integration-check CANDIDATE_LANE=candidate-v2026.09.13-ingress-abi
+make pulse-integration-check pulse-table-integration-check pulse-response-integration-check pulse-send-integration-check pulse-worker-integration-check CANDIDATE_LANE=candidate-v2026.09.13-ingress-abi
+make c-compile-smoke c-link-smoke
+make -o extract pulse-ingress-differential-check CANDIDATE_LANE=candidate-v2026.09.13-ingress-abi
+```
+
+The integration and baseline C gates ran stable verification, extraction, and EverParse generation.
+The final standalone comparison reused that extraction and passed all 6208 cases.
+The candidate's direct and neutral standalone binaries also passed 6208 cases each.
+
+The new integration lane passed these baseline comparisons:
+
+- Stream state, bytes, and FIN: 1071 comparisons.
+- Table state and bytes: 32832 comparisons.
+- Response framing: 1440 comparisons.
+- Minimal-response worker: 198774 comparisons.
+
+The new lane and all five earlier lanes passed their C and live MsQuic gates.
+The new lane also passed the independent runtime gate without legacy generated shell headers, objects, or compatibility stubs.
+Compiled-reference checks selected the combined path.
+Dependency and symbol checks rejected legacy dependencies and the separate stream implementation.
+
+The dedicated callback test observed the actual combined ABI.
+It passed every split position for the query, final-fragment FIN, empty FIN, duplicate FIN, and input-preservation checks.
+It also passed protocol rejection, ABI mismatch, queue rejection, pre-copy overlap, pending-send protection, submission failure, and completion replay checks.
+The fake MsQuic API and observation wrappers remain test-only.
+
+The first integration run exposed a difference for an inconsistent ReadingMessage state with equal current and expected counts.
+The combined empty-data step advanced that state before FIN, while the earlier separate FIN rejected it.
+An explicit C compatibility check now retains the earlier rejection.
+Both the dedicated regression and unchanged baseline comparisons passed after this correction.
+The standalone ABI and shared model retain their original behavior.
+
+All 96 migration guard tests, the inventory check, the workflow YAML parse, and `git diff --check` passed.
+The artifact manifests matched the final source and product hashes.
+The stable shell-boundary and response-boundary C hashes remain unchanged.
+Existing extraction and macro-redefinition warnings remain.
+
+This task did not run sanitizers or hosted CI.
+CI now requires all six integration lanes.
+The C checks do not prove pointer provenance, callback synchronization, authentication, or complete C-to-Pulse ownership correspondence.
+See [the integration review](PULSE_INGRESS_INTEGRATION.md) for caller obligations.
+
+The prose checker flagged the required inventory identifier `candidate-verify+extract` as word variation.
+That machine-readable identifier remains unchanged.
+The new integration review passed the available prose checks.
+The linter does not establish full ASD-STE100 compliance.
+Remaining M4 ports and M5 promotion remain open.

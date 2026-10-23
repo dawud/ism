@@ -2,6 +2,10 @@
 
 #include <stddef.h>
 #include <string.h>
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+#include "pulse_response_ranges.h"
+#include "pulse_send_adapter.h"
+#endif
 
 void
 ism_msquic_runtime_stream_init(
@@ -43,8 +47,40 @@ ism_msquic_runtime_copy_enqueue_and_dispatch(
   ism_msquic_runtime_stream *runtime,
   uint8_t *data,
   uint32_t len
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+  , bool fin
+#endif
 )
 {
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+  if (runtime == NULL || runtime->adapter == NULL || runtime->queue == NULL) return false;
+  if (runtime->received_fin) return len == 0;
+  ism_msquic_adapter *adapter = runtime->adapter;
+  ism_shell_event_queue *queue = runtime->queue;
+  if (queue->count != 0 || queue->events == NULL || queue->capacity == 0 ||
+      ism_pulse_shell_send_locked(&adapter->connection, runtime->stream_id)) return false;
+  /* Check receive storage before copying bytes or changing queued metadata.
+     The caller still supplies live storage and serializes callbacks. */
+  if (len != 0) {
+    size_t capacity = runtime->ingress_capacity;
+    size_t event_bytes = (size_t)queue->capacity * sizeof *queue->events;
+    if (event_bytes / queue->capacity != sizeof *queue->events || len > capacity ||
+        !ism_response_disjoint(runtime->ingress_buffer, capacity, data, len) ||
+        !ism_response_disjoint(runtime->ingress_buffer, capacity, runtime, sizeof *runtime) ||
+        !ism_response_disjoint(runtime->ingress_buffer, capacity, adapter, sizeof *adapter) ||
+        !ism_response_disjoint(runtime->ingress_buffer, capacity, queue, sizeof *queue) ||
+        !ism_response_disjoint(runtime->ingress_buffer, capacity, queue->events, event_bytes) ||
+        !ism_response_disjoint(runtime->ingress_buffer, capacity, adapter->response_buffer, adapter->response_capacity) ||
+        !ism_response_disjoint(runtime->ingress_buffer, capacity, adapter->send_buffer, adapter->send_capacity))
+      return false;
+    memcpy(runtime->ingress_buffer, data, len);
+  }
+  bool accepted = ism_shell_event_queue_enqueue_authenticated_stream_fragment(queue, runtime->stream_id,
+    len == 0 ? NULL : runtime->ingress_buffer, len == 0 ? 0 : runtime->ingress_capacity, len, fin) &&
+    ism_shell_event_queue_dispatch_one(queue, adapter);
+  if (fin && accepted) runtime->received_fin = true;
+  return accepted;
+#else
   if (runtime == NULL ||
       runtime->ingress_buffer == NULL ||
       data == NULL ||
@@ -68,6 +104,7 @@ ism_msquic_runtime_copy_enqueue_and_dispatch(
       runtime->queue,
       runtime->adapter
     );
+#endif
 }
 
 bool
@@ -97,6 +134,9 @@ ism_msquic_runtime_on_receive(
           runtime,
           buffers[i].data,
           buffers[i].len
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+          , false
+#endif
         ))
     {
       return false;
@@ -109,6 +149,9 @@ ism_msquic_runtime_on_receive(
 bool
 ism_msquic_runtime_on_fin(ism_msquic_runtime_stream *runtime)
 {
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+  return ism_msquic_runtime_copy_enqueue_and_dispatch(runtime, NULL, 0, true);
+#else
   if (runtime == NULL || runtime->adapter == NULL || runtime->queue == NULL)
   {
     return false;
@@ -126,6 +169,7 @@ ism_msquic_runtime_on_fin(ism_msquic_runtime_stream *runtime)
     ism_shell_event_queue_dispatch_one(runtime->queue, runtime->adapter);
   runtime->received_fin = accepted;
   return accepted;
+#endif
 }
 
 bool
@@ -298,6 +342,12 @@ ism_msquic_runtime_on_msquic_receive(
     return false;
   }
 
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+  uint32_t last = event->RECEIVE.BufferCount;
+  bool fin = (event->RECEIVE.Flags & QUIC_RECEIVE_FLAG_FIN) != 0;
+  while (last > 0 && event->RECEIVE.Buffers[last - 1].Length == 0) --last;
+#endif
+
   for (uint32_t i = 0U; i < event->RECEIVE.BufferCount; i++)
   {
     const QUIC_BUFFER *buffer = &event->RECEIVE.Buffers[i];
@@ -311,14 +361,21 @@ ism_msquic_runtime_on_msquic_receive(
           runtime,
           buffer->Buffer,
           buffer->Length
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+          , fin && i + 1 == last
+#endif
         ))
     {
       return false;
     }
   }
 
+#if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS
+  return !fin || last != 0 || ism_msquic_runtime_on_fin(runtime);
+#else
   return (event->RECEIVE.Flags & QUIC_RECEIVE_FLAG_FIN) == 0 ||
     ism_msquic_runtime_on_fin(runtime);
+#endif
 }
 
 static QUIC_STATUS

@@ -52,11 +52,14 @@ Its blocking CI job checks shared models, real Pulse ports, proof regressions, a
 The C gates cover ingress, tables, response framing, send ownership, the standalone worker, and the value pilot.
 
 The candidate checks a combined data/FIN wrapper through `candidate-ingress-verify`.
-DR-0039 adds standalone C extraction and a neutral interface without changing the five runtime lanes.
+DR-0039 adds standalone C extraction and a neutral interface.
+DR-0040 selects that interface in a sixth opt-in runtime lane.
 See [the ingress ABI review](docs/PULSE_INGRESS_C_ABI.md) for ownership requirements and test scope.
+See [the ingress integration review](docs/PULSE_INGRESS_INTEGRATION.md) for ownership requirements and test scope.
 
-The stable CI job tests five opt-in lanes with differential, audit, callback, and live MsQuic tests.
+The stable CI job tests six opt-in lanes with differential, audit, callback, and live MsQuic tests.
 They select ingress, then table operations, response framing, send ownership, and all minimal-response worker helpers.
+The sixth lane adds combined data/FIN dispatch while retaining the worker lane's other features.
 These mixed C lanes leave the default Low* implementation and toolchain pins unchanged.
 See the [stream ABI](docs/PULSE_C_ABI.md), [table ABI](docs/PULSE_TABLE_C_ABI.md), and [response ABI](docs/PULSE_RESPONSE_C_ABI.md).
 The [send ABI](docs/PULSE_SEND_C_ABI.md), [send integration review](docs/PULSE_SEND_INTEGRATION.md), and [contract inventory](docs/PULSE_MIGRATION_INVENTORY.md) state the send scope.
@@ -235,6 +238,19 @@ This narrower shell-call domain protects the full borrowed send allocation.
 The transport already rejects response preparation while a send remains in flight.
 Outputs use `dist/pulse-worker-integration-v2026.09.13/` and the matching `obj/` directory.
 See [the worker integration review](docs/PULSE_WORKER_INTEGRATION.md) for storage, dispatch, and trust limits.
+
+Run the combined ingress lane in the pinned stable image:
+
+```bash
+podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
+  localhost/verified-dns-server:latest make pulse-ingress-integration-check
+```
+
+Run the candidate checks first, using the same checkout and candidate lane.
+This lane checks the combined call path and retains the full C/MsQuic gates.
+Its independent runtime build links the ingress archive instead of the separate stream archive.
+Earlier lanes keep their separate data and FIN calls.
+See [the ingress integration review](docs/PULSE_INGRESS_INTEGRATION.md) for ownership requirements and test scope.
 
 For a native installation of the locked bundle:
 

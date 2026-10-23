@@ -22,10 +22,17 @@ def check_dependencies(text):
             raise ValueError("A legacy dependency entered the runtime build.")
 
 
-def check_symbols(symbols):
+def check_symbols(symbols, ingress=False):
     if any(name.startswith(FORBIDDEN) for name in symbols):
         raise ValueError("A legacy dependency entered the runtime build.")
-    if not REQUIRED <= symbols:
+    required = REQUIRED
+    if ingress:
+        required = (REQUIRED - {"ism_pulse_stream_data"}) | {
+            "ism_pulse_ingress_fragment", "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment"}
+        if {"ism_pulse_stream_data", "ism_pulse_stream_fin"} & symbols or \
+                any(name.startswith("DNS_Migration_PulseStream_handle_") for name in symbols):
+            raise ValueError("The combined runtime includes a separate stream implementation.")
+    if not required <= symbols:
         raise ValueError("A required runtime symbol is missing.")
 
 
@@ -33,6 +40,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dependencies", type=Path, nargs="+", required=True)
     parser.add_argument("--binary", type=Path, nargs="+", required=True)
+    parser.add_argument("--ingress", action="store_true")
     args = parser.parse_args()
     try:
         for path in args.dependencies:
@@ -40,7 +48,7 @@ def main():
         for path in args.binary:
             output = subprocess.check_output(["nm", "-a", str(path)], text=True)
             symbols = {line.split()[-1] for line in output.splitlines() if len(line.split()) >= 2}
-            check_symbols(symbols)
+            check_symbols(symbols, args.ingress)
         print("Runtime dependency checks passed.")
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(str(error), file=sys.stderr)
