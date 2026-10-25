@@ -207,6 +207,10 @@ Execute these milestones in order, keeping the stable build available:
    It retains duplicate-FIN handling and pending-send protection.
    See [the ingress integration review](PULSE_INGRESS_INTEGRATION.md).
 
+   DR-0041 adds guarded ingress while a send is pending.
+   The proof preserves the pending response, reserved context, send identity, and exact fragment effects.
+   The new operation remains outside extraction and runtime selection.
+
 5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,
    `make everparse-verify`, `make extract`, `make c-compile-smoke`,
    `make c-link-smoke`, and all existing `msquic-runtime-*-smoke` gates with the

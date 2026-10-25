@@ -47,11 +47,12 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/transport/DNS.QUIC.ResponseModel.Tests.fst` | verify | Zero/max length, exact/short capacity, uint32 rejection and prefix byte boundaries | Stable and candidate verification-only regressions |
 | `migration/DNS.Migration.PulseResponse.fst` | candidate-verify+extract | Real separate array ownership proves exact framing and unchanged source bytes. Pulse also proves exact synchronous descriptor fields and unchanged response bytes. | The worker lane selects both APIs through trusted C. Response-only and send-enabled lanes select framing with stable descriptor preparation. The C mapping remains trusted. |
 | `migration/DNS.Migration.PulseResponse.Tests.fst` | candidate-verify | Synchronous descriptor fields and owned-byte preservation join the framing regressions. | Candidate proof clients remain outside extraction. |
-| `migration/DNS.Migration.PulseSend.fsti` | candidate-verify+extract | Sealed idle/buffer and guarded connection resources. Non-wrapping generations, descriptor identity, guarded operations, and exact reserved-context completion. | Interface with an implementation, not an axiom. The send-enabled runtime selects its C ABI. |
-| `migration/DNS.Migration.PulseSend.fst` | candidate-verify+extract | Real Box, array, table, and context ownership. Protected generations, first-match begin, guarded operations, and exact reserved-context removal. | Persistent neutral session ABI and an opt-in runtime lane. Shadow mapping, external release, routing, and namespace draining remain trusted. |
+| `migration/DNS.Migration.PulseSend.fsti` | candidate-verify+extract | Sealed idle/buffer and guarded connection resources. Non-wrapping generations, descriptor identity, guarded operations, and exact reserved-context completion. | Interface with an implementation, not an axiom. The send-enabled runtime selects its C ABI. Guarded ingress is proof-only. |
+| `migration/DNS.Migration.PulseSend.fst` | candidate-verify+extract | Real Box, array, table, and context ownership. Protected generations, first-match begin, guarded operations, and exact reserved-context removal. | Persistent neutral session ABI and an opt-in runtime lane. Shadow mapping, external release, routing, and namespace draining remain trusted. Guarded ingress is proof-only. |
 | `migration/DNS.Migration.PulseSend.Tests.fst` | candidate-verify | Framing-to-send, mismatch, completion/drop and ownership reuse regressions | Candidate proof-only clients of the sealed interface |
 | `migration/DNS.Migration.PulseSend.Reservation.Tests.fst` | candidate-verify | Unrelated close/reopen during send, reservation guards, moved cursor, duplicate-ID identity and negative context/control ownership regressions | Candidate proof-only interleaving tests; not concurrent execution or C tests |
 | `migration/DNS.Migration.PulseSend.Identity.Tests.fst` | candidate-verify | General older-generation rejection, same-ID/context/buffer reuse, mixed completion/drop, idle duplicates, wrong/future identities, exhaustion and negative idle/pending lifecycle tests | Candidate proof-only replay tests scoped to a live slot; not cross-slot routing or runtime callback proofs |
+| `migration/DNS.Migration.PulseSend.Ingress.Tests.fst` | candidate-verify | Guarded ingress during a pending send preserves the reservation, pending bytes, and exact fragment effects. | Proof-only clients cover fragmented input, FIN, completion, and forbidden ownership access. The new operation remains outside extraction and runtime selection. |
 | `src/transport/DNS.QUIC.MsQuicIngress.fst` | verify+extract | The contract requires live storage, matching stream IDs, and length bounds. Input/message and context/message storage must be separate. It preserves context liveness and limits mutation. Authentication and borrow tokens are unit. | DR-0040 integrates the combined wrapper in a sixth lane while retaining the baseline. |
 | `src/transport/DNS.QUIC.MsQuicEgress.fst` | verify+extract | Live response buffer, length bound, and exact descriptor pointer, ID, length, and FIN. No runtime completion proof. | Older lanes retain this descriptor handoff. The worker lane selects synchronous Pulse preparation before the separate send reservation. |
 | `src/transport/DNS.QUIC.MsQuicSendCompletion.fst` | verify+extract | Live descriptor and connection/table preconditions. Cleanup delegates to close. Runtime completion remains trusted. | Older lanes retain their completion paths. The send-enabled lane selects generated notification matching and reserved-context cleanup through trusted C. |
@@ -160,13 +161,16 @@ Its C gates test the real ports separately from the value pilot.
 The stream, table, response, send, and worker ports expose checked C ABIs.
 The stable CI job also tests the standalone worker with the actual EverParse bridge.
 Send C tests also cover allocation failure and cleanup.
-The stable CI job runs five opt-in gates:
+The stable CI job runs six opt-in gates:
 
 - `pulse-integration-check` selects ingress and FIN.
 - `pulse-table-integration-check` also selects shell table operations.
 - `pulse-response-integration-check` also selects response framing.
 - `pulse-send-integration-check` also selects send ownership and retained notification identity.
 - `pulse-worker-integration-check` also selects all minimal-response helpers and the actual EverParse bridge for the question selector.
+- `pulse-ingress-integration-check` replaces separate data and FIN calls with combined ingress.
+
+The candidate gate also requires proof-only guarded ingress during a pending send.
 
 Only checked C archives cross toolchains.
 The default and older lanes retain their previous selection.
@@ -303,7 +307,7 @@ interface/implementation are extracted; all three client roots remain proof-only
 | Unrelated operations | Shell supports serialized stream events | Guarded lookup/open/close require no response ownership. Open preserves active contexts and duplicate/full rejection. Close rejects the reserved ID; otherwise first-match close updates the reservation cursor as needed |
 | Mismatch/replay | Tested C single-slot rejection; no new runtime theorem | ID and generation must both match. Any mismatch returns false with exactly the same buffer and guarded-connection resources. Older-generation notifications cannot release a newer send, even with the same ID/context/buffer. Idle duplicates return false without changing the issued generation |
 | Completion/drop | Stable completion has a weak postcondition; external callback trusted | Matching modeled ID/generation removes the originally reserved context using its current cursor, not a fresh first-ID lookup. Returns bytes/table ownership and sealed idle ownership at that generation; preserves all current context values, including unrelated updates |
-| Concurrency/domain | Serialized runtime supports other stream events subject to shell rules | One pending send per guarded connection; only guarded serialized table APIs are exposed, not arbitrary context writes, new ingress/worker APIs, multi-send or parallel synchronization. All contexts sharing the reserved ID are protected from ID-based close until completion |
+| Concurrency/domain | Serialized runtime supports other stream events subject to shell rules | One pending send per guarded connection. Guarded serialized table operations and proof-only ingress preserve the reserved context. Arbitrary context writes, worker updates, multiple pending sends, and parallel synchronization remain outside this interface. All contexts that share the reserved ID remain protected from ID-based close. |
 | External release/namespace | Truthful MsQuic notification, correct routing and no premature recycling required | Still required: matching identity is not quiescence/authenticity evidence. The proof covers one live slot, not cross-slot or recreated-slot replay. Callbacks must retain their identity, route to their original slot, and be drained/retired before slot destruction |
 
 Positive regressions compose framing with exact descriptor inspection, missing-ID
@@ -330,6 +334,33 @@ See [PULSE_SEND_C_ABI.md](PULSE_SEND_C_ABI.md) for exact limits and requirements
 The send-enabled lane retains original callback and queue receipts through a trusted C mapping.
 It leaves the default and older mixed lanes unchanged.
 Callback routing, namespace draining, truthful transport release, and end-to-end asynchronous lifetime remain unproved.
+
+### Guarded ingress during a pending send
+
+DR-0041 adds `ingress_while_pending` to the checked sealed implementation.
+The operation requires ownership of the pending response, guarded connection, message array, and input array.
+The caller must establish the first active context for the fragment ID and its message identity.
+Missing streams, allocation, and arbitrary C pointers remain outside this contract.
+
+Reserved-ID rejection returns `None` with unchanged resources.
+The guard also rejects duplicate contexts with that ID.
+Other IDs return `Some phase` after exact combined data/FIN processing.
+Protocol rejection can copy the bounded prefix from the shared model.
+The input and complete pending response remain unchanged.
+
+The operation retains the descriptor, generation, reserved context, table order, and connection metadata.
+Only the selected context's phase and message bytes can change.
+The updated snapshot remains inside the sealed reservation.
+Matching completion preserves these unrelated context updates.
+
+The reserved-context guarantee covers the record and its buffer identity.
+Other message bytes remain unchanged when the caller retains their separate ownership.
+
+The operation and its specification helpers use `noextract`.
+No new C entry point or runtime selection is part of this slice.
+The live-shell shadow mapping remains trusted.
+The contract follows raw combined ingress, including representable invalid phases.
+The runtime's empty-FIN compatibility check remains separate.
 
 ## M4 response framing contract correspondence
 
@@ -1380,4 +1411,62 @@ The prose checker flagged the required inventory identifier `candidate-verify+ex
 That machine-readable identifier remains unchanged.
 The new integration review passed the available prose checks.
 The linter does not establish full ASD-STE100 compliance.
+Remaining M4 ports and M5 promotion remain open.
+
+## M4 guarded ingress proof evidence (2026-10-25)
+
+The pinned candidate image passed this gate:
+
+```bash
+make candidate-check CANDIDATE_LANE=candidate-v2026.09.13-guarded-ingress
+```
+
+The sealed implementation and five positive proof clients passed.
+The clients cover these cases:
+
+- Split prefixes with combined FIN or later empty FIN.
+- Duplicate FIN, exact copied bytes, unchanged input, and unchanged message tails.
+- Reserved-ID rejection, including a different context with the same ID.
+- Ingress after table compaction and stream allocation.
+- Malformed-length rejection with the required bounded copy.
+- Stale completion rejection and both matching completion outcomes.
+- Preservation of unrelated context updates and the complete pending response after release.
+
+Seven expected-failure clients passed their rejection checks.
+They cover direct context access, false reserved-ID success, pending-response writes, wrong context selection, input aliases, and excessive fragment length.
+Each client also failed without its annotation in a separate temporary module.
+The diagnostics identified the intended ownership, target, bounds, or reserved-ID condition.
+
+The full candidate gate retained all earlier proof roots, C tests, allocation tests, and pilots.
+Strict send extraction excluded the new operation and its specification helpers.
+The new archive check rejects their exports.
+The generated send C source and header differ from the previous versions only in the recorded build-path comment.
+This is not a claim of identical object files or reproducible binary builds.
+
+The pinned stable image passed these gates:
+
+```bash
+make verify
+make extract
+make c-compile-smoke c-link-smoke
+```
+
+The stable shell-boundary and response-boundary C hashes remain unchanged.
+Existing extraction and macro-redefinition warnings remain.
+All 98 migration guard tests, the inventory check, and `git diff --check` passed.
+The send manifest includes the ingress dependency and new proof clients.
+
+This task did not repeat the mixed runtime or live MsQuic gates.
+It did not run sanitizers or hosted CI.
+No C ABI, runtime code, toolchain pin, proof assumption, or trusted adapter changed.
+The operation requires a proven first active match and separate owned storage.
+Missing-stream handling and allocation remain outside the new contract.
+
+The prose checker flagged the required inventory label `candidate-verify+extract` as word variation.
+That machine-readable identifier remains unchanged.
+The new decision and correspondence prose passed the available checks.
+The linter does not establish full ASD-STE100 compliance.
+
+DR-0041 records the proof-only scope.
+Extraction and runtime selection of guarded ingress remain separate tasks.
 Remaining M4 ports and M5 promotion remain open.

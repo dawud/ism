@@ -1401,3 +1401,39 @@ This task adds no F* assumption, admission, authentication theorem, or concurren
 
 See [the ingress integration review](PULSE_INGRESS_INTEGRATION.md).
 Remaining imperative ports and M5 promotion remain open.
+
+## DR-0041: Prove Guarded Ingress During a Pending Send
+
+**Status:** Accepted (2026-10-25). This M4 task adds a proof-only operation to the sealed send interface.
+
+**Decision:** Add `ingress_while_pending` with a checked implementation.
+Keep the pending response and reserved connection sealed at the public boundary.
+Require a caller-supplied target that is the first active match for the fragment ID.
+Require matching message storage, bounded input, and separate array ownership.
+The operation does not search or allocate streams.
+
+Reject the reserved stream ID without changing any resource.
+This guard also rejects a different context with that ID.
+For other IDs, call the existing combined ingress operation.
+Preserve its exact byte effects, input bytes, stream identity, and conditional phase validity.
+Return `None` for reserved-ID rejection and `Some phase` after ingress.
+A `Some Done` result can include the bounded copy required by the protocol model.
+
+Preserve the full pending response array, descriptor, generation, reserved context, table order, and connection metadata.
+Update only the selected context's phase and its message bytes.
+Return the updated context snapshot inside the sealed reservation.
+Later matching completion must retain unrelated context updates.
+
+**Gates:** Mark the operation and its specification helpers `noextract`.
+Require the new proof clients through `candidate-send-verify` and `candidate-check`.
+Keep clients outside extraction and reject proof-only ingress exports from the send archive.
+Retain all earlier proof, extraction, and runtime gates.
+
+**Trust and limits:** This task adds no assumption, admission, mock, or C adapter.
+It does not prove the current C shadow-state mapping or select the new operation at runtime.
+The raw combined semantics remain distinct from the runtime's empty-FIN compatibility check for inconsistent body states.
+Authentication, serialized access, truthful transport release, and callback routing remain external obligations.
+The C ABI, default lane, six opt-in lanes, and toolchain pins remain unchanged.
+
+Next review extraction and the C boundary before selecting this operation in the runtime.
+Remaining M4 ports and M5 promotion remain open.

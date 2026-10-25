@@ -57,6 +57,10 @@ DR-0040 selects that interface in a sixth opt-in runtime lane.
 See [the ingress ABI review](docs/PULSE_INGRESS_C_ABI.md) for ownership requirements and test scope.
 See [the ingress integration review](docs/PULSE_INGRESS_INTEGRATION.md) for ownership requirements and test scope.
 
+DR-0041 adds guarded ingress while a send is pending.
+The proof preserves the pending response, reserved context, send identity, and exact fragment effects.
+The new operation remains outside extraction and runtime selection.
+
 The stable CI job tests six opt-in lanes with differential, audit, callback, and live MsQuic tests.
 They select ingress, then table operations, response framing, send ownership, and all minimal-response worker helpers.
 The sixth lane adds combined data/FIN dispatch while retaining the worker lane's other features.

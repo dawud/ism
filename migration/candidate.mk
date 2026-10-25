@@ -131,14 +131,16 @@ CANDIDATE_SEND_FILES = migration/DNS.Migration.PulseSend.fsti \
                        migration/DNS.Migration.PulseSend.fst \
                        migration/DNS.Migration.PulseSend.Tests.fst \
                        migration/DNS.Migration.PulseSend.Reservation.Tests.fst \
-                       migration/DNS.Migration.PulseSend.Identity.Tests.fst
+                       migration/DNS.Migration.PulseSend.Identity.Tests.fst \
+                       migration/DNS.Migration.PulseSend.Ingress.Tests.fst
 .PHONY: candidate-send-verify
-candidate-send-verify: candidate-multiplexer-verify candidate-response-verify
+candidate-send-verify: candidate-multiplexer-verify candidate-response-verify candidate-ingress-verify
 	@mkdir -p $(CANDIDATE_OBJ_DIR)/send
 	@for f in $(CANDIDATE_SEND_FILES); do \
 	  $(FSTAR_HOME)/bin/fstar.exe $(CANDIDATE_FSTAR_OPTS) \
 	    --odir $(CANDIDATE_OBJ_DIR)/send --cache_dir $(CANDIDATE_OBJ_DIR)/send \
 	    --include $(CANDIDATE_OBJ_DIR)/multiplexer --include $(CANDIDATE_OBJ_DIR)/response \
+	    --include $(CANDIDATE_OBJ_DIR)/ingress \
 	    --include $(CANDIDATE_OBJ_DIR)/stream --include src/transport \
 	    $(addprefix --include ,$(PULSE_INCLUDE_DIRS)) $$f || exit $$?; \
 	done
@@ -153,6 +155,7 @@ candidate-send-extract: candidate-send-verify
 	$(FSTAR_HOME)/bin/fstar.exe $(CANDIDATE_FSTAR_OPTS) --warn_error +250 \
 	  --cache_dir $(CANDIDATE_OBJ_DIR)/send --odir $(CANDIDATE_SEND_C_DIR) \
 	  --include $(CANDIDATE_OBJ_DIR)/multiplexer --include $(CANDIDATE_OBJ_DIR)/stream \
+	  --include $(CANDIDATE_OBJ_DIR)/ingress \
 	  --include src/transport $(addprefix --include ,$(PULSE_INCLUDE_DIRS)) \
 	  --codegen krml --extract '$(CANDIDATE_SEND_MODULES)' migration/DNS.Migration.PulseSend.fst
 	$(FSTAR_HOME)/bin/krml -tmpdir $(CANDIDATE_SEND_C_DIR) -skip-compilation \

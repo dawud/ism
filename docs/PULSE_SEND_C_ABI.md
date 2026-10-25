@@ -32,6 +32,10 @@ the reviewed native x86_64 target. `libism_pulse_send.a` contains exactly the
 generated send object and `ism_pulse_send.o`; table helpers are bundled/static,
 so linking existing candidate archives does not duplicate their exported APIs.
 
+DR-0041 adds a proof-only guarded ingress operation to the sealed send module.
+It does not enter this C ABI or change runtime selection.
+The archive guard rejects exports of that operation and its specification helpers.
+
 ## Persistent ownership and borrowed storage
 
 The session owns a persistent connection, four distinct context records, their

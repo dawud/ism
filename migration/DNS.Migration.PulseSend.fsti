@@ -13,6 +13,7 @@ module U32 = FStar.UInt32
 module U64 = FStar.UInt64
 module M = DNS.Migration.PulseMultiplexer
 module P = DNS.Migration.PulseStream
+module I = DNS.Migration.PulseIngress
 
 noeq
 type descriptor = {
@@ -187,6 +188,46 @@ returns closed:bool
 ensures exists* (count:U32.t) (order:S.seq M.slot).
   reserved_connection slot cp d saved ({c with M.cc_num = count}) order pool state **
   pure (other_close_result d c slots pool state id closed count order)
+
+noextract
+let ingress_target (c:M.connection_context) (slots:S.seq M.slot) (state:M.snapshot)
+  (target:M.slot) (id:U64.t) : prop =
+  (state target).P.sc_id == id /\
+  (exists (j:nat). j < U32.v c.M.cc_num /\ j < S.length slots /\ S.index slots j == target /\
+    (forall (k:nat). k < j ==> (state (S.index slots k)).P.sc_id <> id))
+
+noextract
+let guarded_ingress_result (d:descriptor) (target:M.slot) (fragment:I.authenticated_stream_fragment)
+  (state next:M.snapshot) (before input after:S.seq U8.t)
+  (result:option DNS.QUIC.StreamModel.stream_phase) : prop =
+  next d.context == state d.context /\
+  (forall p. p =!= target ==> next p == state p) /\
+  (if fragment.I.msif_stream_id == d.stream_id then
+    result == None /\ next == state /\ after == before
+   else exists phase. result == Some phase /\
+     next == M.updated state target {state target with P.sc_phase = phase} /\
+     I.fragment_result (state target).P.sc_phase fragment.I.msif_len fragment.I.msif_fin before input after phase)
+
+(* The caller supplies the first active context for the fragment ID.
+   The guard rejects the reserved ID without mutation, including duplicate IDs.
+   Protocol rejection can still copy the prefix specified by the ingress model.
+   The pending response stays sealed throughout the call. *)
+noextract
+fn ingress_while_pending (slot:send_slot) (cp:R.ref M.connection_context)
+  (target:M.slot) (message:A.array U8.t) (fragment:I.authenticated_stream_fragment)
+  (#d:G.erased descriptor) (#saved:G.erased P.stream_context)
+  (#c:G.erased M.connection_context) (#slots #pool:G.erased (S.seq M.slot))
+  (#state:G.erased M.snapshot) (#before #input #response_bytes:G.erased (S.seq U8.t))
+requires pending slot d response_bytes ** reserved_connection slot cp d saved c slots pool state **
+  A.pts_to message before ** A.pts_to fragment.I.msif_data input
+requires pure (ingress_target c slots state target fragment.I.msif_stream_id /\
+  ((G.reveal state) target).P.sc_buf == message /\ 65535 <= S.length before /\
+  U32.v fragment.I.msif_len <= S.length input)
+returns result:option DNS.QUIC.StreamModel.stream_phase
+ensures exists* (next:M.snapshot) (after:S.seq U8.t).
+  pending slot d response_bytes ** reserved_connection slot cp d saved c slots pool next **
+  A.pts_to message after ** A.pts_to fragment.I.msif_data input **
+  pure (guarded_ingress_result d target fragment state next before input after result)
 
 (* Both ID and generation must match. Rejected notifications preserve every
    resource. Truthful completion/drop after release remains a caller obligation. *)

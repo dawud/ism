@@ -118,6 +118,10 @@ They add no production mock or F* assumption.
 Earlier lanes and toolchain pins remain unchanged.
 See [the ingress integration review](PULSE_INGRESS_INTEGRATION.md).
 
+DR-0041 adds no assumption, admission, mock, or C adapter.
+Its new Pulse operation is proof-only and does not change the runtime's trusted boundary.
+The existing C guards, metadata correspondence, and external transport obligations remain.
+
 ## Operational assumptions
 
 All calls touching a shared connection, stream table, cache, event queue, or send slot must be exclusive and serialized, including MsQuic callbacks for different streams. Current callback tests do not establish production synchronization. The shell must hold send storage unchanged until matching completion and must never recycle live contexts. Zero-ID, premature-FIN, or extra-byte failures must close the owning DoQ connection; malformed supported DNS requests may instead receive FORMERR.

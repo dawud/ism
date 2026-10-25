@@ -18,10 +18,12 @@ SOURCES = (
     "migration/DNS.Migration.PulseMultiplexer.fst",
     "migration/DNS.Migration.PulseMultiplexer.Tests.fst",
     "migration/DNS.Migration.PulseResponse.fst",
+    "migration/DNS.Migration.PulseIngress.fst",
     "migration/DNS.Migration.PulseSend.fsti", "migration/DNS.Migration.PulseSend.fst",
     "migration/DNS.Migration.PulseSend.Tests.fst",
     "migration/DNS.Migration.PulseSend.Reservation.Tests.fst",
     "migration/DNS.Migration.PulseSend.Identity.Tests.fst",
+    "migration/DNS.Migration.PulseSend.Ingress.Tests.fst",
     "migration/c/ism_pulse_stream.h", "migration/c/ism_pulse_table.h",
     "migration/c/pulse_phase_decode.h", "migration/c/pulse_response_ranges.h",
     "migration/c/ism_pulse_send.h", "migration/c/ism_pulse_send.c",
@@ -56,6 +58,13 @@ def check_archive(directory):
     unexpected = shared.undefined_symbols(archive) - allowed
     if unexpected:
         raise ValueError("Unexpected Pulse send runtime dependencies: " + str(sorted(unexpected)))
+    exports = subprocess.check_output(["nm", "-g", "--defined-only", str(archive)], text=True)
+    names = {line.split()[-1] for line in exports.splitlines() if len(line.split()) >= 2}
+    if any(name.startswith("DNS_Migration_PulseIngress_") or
+           name in {"DNS_Migration_PulseSend_ingress_while_pending",
+                    "DNS_Migration_PulseSend_ingress_target",
+                    "DNS_Migration_PulseSend_guarded_ingress_result"} for name in names):
+        raise ValueError("The send archive must exclude proof-only ingress.")
 
 
 def options():

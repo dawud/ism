@@ -13,6 +13,7 @@ module U32 = FStar.UInt32
 module U64 = FStar.UInt64
 module M = DNS.Migration.PulseMultiplexer
 module P = DNS.Migration.PulseStream
+module I = DNS.Migration.PulseIngress
 
 open Pulse.Lib.Array
 module SZ = FStar.SizeT
@@ -227,6 +228,50 @@ ensures exists* (count:U32.t) (order:S.seq M.slot).
       fold reserved_connection slot cp d saved ({c with M.cc_num = current.M.cc_num}) slots pool state;
       false
     }
+  }
+}
+
+noextract
+fn ingress_while_pending (slot:send_slot) (cp:R.ref M.connection_context)
+  (target:M.slot) (message:A.array U8.t) (fragment:I.authenticated_stream_fragment)
+  (#d:G.erased descriptor) (#saved:G.erased P.stream_context)
+  (#c:G.erased M.connection_context) (#slots #pool:G.erased (S.seq M.slot))
+  (#state:G.erased M.snapshot) (#before #input #response_bytes:G.erased (S.seq U8.t))
+requires pending slot d response_bytes ** reserved_connection slot cp d saved c slots pool state **
+  A.pts_to message before ** A.pts_to fragment.I.msif_data input
+requires pure (ingress_target c slots state target fragment.I.msif_stream_id /\
+  ((G.reveal state) target).P.sc_buf == message /\ 65535 <= S.length before /\
+  U32.v fragment.I.msif_len <= S.length input)
+returns result:option DNS.QUIC.StreamModel.stream_phase
+ensures exists* (next:M.snapshot) (after:S.seq U8.t).
+  pending slot d response_bytes ** reserved_connection slot cp d saved c slots pool next **
+  A.pts_to message after ** A.pts_to fragment.I.msif_data input **
+  pure (guarded_ingress_result d target fragment state next before input after result)
+{
+  unfold reserved_connection slot cp d saved c slots pool state;
+  let stored = B.op_Bang slot;
+  if (U64.eq fragment.I.msif_stream_id (Some?.v stored.active).send.stream_id) {
+    fold reserved_connection slot cp d saved c slots pool state;
+    None
+  } else {
+    assert (pure (target =!= d.context /\ T.contains pool target));
+    let index = G.hide (M.pool_index pool target 0);
+    unfold M.contexts;
+    M.take_context pool state 0 index;
+    rewrite R.pts_to (S.index pool index) ((G.reveal state) (S.index pool index)) as
+      R.pts_to target ((G.reveal state) target);
+    rewrite A.pts_to message before as A.pts_to ((G.reveal state) target).P.sc_buf before;
+    let phase = I.handle_authenticated_stream_fragment target fragment
+      #(G.hide ((G.reveal state) target)) #before #input;
+    let next = G.hide (M.updated state target { (G.reveal state) target with P.sc_phase = phase });
+    rewrite R.pts_to target ({ (G.reveal state) target with P.sc_phase = phase }) as
+      R.pts_to (S.index pool index) ((G.reveal next) (S.index pool index));
+    M.put_context pool state next 0 index;
+    fold M.contexts pool next;
+    with after. assert A.pts_to ((G.reveal state) target).P.sc_buf after;
+    rewrite A.pts_to ((G.reveal state) target).P.sc_buf after as A.pts_to message after;
+    fold reserved_connection slot cp d saved c slots pool next;
+    Some phase
   }
 }
 

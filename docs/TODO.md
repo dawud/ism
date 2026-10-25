@@ -183,6 +183,13 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Use the combined ABI in a separate lane without changing the five earlier lanes.
     Check compiled selection, receive storage, pending sends, duplicate FIN, and live MsQuic exchange.
     See DR-0040 and [the ingress integration review](PULSE_INGRESS_INTEGRATION.md).
+  - [x] Prove guarded ingress while a send is pending.
+    Preserve the pending response, reserved context, send identity, and exact fragment effects.
+    Require positive and negative proof clients through the candidate gate.
+    The new operation remains outside extraction and runtime selection.
+    See DR-0041.
+  - [ ] Review extraction and the C boundary for guarded ingress during a pending send.
+    Keep the runtime's shadow-state mapping trusted until its replacement passes the required gates.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

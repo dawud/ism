@@ -460,10 +460,11 @@ class MakeTests(unittest.TestCase):
         self.assertIn("PulseSend.fsti migration/DNS.Migration.PulseSend.fst "
                       "migration/DNS.Migration.PulseSend.Tests.fst "
                       "migration/DNS.Migration.PulseSend.Reservation.Tests.fst "
-                      "migration/DNS.Migration.PulseSend.Identity.Tests.fst", loop)
+                      "migration/DNS.Migration.PulseSend.Identity.Tests.fst "
+                      "migration/DNS.Migration.PulseSend.Ingress.Tests.fst", loop)
         proofs = self.dry_run("candidate-send-verify", "FSTAR_HOME=/candidate")
         self.assertIn("--cache_dir obj/candidate-v2026.09.13/send", proofs)
-        for dependency in ("multiplexer", "response", "stream"):
+        for dependency in ("multiplexer", "response", "stream", "ingress"):
             self.assertIn(f"--include obj/candidate-v2026.09.13/{dependency}", proofs)
         self.assertNotIn("--codegen", proofs)
         self.assertNotIn("--lax", proofs)
@@ -474,7 +475,7 @@ class MakeTests(unittest.TestCase):
         candidate = commands.split("--candidate ", 1)[1].split("--candidate-extracted", 1)[0]
         stable = commands.split("--candidate ", 1)[0]
         extracted = commands.split("--candidate-extracted", 1)[1]
-        for suffix in ("fsti", "fst", "Tests.fst", "Reservation.Tests.fst", "Identity.Tests.fst"):
+        for suffix in ("fsti", "fst", "Tests.fst", "Reservation.Tests.fst", "Identity.Tests.fst", "Ingress.Tests.fst"):
             name = f"migration/DNS.Migration.PulseSend.{suffix}"
             self.assertIn(name, candidate)
             self.assertNotIn(name, stable)
@@ -497,6 +498,15 @@ class MakeTests(unittest.TestCase):
         self.assertNotIn("--lax", extraction)
         self.assertNotIn("rustc", extraction)
         self.assertIn("-Wl,--wrap=malloc,--wrap=calloc,--wrap=free", commands)
+
+    def test_guarded_ingress_stays_outside_extraction(self):
+        for suffix in ("fst", "fsti"):
+            source = (ROOT / f"migration/DNS.Migration.PulseSend.{suffix}").read_text()
+            self.assertRegex(source, r"noextract\s+fn ingress_while_pending")
+        commands = self.dry_run("candidate-send-extract", "FSTAR_HOME=/candidate")
+        extraction = next(line for line in commands.splitlines() if "--codegen krml --extract" in line)
+        self.assertNotIn("DNS.Migration.PulseIngress", extraction)
+        self.assertNotIn("DNS.Migration.PulseSend.Ingress.Tests", extraction)
 
     def test_send_archive_is_not_selected_in_existing_runtime_lanes(self):
         for target in ("c-link-smoke", "pulse-integration-check", "pulse-table-integration-check",
@@ -965,6 +975,16 @@ class SendHandoffTests(unittest.TestCase):
              patch("check_stream_artifacts.undefined_symbols", return_value={
                  "calloc", "malloc", "free", "printf", "exit", "DNS_Migration_PulseSend_create_slot"}):
             send_checks.check_archive(self.output)
+
+    def test_send_archive_rejects_proof_only_ingress_exports(self):
+        members = "DNS_Migration_PulseSend.o\nism_pulse_send.o\n"
+        for symbol in ("DNS_Migration_PulseSend_ingress_while_pending",
+                       "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment"):
+            with patch("check_send_artifacts.subprocess.check_output",
+                       side_effect=[members, "0000 T " + symbol]), \
+                 patch("check_stream_artifacts.undefined_symbols", return_value=set()):
+                with self.assertRaisesRegex(ValueError, "proof-only ingress"):
+                    send_checks.check_archive(self.output)
 
     def test_runtime_selection_requires_each_boundary_and_rejects_legacy_completion(self):
         selected = [
