@@ -119,8 +119,13 @@ Earlier lanes and toolchain pins remain unchanged.
 See [the ingress integration review](PULSE_INGRESS_INTEGRATION.md).
 
 DR-0041 adds no assumption, admission, mock, or C adapter.
-Its new Pulse operation is proof-only and does not change the runtime's trusted boundary.
-The existing C guards, metadata correspondence, and external transport obligations remain.
+DR-0042 extends the existing unverified send adapter with guarded ingress.
+The adapter selects the first active context and checks full input/output ranges against all session resources.
+It updates persistent phase metadata after ingress.
+Numeric checks do not prove C ownership, allocation liveness, or truthful capacities.
+
+The operation follows raw combined semantics.
+The existing runtime's empty-FIN compatibility check and live-shell shadow mapping remain separate integration obligations.
 
 ## Operational assumptions
 

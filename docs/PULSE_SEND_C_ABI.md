@@ -7,14 +7,14 @@ Neither slice establishes an end-to-end asynchronous ownership proof.
 
 ## Extraction and representation
 
-`candidate-send-extract` verifies the sealed interface, its implementation and
-all three proof-client modules before checked extraction. F* warning 250 and
-KaRaMeL warnings 2/4/15 are fatal; no `--lax` or replacement ownership primitive
-is used. The bundle includes the real send, table and stream modules,
-`Pulse.Lib.Pervasives`, supported `Pulse.Lib.Box` and `FStar.Pervasives.Native`
-for the option datatype. Ghost resources/snapshots erase. The three send test
-modules remain verification-only; the interface and implementation are inventoried
-as candidate verification/extraction inputs.
+`candidate-send-extract` checks the sealed interface, implementation, and all four proof-client modules before extraction.
+F* warning 250 and KaRaMeL warnings 2/4/15 are fatal.
+The build uses no `--lax` option or replacement ownership primitive.
+The bundle includes send, table, stream, combined ingress, `Pulse.Lib.Pervasives`, `Pulse.Lib.Box`, and `FStar.Pervasives.Native`.
+Ghost resources and snapshots erase.
+
+The four send test modules remain outside extraction.
+The inventory includes the interface and implementation as candidate inputs for verification and extraction.
 
 The reviewed generated code contains native records, tagged options, uint64
 identity comparisons, guarded increment, bounded table operations and native
@@ -32,9 +32,9 @@ the reviewed native x86_64 target. `libism_pulse_send.a` contains exactly the
 generated send object and `ism_pulse_send.o`; table helpers are bundled/static,
 so linking existing candidate archives does not duplicate their exported APIs.
 
-DR-0041 adds a proof-only guarded ingress operation to the sealed send module.
-It does not enter this C ABI or change runtime selection.
-The archive guard rejects exports of that operation and its specification helpers.
+DR-0042 adds the guarded ingress operation to send ABI version 2.
+The archive guard requires its generated and neutral exports and rejects exports of ingress helpers.
+The runtime still uses its existing ingress path and trusted shadow mapping.
 
 ## Persistent ownership and borrowed storage
 
@@ -59,14 +59,17 @@ not transferred ownership or writable references to internal context records.
 | `begin` | Require idle state, bounded response length, fin 0/1, and separate live response/output storage. Missing ID or exhausted generation rejects. Success retains the exact response pointer/length/FIN, physical context index and ID/generation pair. |
 | `inspect` | Pending-only read of the descriptor; idle rejects. No response byte is read or modified. |
 | `table_apply` | Pending-only guarded lookup/open/close. Preserves full/duplicate rejection and the reserved-ID guard, tracks compaction, and mirrors current IDs/phases/permutation. Idle or invalid operation is rejected. |
+| `ingress` | Pending-only combined ingress uses the first active context for the ID. Success updates its phase and message bytes. The input, reserved context, and full pending response remain unchanged. See the guarded ingress contract below. |
 | `finish` | Dispatch idle notifications to rejection; otherwise compare both ID and generation. Matching completed/dropped removes the exact reserved context. Caller must already know the transport released the response. |
 | `destroy` | Reject while pending. Idle destruction frees only session/control metadata. Caller must first drain/retire the callback namespace; it must never use the freed handle again. |
 
 Boolean-style results are ACCEPTED=1, REJECTED=0, INVALID=`UINT32_MAX`.
 `table_apply` instead returns the existing table ABI's index/count/capacity or
 close boolean; INVALID is distinct from all valid results. `begin` combines
-busy/missing/exhausted into REJECTED. Invalid descriptors/outcomes leave state and
-outputs unchanged; successful operations preserve message and response bytes.
+busy/missing/exhausted into REJECTED.
+Invalid descriptors and outcomes preserve state and outputs.
+Successful operations preserve response bytes.
+Only guarded ingress can change message bytes through this API.
 
 The **entire supplied response capacity**, not just the sent prefix, remains
 live and immutable until an accepted truthful completion/drop. This corresponds
@@ -76,6 +79,63 @@ storage, all message buffers and one another. Pending response storage is also
 excluded from snapshot/inspection output. Zero capacity/length still requires a
 nonnull live pointer; an empty byte range carries no bytes. Range/overflow,
 alignment and alias checks do not establish actual allocation liveness or sizes.
+
+## Guarded ingress in ABI version 2
+
+DR-0042 extracts the operation proved in DR-0041.
+`ism_pulse_send_ingress` accepts a session, stream ID, input descriptor, length, FIN, and phase output.
+The session must be pending.
+The adapter selects the first active context for the ID through the generated lookup.
+It supplies that persistent context and its message array to the checked operation.
+It never imports a temporary context or reloads pending metadata.
+
+Generated code reads the active option and compares the reserved ID.
+It returns None for that ID or calls private combined ingress for another ID.
+The connection and explicit message parameters serve proof obligations and erase from executable use.
+The adapter must establish first-match membership and message identity.
+
+The adapter returns REJECTED for an idle session, a missing ID, or the reserved ID.
+A NULL session or invalid descriptor returns INVALID.
+Idle rejection precedes descriptor checks.
+For pending sessions, descriptor checks precede ID lookup and reserved-ID rejection.
+Rejection preserves the output, session state, and all bytes.
+
+ACCEPTED returns a neutral phase and updates the same phase in the metadata mirror.
+Protocol rejection returns ACCEPTED with Done and can include the model's bounded copy.
+Only the selected phase and message bytes can change.
+
+The input and output must be separate from each other and from all session resources.
+The adapter checks their complete ranges against session storage, the control box, all four message arrays, and the complete response capacity.
+Output storage must be aligned for `ism_pulse_phase`.
+Input length must fit its capacity, and FIN must be zero or one.
+
+For zero length, a separate local byte supplies the empty input resource.
+The adapter ignores the caller's input pointer and capacity in that case.
+It retains neither input nor output pointers.
+Creation or idle reload establishes message capacity and phase representability.
+Numeric checks cannot establish actual C ownership or allocation liveness.
+
+The operation follows raw combined ingress semantics.
+An empty FIN can advance a body state whose current length already equals its expected length.
+The existing runtime rejects that inconsistent state through a separate compatibility check.
+The next integration task must preserve that behavior and resolve live-state correspondence.
+The current runtime does not call the new operation.
+
+The send archive exports the guarded operation and its neutral adapter.
+Its bundled ingress helpers remain private, and proof helpers remain absent.
+The archive guard checks these conditions and the dependency allowlist.
+The runtime selection guard rejects premature calls to either guarded entry point.
+The manifest's format version remains 1, separate from send ABI version 2.
+Its hashes include the new regression source and changed extraction inputs.
+
+The regression source compiles once with direct generated comparisons and once with only neutral headers.
+It checks fragment splits, combined and empty FIN, duplicate FIN, malformed lengths, maximum lengths, and representable invalid phases.
+It checks first-match selection, duplicate reserved IDs, compaction, reopen, completion/drop, stale identities, and same-ID reuse.
+It checks full input preservation, response preservation, message tails, and guard bytes.
+Invalid descriptor tests cover range overflow, capacity, alignment, FIN, and overlap with session, message, input, and response storage.
+
+The direct comparisons check every context, table permutation, phase, and message byte.
+These tests supplement the proofs and C review. They do not prove the C adapter.
 
 ## Allocation, failure and teardown review
 
@@ -107,8 +167,10 @@ The caller must retain the **original** notification and route it to the
 The ABI does not reject cross-session misrouting, authenticate notifications,
 drain callbacks, or make a dangling/recycled handle safe. Even matching identity
 does not establish transport quiescence. Every operation touching a session and
-its borrowed storage must be exclusive and serialized. There are no locks or
-multi-send semantics, and no new pending-state ingress/worker mutation API.
+its borrowed storage must be exclusive and serialized.
+The API permits one pending send and uses no locks.
+Guarded ingress and table operations are available while pending.
+Arbitrary context writes and worker mutations remain outside this interface.
 
 `ism_pulse_send.c` and the shared native phase/range helpers are unverified TCB.
 Checking metadata and using actual persistent allocations supports review; it

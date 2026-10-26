@@ -59,7 +59,8 @@ See [the ingress integration review](docs/PULSE_INGRESS_INTEGRATION.md) for owne
 
 DR-0041 adds guarded ingress while a send is pending.
 The proof preserves the pending response, reserved context, send identity, and exact fragment effects.
-The new operation remains outside extraction and runtime selection.
+DR-0042 adds checked extraction and send ABI version 2 for this operation.
+The runtime still uses its existing ingress path and trusted shadow mapping.
 
 The stable CI job tests six opt-in lanes with differential, audit, callback, and live MsQuic tests.
 They select ingress, then table operations, response framing, send ownership, and all minimal-response worker helpers.

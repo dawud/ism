@@ -212,7 +212,6 @@ let guarded_ingress_result (d:descriptor) (target:M.slot) (fragment:I.authentica
    The guard rejects the reserved ID without mutation, including duplicate IDs.
    Protocol rejection can still copy the prefix specified by the ingress model.
    The pending response stays sealed throughout the call. *)
-noextract
 fn ingress_while_pending (slot:send_slot) (cp:R.ref M.connection_context)
   (target:M.slot) (message:A.array U8.t) (fragment:I.authenticated_stream_fragment)
   (#d:G.erased descriptor) (#saved:G.erased P.stream_context)

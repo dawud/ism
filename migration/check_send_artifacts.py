@@ -28,6 +28,7 @@ SOURCES = (
     "migration/c/pulse_phase_decode.h", "migration/c/pulse_response_ranges.h",
     "migration/c/ism_pulse_send.h", "migration/c/ism_pulse_send.c",
     "migration/c/pulse_send_smoke.c", "migration/c/pulse_send_abi_smoke.c",
+    "migration/c/pulse_send_ingress_smoke.c",
     "migration/c/pulse_send_runtime_smoke.c", "migration/tests/test_checks.py",
     "shell/pulse_send_adapter.h", "shell/pulse_send_adapter.c",
     "shell/ism_shell.h", "shell/ism_shell.c", "shell/pulse_table_adapter.h", "shell/pulse_table_adapter.c",
@@ -41,6 +42,7 @@ SOURCES = (
 PRODUCTS = ("DNS_Migration_PulseSend.c", "DNS_Migration_PulseSend.h",
             "DNS_Migration_PulseSend.o", "ism_pulse_send.o", "libism_pulse_send.a")
 MANIFEST = "send-manifest.json"
+GUARDED_INGRESS_EXPORTS = {"DNS_Migration_PulseSend_ingress_while_pending", "ism_pulse_send_ingress"}
 
 
 def check_archive(directory):
@@ -50,7 +52,8 @@ def check_archive(directory):
         raise ValueError("Unexpected Pulse send archive members")
     allowed = {"DNS_Migration_PulseSend_" + name for name in (
         "create_slot", "destroy_slot", "reject_idle_notification", "begin_send",
-        "inspect_pending", "find_while_pending", "allocate_while_pending", "close_other", "finish_send")}
+        "inspect_pending", "find_while_pending", "allocate_while_pending", "close_other", "finish_send",
+        "ingress_while_pending")}
     # Box allocation/free lower to the standard allocator; calloc may replace
     # malloc + initialization. printf/exit are generated unreachable-tag aborts.
     allowed |= {"malloc", "calloc", "free", "printf", "exit",
@@ -61,10 +64,13 @@ def check_archive(directory):
     exports = subprocess.check_output(["nm", "-g", "--defined-only", str(archive)], text=True)
     names = {line.split()[-1] for line in exports.splitlines() if len(line.split()) >= 2}
     if any(name.startswith("DNS_Migration_PulseIngress_") or
-           name in {"DNS_Migration_PulseSend_ingress_while_pending",
+           name in {"handle_authenticated_stream_fragment", "fragment_result",
+                    "ingress_target", "guarded_ingress_result",
                     "DNS_Migration_PulseSend_ingress_target",
                     "DNS_Migration_PulseSend_guarded_ingress_result"} for name in names):
-        raise ValueError("The send archive must exclude proof-only ingress.")
+        raise ValueError("The send archive must exclude ingress helpers.")
+    if not GUARDED_INGRESS_EXPORTS <= names:
+        raise ValueError("The send archive lacks guarded ingress exports.")
 
 
 def options():
@@ -72,6 +78,8 @@ def options():
 
 
 def check_selection(shell, adapter, transport, runtime, queue):
+    if GUARDED_INGRESS_EXPORTS & (shell | adapter | transport | runtime | queue):
+        raise ValueError("Runtime selection must exclude guarded ingress until integration review.")
     requirements = (
         (shell, {"ism_pulse_shell_send_find", "ism_pulse_shell_send_open",
                  "ism_pulse_shell_send_close", "ism_pulse_shell_send_locked"}),

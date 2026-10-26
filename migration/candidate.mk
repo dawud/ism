@@ -147,7 +147,7 @@ candidate-send-verify: candidate-multiplexer-verify candidate-response-verify ca
 
 CANDIDATE_SEND_C_DIR = $(CANDIDATE_DIST_DIR)/pulse-send
 CANDIDATE_SEND_ARCHIVE = $(CANDIDATE_SEND_C_DIR)/libism_pulse_send.a
-CANDIDATE_SEND_MODULES = DNS.QUIC.StreamModel DNS.QUIC.TableModel DNS.Migration.PulseStream DNS.Migration.PulseMultiplexer DNS.Migration.PulseSend Pulse.Lib.Box Pulse.Lib.Pervasives FStar.Pervasives.Native
+CANDIDATE_SEND_MODULES = DNS.QUIC.StreamModel DNS.QUIC.TableModel DNS.Migration.PulseStream DNS.Migration.PulseIngress DNS.Migration.PulseMultiplexer DNS.Migration.PulseSend Pulse.Lib.Box Pulse.Lib.Pervasives FStar.Pervasives.Native
 
 .PHONY: candidate-send-extract
 candidate-send-extract: candidate-send-verify
@@ -160,7 +160,7 @@ candidate-send-extract: candidate-send-verify
 	  --codegen krml --extract '$(CANDIDATE_SEND_MODULES)' migration/DNS.Migration.PulseSend.fst
 	$(FSTAR_HOME)/bin/krml -tmpdir $(CANDIDATE_SEND_C_DIR) -skip-compilation \
 	  -warn-error @2@4@15 \
-	  -bundle 'DNS.Migration.PulseSend=DNS.QUIC.StreamModel,DNS.QUIC.TableModel,DNS.Migration.PulseStream,DNS.Migration.PulseMultiplexer,DNS.Migration.PulseSend,Pulse.Lib.Box,Pulse.Lib.Pervasives,FStar.Pervasives.Native' \
+	  -bundle 'DNS.Migration.PulseSend=DNS.QUIC.StreamModel,DNS.QUIC.TableModel,DNS.Migration.PulseStream,DNS.Migration.PulseIngress,DNS.Migration.PulseMultiplexer,DNS.Migration.PulseSend,Pulse.Lib.Box,Pulse.Lib.Pervasives,FStar.Pervasives.Native' \
 	  $(CANDIDATE_SEND_C_DIR)/out.krml
 	@test -s $(CANDIDATE_SEND_C_DIR)/DNS_Migration_PulseSend.c
 	@test -s $(CANDIDATE_SEND_C_DIR)/DNS_Migration_PulseSend.h
@@ -184,6 +184,12 @@ candidate-send-c-smoke: candidate-send-library
 	  migration/c/pulse_send_abi_smoke.c $(CANDIDATE_SEND_ARCHIVE) \
 	  -Wl,--wrap=malloc,--wrap=calloc,--wrap=free -o $(CANDIDATE_SEND_C_DIR)/pulse-send-allocation-smoke
 	$(CANDIDATE_SEND_C_DIR)/pulse-send-allocation-smoke
+	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_SEND_C_DIR) -DISM_SEND_INGRESS_DIRECT_TEST \
+	  migration/c/pulse_send_ingress_smoke.c $(CANDIDATE_SEND_ARCHIVE) -o $(CANDIDATE_SEND_C_DIR)/pulse-send-ingress-direct-smoke
+	$(CANDIDATE_SEND_C_DIR)/pulse-send-ingress-direct-smoke
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -I migration/c \
+	  migration/c/pulse_send_ingress_smoke.c $(CANDIDATE_SEND_ARCHIVE) -o $(CANDIDATE_SEND_C_DIR)/pulse-send-ingress-abi-smoke
+	$(CANDIDATE_SEND_C_DIR)/pulse-send-ingress-abi-smoke
 	python3 migration/check_send_artifacts.py record --directory $(CANDIDATE_SEND_C_DIR) --cc '$(CC)'
 
 .PHONY: candidate-response-verify

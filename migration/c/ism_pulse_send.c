@@ -180,6 +180,67 @@ uint32_t ism_pulse_send_table_apply(ism_pulse_send_session *s, uint32_t operatio
   return closed ? 1U : 0U;
 }
 
+static ism_pulse_phase encode_phase(DNS_QUIC_StreamModel_stream_phase phase)
+{
+  ism_pulse_phase out = {.tag = ISM_PULSE_DONE};
+  switch (phase.tag) {
+    case DNS_QUIC_StreamModel_ReadingLength:
+      out.tag = ISM_PULSE_LENGTH;
+      break;
+    case DNS_QUIC_StreamModel_ReadingLengthHigh:
+      out.tag = ISM_PULSE_LENGTH_HIGH;
+      out.high = phase.case_ReadingLengthHigh;
+      break;
+    case DNS_QUIC_StreamModel_ReadingMessage:
+      out.tag = ISM_PULSE_BODY;
+      out.expected = phase.case_ReadingMessage.expected;
+      out.current = phase.case_ReadingMessage.current;
+      break;
+    case DNS_QUIC_StreamModel_AwaitingFin:
+      out.tag = ISM_PULSE_AWAITING_FIN;
+      out.expected = phase.case_AwaitingFin;
+      break;
+    case DNS_QUIC_StreamModel_Processing:
+      out.tag = ISM_PULSE_PROCESSING;
+      out.expected = phase.case_Processing;
+      break;
+    default:
+      break;
+  }
+  return out;
+}
+
+uint32_t ism_pulse_send_ingress(ism_pulse_send_session *s, uint64_t id,
+                              uint8_t *input, size_t input_capacity, uint32_t len,
+                              uint8_t fin, ism_pulse_phase *out)
+{
+  if (s == NULL) return ISM_PULSE_SEND_INVALID;
+  if (!pending(s)) return ISM_PULSE_SEND_REJECTED;
+  if (fin > 1 || len > input_capacity ||
+      !aligned_range(out, sizeof *out, _Alignof(ism_pulse_phase)) ||
+      !separate_from_session(s, out, sizeof *out)) return ISM_PULSE_SEND_INVALID;
+  uint8_t empty = 0;
+  if (len == 0) {
+    input = &empty;
+  } else if (!separate_from_session(s, input, input_capacity) ||
+             !ism_response_disjoint(input, input_capacity, out, sizeof *out)) {
+    return ISM_PULSE_SEND_INVALID;
+  }
+  uint32_t index = DNS_Migration_PulseSend_find_while_pending(s->control, &s->conn, id);
+  if (index >= s->conn.cc_num) return ISM_PULSE_SEND_REJECTED;
+  Context *target = s->order[index];
+  DNS_Migration_PulseIngress_authenticated_stream_fragment fragment = {
+    .msif_stream_id = id, .msif_data = input, .msif_len = len, .msif_fin = fin != 0
+  };
+  FStar_Pervasives_Native_option__DNS_QUIC_StreamModel_stream_phase result =
+    DNS_Migration_PulseSend_ingress_while_pending(s->control, &s->conn, target, target->sc_buf, fragment);
+  if (result.tag == FStar_Pervasives_Native_None) return ISM_PULSE_SEND_REJECTED;
+  uint32_t physical = (uint32_t)(target - s->contexts);
+  s->metadata.slots[physical].phase = encode_phase(result.v);
+  *out = s->metadata.slots[physical].phase;
+  return ISM_PULSE_SEND_ACCEPTED;
+}
+
 uint32_t ism_pulse_send_finish(ism_pulse_send_session *s,
                              ism_pulse_send_notification notification, uint32_t outcome)
 {

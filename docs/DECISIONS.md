@@ -1437,3 +1437,44 @@ The C ABI, default lane, six opt-in lanes, and toolchain pins remain unchanged.
 
 Next review extraction and the C boundary before selecting this operation in the runtime.
 Remaining M4 ports and M5 promotion remain open.
+
+## DR-0042: Extract Guarded Ingress Through the Send ABI
+
+**Status:** Accepted (2026-10-25).
+
+**Decision:** Extract `ingress_while_pending` through the existing send bundle.
+Keep its specification helpers and proof clients outside extraction.
+Bundle combined ingress as private helpers to avoid duplicate exports across archives.
+Add `ism_pulse_send_ingress` to send ABI version 2.
+Retain existing record layouts and operations.
+The artifact manifest retains format version 1 and hashes the versioned header.
+
+Require a pending session and select the first active context with the requested ID.
+Use the session's persistent context and message storage.
+Reject missing IDs without allocation.
+Let the generated guard reject every reserved-ID target, including duplicate contexts.
+Return REJECTED for idle, missing, or reserved-ID cases.
+Return INVALID for malformed input or output descriptors.
+Preserve state, bytes, and output on rejection.
+Return ACCEPTED with the resulting neutral phase after ingress.
+A Done phase can include a bounded protocol copy.
+
+Check full input and output ranges against session metadata, control storage, all message arrays, and the full pending response.
+Check input/output separation, lengths, alignment, address overflow, and FIN representation.
+For zero input length, use local storage and ignore the input descriptor.
+Update the selected phase in persistent metadata after success.
+Preserve table order, reserved context, response bytes, descriptor, and generation.
+Later matching completion must preserve unrelated ingress changes.
+
+**Gates:** Require direct generated comparisons and neutral ABI regressions in `candidate-check`.
+Require both guarded ingress exports in the archive.
+Reject exported ingress helpers and unexpected dependencies.
+Reject guarded ingress calls in existing compiled runtime selections.
+
+**Trust and limits:** The C adapter remains unverified.
+Numeric range checks do not establish allocation liveness, truthful capacities, exclusive access, or authentication.
+The boundary follows raw combined semantics, including empty FIN on inconsistent body states.
+The runtime's compatibility check remains a separate integration obligation.
+Truthful transport release, callback routing, namespace retirement, and the live-shell shadow mapping remain external obligations.
+This task adds no F* assumption, admission, or mock.
+Runtime selection and toolchain promotion remain separate tasks.

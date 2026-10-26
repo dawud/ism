@@ -186,9 +186,14 @@ C/MsQuic shell. Rust is not on this migration's critical path.
   - [x] Prove guarded ingress while a send is pending.
     Preserve the pending response, reserved context, send identity, and exact fragment effects.
     Require positive and negative proof clients through the candidate gate.
-    The new operation remains outside extraction and runtime selection.
+    The initial proof task excluded extraction and runtime selection.
     See DR-0041.
-  - [ ] Review extraction and the C boundary for guarded ingress during a pending send.
+  - [x] Extract guarded ingress and review its C boundary during a pending send.
+    Add a persistent session operation with range checks and distinct guard results.
+    Require direct C comparisons, neutral ABI tests, and artifact guards.
+    See DR-0042 and [the send ABI review](PULSE_SEND_C_ABI.md).
+  - [ ] Integrate guarded ingress through an opt-in runtime path.
+    Resolve live-state correspondence and preserve the empty-FIN compatibility check.
     Keep the runtime's shadow-state mapping trusted until its replacement passes the required gates.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining

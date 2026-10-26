@@ -487,6 +487,7 @@ class MakeTests(unittest.TestCase):
     def test_send_c_gate_is_strict_and_required(self):
         commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
         for name in ("pulse_send_smoke.c", "pulse_send_abi_smoke.c", "ism_pulse_send.c",
+                     "pulse-send-ingress-direct-smoke", "pulse-send-ingress-abi-smoke",
                      "pulse-send-allocation-smoke", "check_send_artifacts.py record"):
             self.assertIn(name, commands)
         extraction = self.dry_run("candidate-send-extract", "FSTAR_HOME=/candidate")
@@ -499,14 +500,17 @@ class MakeTests(unittest.TestCase):
         self.assertNotIn("rustc", extraction)
         self.assertIn("-Wl,--wrap=malloc,--wrap=calloc,--wrap=free", commands)
 
-    def test_guarded_ingress_stays_outside_extraction(self):
+    def test_guarded_ingress_extraction_excludes_proof_helpers_and_clients(self):
         for suffix in ("fst", "fsti"):
             source = (ROOT / f"migration/DNS.Migration.PulseSend.{suffix}").read_text()
-            self.assertRegex(source, r"noextract\s+fn ingress_while_pending")
+            self.assertNotRegex(source, r"noextract\s+fn ingress_while_pending")
         commands = self.dry_run("candidate-send-extract", "FSTAR_HOME=/candidate")
         extraction = next(line for line in commands.splitlines() if "--codegen krml --extract" in line)
-        self.assertNotIn("DNS.Migration.PulseIngress", extraction)
+        self.assertIn("DNS.Migration.PulseIngress", extraction)
         self.assertNotIn("DNS.Migration.PulseSend.Ingress.Tests", extraction)
+        source = (ROOT / "migration/DNS.Migration.PulseSend.fsti").read_text()
+        for helper in ("ingress_target", "guarded_ingress_result"):
+            self.assertRegex(source, r"noextract\s+let " + helper)
 
     def test_send_archive_is_not_selected_in_existing_runtime_lanes(self):
         for target in ("c-link-smoke", "pulse-integration-check", "pulse-table-integration-check",
@@ -971,19 +975,32 @@ class SendHandoffTests(unittest.TestCase):
 
     def test_archive_allows_reviewed_allocator_and_generated_dependencies(self):
         with patch("check_send_artifacts.subprocess.check_output",
-                   return_value="DNS_Migration_PulseSend.o\nism_pulse_send.o\n"), \
+                   side_effect=["DNS_Migration_PulseSend.o\nism_pulse_send.o\n",
+                                "\n".join("0000 T " + name for name in send_checks.GUARDED_INGRESS_EXPORTS)]), \
              patch("check_stream_artifacts.undefined_symbols", return_value={
                  "calloc", "malloc", "free", "printf", "exit", "DNS_Migration_PulseSend_create_slot"}):
             send_checks.check_archive(self.output)
 
-    def test_send_archive_rejects_proof_only_ingress_exports(self):
+    def test_send_archive_rejects_ingress_helper_exports(self):
         members = "DNS_Migration_PulseSend.o\nism_pulse_send.o\n"
-        for symbol in ("DNS_Migration_PulseSend_ingress_while_pending",
+        for symbol in ("DNS_Migration_PulseSend_ingress_target",
+                       "DNS_Migration_PulseSend_guarded_ingress_result",
+                       "handle_authenticated_stream_fragment", "fragment_result",
+                       "ingress_target", "guarded_ingress_result",
                        "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment"):
             with patch("check_send_artifacts.subprocess.check_output",
                        side_effect=[members, "0000 T " + symbol]), \
                  patch("check_stream_artifacts.undefined_symbols", return_value=set()):
-                with self.assertRaisesRegex(ValueError, "proof-only ingress"):
+                with self.assertRaisesRegex(ValueError, "exclude ingress helpers"):
+                    send_checks.check_archive(self.output)
+
+    def test_send_archive_requires_guarded_ingress_exports(self):
+        for missing in send_checks.GUARDED_INGRESS_EXPORTS:
+            exports = "\n".join("0000 T " + name for name in send_checks.GUARDED_INGRESS_EXPORTS - {missing})
+            with patch("check_send_artifacts.subprocess.check_output",
+                       side_effect=["DNS_Migration_PulseSend.o\nism_pulse_send.o\n", exports]), \
+                 patch("check_stream_artifacts.undefined_symbols", return_value=set()):
+                with self.assertRaisesRegex(ValueError, "lacks guarded ingress"):
                     send_checks.check_archive(self.output)
 
     def test_runtime_selection_requires_each_boundary_and_rejects_legacy_completion(self):
@@ -997,6 +1014,12 @@ class SendHandoffTests(unittest.TestCase):
             {"ism_msquic_adapter_on_send_notification"},
         ]
         send_checks.check_selection(*selected)
+        for index in range(5):
+            for symbol in send_checks.GUARDED_INGRESS_EXPORTS:
+                wrong = [group.copy() for group in selected]
+                wrong[index].add(symbol)
+                with self.assertRaisesRegex(ValueError, "exclude guarded ingress"):
+                    send_checks.check_selection(*wrong)
         for index, symbols in enumerate(selected):
             for symbol in symbols:
                 wrong = [group.copy() for group in selected]

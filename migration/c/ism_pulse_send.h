@@ -3,7 +3,7 @@
 
 #include "ism_pulse_table.h"
 
-#define ISM_PULSE_SEND_ABI_VERSION 1U
+#define ISM_PULSE_SEND_ABI_VERSION 2U
 #define ISM_PULSE_SEND_REJECTED 0U
 #define ISM_PULSE_SEND_ACCEPTED 1U
 #define ISM_PULSE_SEND_INVALID UINT32_MAX
@@ -62,6 +62,23 @@ uint32_t ism_pulse_send_inspect(ism_pulse_send_session *session, ism_pulse_send_
 /* Pending-only guarded operations, with the table ABI's index/sentinel results.
  * Idle/invalid operation => INVALID. These never touch borrowed byte storage. */
 uint32_t ism_pulse_send_table_apply(ism_pulse_send_session *session, uint32_t operation, uint64_t id);
+
+/* Pending-only combined ingress selects the first active context for id.
+ * Idle or missing ID returns REJECTED. The reserved ID returns REJECTED.
+ * Invalid descriptors return INVALID. Rejection preserves state, bytes, and out.
+ *
+ * ACCEPTED writes the resulting phase to out. Done can follow a bounded copy.
+ * The caller supplies live input and aligned output storage with truthful capacities.
+ * Both must be separate from session storage, all message arrays, and the full pending response.
+ * Input and output must also be separate. Input bytes remain unchanged.
+ *
+ * For len zero, the adapter ignores the input descriptor and uses local storage.
+ * FIN must be zero or one. Calls require exclusive access and external authentication.
+ * The operation uses raw combined semantics, including empty FIN on inconsistent body states.
+ * The adapter retains no input or output pointer. */
+uint32_t ism_pulse_send_ingress(ism_pulse_send_session *session, uint64_t id,
+                              uint8_t *input, size_t input_capacity, uint32_t len,
+                              uint8_t fin, ism_pulse_phase *out);
 
 /* Route the ORIGINAL notification to its ORIGINAL live session. Both ID and
  * generation must match. No authentication or quiescence proof is implied.

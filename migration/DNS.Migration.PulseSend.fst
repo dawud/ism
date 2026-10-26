@@ -231,7 +231,6 @@ ensures exists* (count:U32.t) (order:S.seq M.slot).
   }
 }
 
-noextract
 fn ingress_while_pending (slot:send_slot) (cp:R.ref M.connection_context)
   (target:M.slot) (message:A.array U8.t) (fragment:I.authenticated_stream_fragment)
   (#d:G.erased descriptor) (#saved:G.erased P.stream_context)
