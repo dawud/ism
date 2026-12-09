@@ -210,7 +210,10 @@ Execute these milestones in order, keeping the stable build available:
    DR-0041 adds guarded ingress while a send is pending.
    The proof preserves the pending response, reserved context, send identity, and exact fragment effects.
    DR-0042 adds checked extraction and send ABI version 2 for this operation.
-   The runtime still uses its existing ingress path and trusted shadow mapping.
+   DR-0043 selects guarded ingress in a seventh opt-in lane.
+   Send ABI version 3 adds an input check before receive copies.
+   The C adapters and live/session mapping remain trusted.
+   See [the guarded ingress integration review](PULSE_GUARDED_INGRESS_INTEGRATION.md) for the pending-state compatibility exception.
 
 5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,
    `make everparse-verify`, `make extract`, `make c-compile-smoke`,

@@ -264,6 +264,28 @@ class MakeTests(unittest.TestCase):
             self.assertNotIn(forbidden, runtime)
         self.assertIn("#undef ISM_USE_PULSE_INGRESS", (ROOT / "migration/c/legacy_shell_oracle.c").read_text())
 
+    def test_guarded_ingress_lane_requires_runtime_and_selection_checks(self):
+        commands = self.dry_run("pulse-guarded-ingress-integration-check")
+        for expected in ("-DISM_USE_PULSE_GUARDED_INGRESS=1", "-DISM_USE_PULSE_INGRESS=1",
+                         "--guarded-ingress", "pulse_guarded_ingress_runtime_smoke.c",
+                         "--wrap=ism_pulse_send_ingress", "--wrap=ism_pulse_send_check_input",
+                         "pulse-guarded-ingress-integration-v2026.09.13",
+                         "pulse-guarded-ingress-runtime-v2026.09.13", "worker-differential",
+                         "stream-differential", "msquic-runtime-stream-smoke"):
+            self.assertIn(expected, commands)
+        runtime = self.dry_run("pulse-guarded-ingress-runtime-check")
+        self.assertNotIn("DNS_ShellBoundary.c", runtime)
+        self.assertNotIn("link_krml_compat_stubs.c", runtime)
+        self.assertIn("pulse-guarded-ingress-integration-check", (ROOT / ".github/workflows/verify.yml").read_text())
+
+    def test_guarded_ingress_keeps_earlier_lanes_separate(self):
+        for target in ("c-link-smoke", "pulse-integration-check", "pulse-table-integration-check",
+                       "pulse-response-integration-check", "pulse-send-integration-check",
+                       "pulse-worker-integration-check", "pulse-ingress-integration-check"):
+            commands = self.dry_run(target)
+            self.assertNotIn("-DISM_USE_PULSE_GUARDED_INGRESS=1", commands)
+            self.assertNotIn("pulse_guarded_ingress_runtime_smoke.c", commands)
+
     def test_mixed_gate_selects_pulse_without_mixing_extraction_inputs(self):
         commands = self.dry_run("pulse-integration-check")
         self.assertIn("check_stream_artifacts.py check", commands)
@@ -1014,6 +1036,22 @@ class SendHandoffTests(unittest.TestCase):
             {"ism_msquic_adapter_on_send_notification"},
         ]
         send_checks.check_selection(*selected)
+        guarded = [group.copy() for group in selected]
+        guarded[0].add("ism_pulse_shell_send_ingress")
+        guarded[1] |= {"ism_pulse_send_ingress", "ism_pulse_send_check_input"}
+        guarded[3].add("ism_pulse_shell_send_check_input")
+        send_checks.check_selection(*guarded, guarded=True)
+        for index, name in ((0, "ism_pulse_shell_send_ingress"), (1, "ism_pulse_send_ingress"),
+                            (1, "ism_pulse_send_check_input"), (3, "ism_pulse_shell_send_check_input")):
+            wrong = [group.copy() for group in guarded]
+            wrong[index].remove(name)
+            with self.assertRaisesRegex(ValueError, "incomplete"):
+                send_checks.check_selection(*wrong, guarded=True)
+        for index in range(5):
+            wrong = [group.copy() for group in guarded]
+            wrong[index].add("DNS_Migration_PulseSend_ingress_while_pending")
+            with self.assertRaisesRegex(ValueError, "generated entry point"):
+                send_checks.check_selection(*wrong, guarded=True)
         for index in range(5):
             for symbol in send_checks.GUARDED_INGRESS_EXPORTS:
                 wrong = [group.copy() for group in selected]
@@ -1285,6 +1323,16 @@ class IngressHandoffTests(unittest.TestCase):
 
 
 class RuntimeIndependenceTests(unittest.TestCase):
+    def test_guarded_runtime_requires_both_adapters_and_input_check(self):
+        required = (runtime_checks.REQUIRED - {"ism_pulse_stream_data"}) | {
+            "ism_pulse_ingress_fragment", "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment",
+            "ism_pulse_shell_send_ingress", "ism_pulse_shell_send_check_input",
+            "ism_pulse_send_ingress", "ism_pulse_send_check_input", "DNS_Migration_PulseSend_ingress_while_pending"}
+        runtime_checks.check_symbols(required, guarded=True)
+        for name in required:
+            with self.assertRaisesRegex(ValueError, "missing"):
+                runtime_checks.check_symbols(required - {name}, guarded=True)
+
     def test_combined_runtime_requires_wrapper_without_separate_stream(self):
         required = (runtime_checks.REQUIRED - {"ism_pulse_stream_data"}) | {
             "ism_pulse_ingress_fragment", "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment"}

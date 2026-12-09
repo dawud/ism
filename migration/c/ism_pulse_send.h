@@ -3,7 +3,7 @@
 
 #include "ism_pulse_table.h"
 
-#define ISM_PULSE_SEND_ABI_VERSION 2U
+#define ISM_PULSE_SEND_ABI_VERSION 3U
 #define ISM_PULSE_SEND_REJECTED 0U
 #define ISM_PULSE_SEND_ACCEPTED 1U
 #define ISM_PULSE_SEND_INVALID UINT32_MAX
@@ -62,6 +62,13 @@ uint32_t ism_pulse_send_inspect(ism_pulse_send_session *session, ism_pulse_send_
 /* Pending-only guarded operations, with the table ABI's index/sentinel results.
  * Idle/invalid operation => INVALID. These never touch borrowed byte storage. */
 uint32_t ism_pulse_send_table_apply(ism_pulse_send_session *session, uint32_t operation, uint64_t id);
+
+/* Pending-only input check for callers that copy bytes before ingress.
+ * This operation reads metadata without reading or writing input bytes.
+ * ACCEPTED means the complete range is separate from session storage, messages, and the pending response.
+ * Idle returns REJECTED. Invalid descriptors return INVALID.
+ * The caller still supplies a live session, truthful capacity, and exclusive access. */
+uint32_t ism_pulse_send_check_input(ism_pulse_send_session *session, uint8_t *input, size_t capacity);
 
 /* Pending-only combined ingress selects the first active context for id.
  * Idle or missing ID returns REJECTED. The reserved ID returns REJECTED.

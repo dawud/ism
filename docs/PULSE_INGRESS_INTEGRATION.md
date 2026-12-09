@@ -88,10 +88,19 @@ The wrappers do not replace the production ingress algorithm.
 
 The integration gate retains baseline state/byte comparisons and the existing C and MsQuic smoke gates.
 The independent build also runs a live loopback exchange with test-only credentials.
-CI requires all six lanes.
+CI requires all seven lanes.
 These tests do not prove callback synchronization, authentication, or complete C-to-Pulse ownership correspondence.
 
 ## Commands
+
+DR-0043 adds a seventh lane that routes pending ingress through the send session.
+The existing sixth lane retains the behavior described above.
+The new lane checks opaque session storage before receive copies and checks all active phases.
+Its pending empty-FIN guard preserves both phase copies on inconsistent input.
+The earlier path changes that invalid phase to Done.
+Both paths return error code 3 without changing bytes.
+
+See [the guarded ingress integration review](PULSE_GUARDED_INGRESS_INTEGRATION.md) for the exact scope and required gates.
 
 Run `make candidate-check` in the pinned candidate image first.
 Run these commands in the pinned stable image on the same checkout:

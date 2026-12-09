@@ -390,14 +390,16 @@ PULSE_RESPONSE_ENABLED ?= 0
 PULSE_SEND_ENABLED ?= 0
 PULSE_WORKER_ENABLED ?= 0
 PULSE_INGRESS_ENABLED ?= 0
-PULSE_INTEGRATION_KIND = $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),-ingress,$(if $(filter 1,$(PULSE_WORKER_ENABLED)),-worker,$(if $(filter 1,$(PULSE_SEND_ENABLED)),-send,$(if $(filter 1,$(PULSE_RESPONSE_ENABLED)),-response,$(if $(filter 1,$(PULSE_TABLE_ENABLED)),-table)))))
+PULSE_GUARDED_INGRESS_ENABLED ?= 0
+PULSE_INTEGRATION_KIND = $(if $(filter 1,$(PULSE_GUARDED_INGRESS_ENABLED)),-guarded-ingress,$(if $(filter 1,$(PULSE_INGRESS_ENABLED)),-ingress,$(if $(filter 1,$(PULSE_WORKER_ENABLED)),-worker,$(if $(filter 1,$(PULSE_SEND_ENABLED)),-send,$(if $(filter 1,$(PULSE_RESPONSE_ENABLED)),-response,$(if $(filter 1,$(PULSE_TABLE_ENABLED)),-table))))))
 PULSE_INTEGRATION_DIR = dist/pulse$(PULSE_INTEGRATION_KIND)-integration-$(FSTAR_VERSION)
 PULSE_INTEGRATION_OBJ_DIR = obj/pulse$(PULSE_INTEGRATION_KIND)-integration-$(FSTAR_VERSION)
 PULSE_SHELL_FLAGS = -DISM_USE_PULSE_STREAM=1 -I migration/c $(if $(filter 1,$(PULSE_TABLE_ENABLED)),-DISM_USE_PULSE_TABLE=1) \
                     $(if $(filter 1,$(PULSE_RESPONSE_ENABLED)),-DISM_USE_PULSE_RESPONSE=1) \
                     $(if $(filter 1,$(PULSE_SEND_ENABLED)),-DISM_USE_PULSE_SEND=1) \
                     $(if $(filter 1,$(PULSE_WORKER_ENABLED)),-DISM_USE_PULSE_WORKER=1) \
-                    $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),-DISM_USE_PULSE_INGRESS=1)
+                    $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),-DISM_USE_PULSE_INGRESS=1) \
+                    $(if $(filter 1,$(PULSE_GUARDED_INGRESS_ENABLED)),-DISM_USE_PULSE_GUARDED_INGRESS=1)
 PULSE_SHELL_OBJECTS = $(PULSE_INTEGRATION_OBJ_DIR)/pulse_stream_adapter.o $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),$(CANDIDATE_INGRESS_ARCHIVE),$(CANDIDATE_STREAM_ARCHIVE)) \
                      $(if $(filter 1,$(PULSE_TABLE_ENABLED)),$(PULSE_INTEGRATION_OBJ_DIR)/pulse_table_adapter.o $(CANDIDATE_TABLE_ARCHIVE)) \
                      $(if $(filter 1,$(PULSE_RESPONSE_ENABLED)),$(PULSE_INTEGRATION_OBJ_DIR)/pulse_response_adapter.o $(CANDIDATE_RESPONSE_ARCHIVE)) \
@@ -491,6 +493,7 @@ ifeq ($(PULSE_SEND_ENABLED),1)
 	    -c shell/$$source.c -o $(PULSE_INTEGRATION_OBJ_DIR)/$$source.o || exit $$?; \
 	done
 	python3 migration/check_send_artifacts.py selection \
+	  $(if $(filter 1,$(PULSE_GUARDED_INGRESS_ENABLED)),--guarded-ingress) \
 	  --object $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o \
 	  --adapter $(PULSE_INTEGRATION_OBJ_DIR)/pulse_send_adapter.o \
 	  --transport $(PULSE_INTEGRATION_OBJ_DIR)/msquic_adapter.o \

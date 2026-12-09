@@ -43,6 +43,22 @@ ism_pulse_result __wrap_ism_pulse_ingress_fragment(ism_pulse_phase phase, uint64
   return result;
 }
 
+#if defined(ISM_USE_PULSE_GUARDED_INGRESS) && ISM_USE_PULSE_GUARDED_INGRESS
+uint32_t __real_ism_pulse_send_ingress(ism_pulse_send_session *, uint64_t,
+  uint8_t *, size_t, uint32_t, uint8_t, ism_pulse_phase *);
+uint32_t __wrap_ism_pulse_send_ingress(ism_pulse_send_session *session, uint64_t id,
+  uint8_t *input, size_t capacity, uint32_t length, uint8_t fin, ism_pulse_phase *out)
+{
+  CHECK(capacity <= sizeof input_copy);
+  if (length != 0) memcpy(input_copy, input, capacity);
+  ++calls;
+  if (fin) { ++fins; final_length = length; }
+  uint32_t result = __real_ism_pulse_send_ingress(session, id, input, capacity, length, fin, out);
+  if (length != 0) CHECK(memcmp(input_copy, input, capacity) == 0);
+  return result;
+}
+#endif
+
 static QUIC_STATUS QUIC_API submit(HQUIC stream, const QUIC_BUFFER *buffers,
   uint32_t count, QUIC_SEND_FLAGS flags, void *context)
 {

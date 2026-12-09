@@ -15,4 +15,11 @@ bool ism_pulse_shell_send_finish(ism_shell_connection *conn, ism_pulse_send_sess
                                ism_pulse_send_notification notification, bool dropped);
 bool ism_pulse_shell_send_dispose(ism_shell_connection *conn);
 
+#if defined(ISM_USE_PULSE_GUARDED_INGRESS) && ISM_USE_PULSE_GUARDED_INGRESS
+/* Serialize calls and retain all storage through the synchronous ingress operation. */
+bool ism_pulse_shell_send_check_input(ism_shell_connection *conn, uint8_t *input, uint32_t capacity);
+uint8_t ism_pulse_shell_send_ingress(ism_shell_connection *conn, uint64_t id,
+  uint8_t *input, uint32_t capacity, uint32_t len, bool fin);
+#endif
+
 #endif

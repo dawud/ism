@@ -1478,3 +1478,46 @@ The runtime's compatibility check remains a separate integration obligation.
 Truthful transport release, callback routing, namespace retirement, and the live-shell shadow mapping remain external obligations.
 This task adds no F* assumption, admission, or mock.
 Runtime selection and toolchain promotion remain separate tasks.
+
+## DR-0043: Select Guarded Ingress During Pending Sends
+
+**Status:** Accepted (2026-10-26).
+
+**Decision:** Add a seventh opt-in lane through `pulse-guarded-ingress-integration-check`.
+Require the combined ingress, worker, send, response, table, and stream selections.
+Use separate output directories and the `ISM_USE_PULSE_GUARDED_INGRESS` flag.
+Route pending data and FIN through `ism_pulse_send_ingress`.
+Retain the existing combined ingress path when no send is pending.
+
+Require matching table order, active IDs, message identities, capacities, and phases before pending operations.
+Copy only the successful ingress phase from the persistent session to the selected live context.
+Retain guarded open/close and exact reserved-context completion.
+Keep worker response creation deferred during pending sends.
+Reject inconsistent live/session metadata without repair or overwrite.
+
+Add send ABI version 3 with `ism_pulse_send_check_input`.
+This C operation checks full input ranges against session metadata, control storage, message arrays, and the full pending response.
+It reads metadata without reading or writing input bytes.
+Require this check before receive copies and before opening a stream for nonempty pending ingress.
+Retain queue, source, adapter, response, and send-buffer checks.
+The check establishes no F* ownership resource and remains trusted C.
+
+Preserve empty-FIN rejection when body counters are equal.
+For a pending send, reject before the generated call and preserve both phase copies.
+The idle path retains its earlier transition to Done.
+Thus rejection and bytes agree, but the pending branch retains the inconsistent phase instead of changing it to Done.
+This exception applies to inconsistent body states and does not claim full state equivalence for them.
+The MsQuic callback still reports a protocol error and requests connection shutdown.
+
+**Gates:** Require compiled references to the guarded adapter, neutral ingress operation, and input check.
+Reject direct calls from runtime objects to the generated guarded entry point.
+Retain the earlier selection guards for the six previous lanes.
+Require independent runtime dependency checks, observed ABI tests, differential checks, and live MsQuic exchange.
+Add the seventh lane to CI and retain its artifacts.
+
+**Trust and limits:** No F* proof, admission, or assumption changes.
+The new descriptor check and stricter live/session mapping remain unverified C.
+Tests use linker wrappers and a fake send callback to observe the real ABI.
+They do not replace the production ingress algorithm.
+Authentication, serialized access, truthful capacities, transport release, callback routing, and namespace retirement remain external obligations.
+Remaining M4 ports and M5 promotion remain open.

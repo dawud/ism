@@ -9,7 +9,8 @@ bool ism_pulse_shell_send_locked(const ism_shell_connection *conn, uint64_t id)
     (conn->send_pending && conn->send_descriptor.notification.stream_id == id);
 }
 
-/* The shadow owns send metadata. Unrelated shell phases can change outside that shadow. */
+/* The guarded path requires matching phases for every active context.
+ * Older paths permit unrelated live phases to differ from the session. */
 static bool correspondence(ism_shell_connection *conn, ism_pulse_table *wire)
 {
   ism_pulse_table current;
@@ -22,6 +23,12 @@ static bool correspondence(ism_shell_connection *conn, ism_pulse_table *wire)
     if (p != current.order[i] || wire->slots[i].message != current.slots[i].message ||
         wire->slots[i].message_capacity != current.slots[i].message_capacity ||
         (i < wire->count && wire->slots[p].id != current.slots[p].id)) return false;
+#if defined(ISM_USE_PULSE_GUARDED_INGRESS) && ISM_USE_PULSE_GUARDED_INGRESS
+    if (i < wire->count) {
+      ism_pulse_phase a = wire->slots[p].phase, b = current.slots[p].phase;
+      if (a.tag != b.tag || a.high != b.high || a.expected != b.expected || a.current != b.current) return false;
+    }
+#endif
   }
   uint32_t p = conn->send_descriptor.physical_slot;
   if (p >= ISM_SHELL_MAX_STREAMS) return false;
@@ -84,6 +91,43 @@ uint8_t ism_pulse_shell_send_close(ism_shell_connection *conn, uint64_t id)
   apply_order(conn, &wire);
   return 1;
 }
+
+#if defined(ISM_USE_PULSE_GUARDED_INGRESS) && ISM_USE_PULSE_GUARDED_INGRESS
+bool ism_pulse_shell_send_check_input(ism_shell_connection *conn, uint8_t *input, uint32_t capacity)
+{
+  ism_pulse_table wire;
+  return ism_pulse_send_abi_version() == ISM_PULSE_SEND_ABI_VERSION &&
+    correspondence(conn, &wire) &&
+    ism_response_disjoint(conn, sizeof *conn, input, capacity) &&
+    ism_pulse_send_check_input(conn->send_session, input, capacity) == ISM_PULSE_SEND_ACCEPTED;
+}
+
+uint8_t ism_pulse_shell_send_ingress(ism_shell_connection *conn, uint64_t id,
+  uint8_t *input, uint32_t capacity, uint32_t len, bool fin)
+{
+  ism_pulse_table wire;
+  if (ism_pulse_shell_send_locked(conn, id) || len > capacity ||
+      ism_pulse_send_abi_version() != ISM_PULSE_SEND_ABI_VERSION || !correspondence(conn, &wire) ||
+      (len != 0 && !ism_pulse_shell_send_check_input(conn, input, capacity))) return 3U;
+  ism_stream_context *target = ism_pulse_shell_send_open(conn, id);
+  if (target == NULL) return 3U;
+  /* Preserve both state copies when the compatibility guard rejects an inconsistent empty FIN. */
+  if (fin && len == 0 && target->sc_phase.tag == ISM_STREAM_BODY &&
+      target->sc_phase.case_ReadingMessage.fst == target->sc_phase.case_ReadingMessage.snd) return 3U;
+  ism_pulse_phase phase;
+  if (ism_pulse_send_ingress(conn->send_session, id, input, capacity, len, fin, &phase) != ISM_PULSE_SEND_ACCEPTED)
+    return 3U;
+  target->sc_phase = ism_pulse_phase_from_wire(phase);
+  switch (phase.tag) {
+    case ISM_PULSE_LENGTH:
+    case ISM_PULSE_LENGTH_HIGH: return 0U;
+    case ISM_PULSE_BODY: return 1U;
+    case ISM_PULSE_AWAITING_FIN: return 4U;
+    case ISM_PULSE_PROCESSING: return 2U;
+    default: return 3U;
+  }
+}
+#endif
 
 bool ism_pulse_shell_send_begin(ism_shell_connection *conn, uint8_t *data,
                               uint32_t capacity, uint32_t length, uint64_t id, bool fin)

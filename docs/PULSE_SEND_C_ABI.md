@@ -34,7 +34,8 @@ so linking existing candidate archives does not duplicate their exported APIs.
 
 DR-0042 adds the guarded ingress operation to send ABI version 2.
 The archive guard requires its generated and neutral exports and rejects exports of ingress helpers.
-The runtime still uses its existing ingress path and trusted shadow mapping.
+DR-0043 selects guarded ingress through send ABI version 3 in a seventh lane.
+The C mapping and input descriptor check remain trusted.
 
 ## Persistent ownership and borrowed storage
 
@@ -118,14 +119,15 @@ Numeric checks cannot establish actual C ownership or allocation liveness.
 The operation follows raw combined ingress semantics.
 An empty FIN can advance a body state whose current length already equals its expected length.
 The existing runtime rejects that inconsistent state through a separate compatibility check.
-The next integration task must preserve that behavior and resolve live-state correspondence.
-The current runtime does not call the new operation.
+See [the guarded ingress integration review](PULSE_GUARDED_INGRESS_INTEGRATION.md) for the pending-state compatibility exception.
+The seventh lane selects guarded ingress through its standalone C ABI.
+The sixth lane retains its earlier path.
 
 The send archive exports the guarded operation and its neutral adapter.
 Its bundled ingress helpers remain private, and proof helpers remain absent.
 The archive guard checks these conditions and the dependency allowlist.
-The runtime selection guard rejects premature calls to either guarded entry point.
-The manifest's format version remains 1, separate from send ABI version 2.
+The compiled selection check requires the guarded adapter, neutral ingress operation, and input check in the seventh lane.
+The manifest's format version remains 1, separate from send ABI version 3.
 Its hashes include the new regression source and changed extraction inputs.
 
 The regression source compiles once with direct generated comparisons and once with only neutral headers.
@@ -136,6 +138,23 @@ Invalid descriptor tests cover range overflow, capacity, alignment, FIN, and ove
 
 The direct comparisons check every context, table permutation, phase, and message byte.
 These tests supplement the proofs and C review. They do not prove the C adapter.
+
+## Input checks in ABI version 3
+
+DR-0043 adds `ism_pulse_send_check_input(session, input, capacity)`.
+It checks a proposed full input range without reading or writing its bytes.
+The range must be separate from session metadata, control storage, all message arrays, and the full pending response.
+A pending session returns ACCEPTED for a separate range or INVALID for an invalid descriptor.
+A NULL session returns INVALID, and an idle session returns REJECTED.
+
+The caller must supply a live session and truthful capacities.
+Zero capacity still requires a nonnull pointer with a valid numeric range.
+The new runtime lane calls this check before copying receive bytes.
+The check is trusted C and supplies no Pulse resource or authentication evidence.
+The runtime then calls the existing guarded ingress operation.
+The runtime mapping requires matching phases for every active context.
+
+See [the guarded ingress integration review](PULSE_GUARDED_INGRESS_INTEGRATION.md) for state correspondence and the empty-FIN exception.
 
 ## Allocation, failure and teardown review
 

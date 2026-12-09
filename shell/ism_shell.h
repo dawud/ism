@@ -5,6 +5,9 @@
 #include <stdint.h>
 
 #include "ism_shell_types.h"
+#if defined(ISM_USE_PULSE_GUARDED_INGRESS) && ISM_USE_PULSE_GUARDED_INGRESS && !ISM_USE_PULSE_INGRESS
+#error "Guarded ingress requires the combined ingress lane."
+#endif
 #if defined(ISM_USE_PULSE_INGRESS) && ISM_USE_PULSE_INGRESS && !ISM_USE_PULSE_WORKER
 #error "Combined ingress requires the Pulse worker lane."
 #endif

@@ -180,6 +180,13 @@ uint32_t ism_pulse_send_table_apply(ism_pulse_send_session *s, uint32_t operatio
   return closed ? 1U : 0U;
 }
 
+uint32_t ism_pulse_send_check_input(ism_pulse_send_session *s, uint8_t *input, size_t capacity)
+{
+  if (s == NULL) return ISM_PULSE_SEND_INVALID;
+  if (!pending(s)) return ISM_PULSE_SEND_REJECTED;
+  return separate_from_session(s, input, capacity) ? ISM_PULSE_SEND_ACCEPTED : ISM_PULSE_SEND_INVALID;
+}
+
 static ism_pulse_phase encode_phase(DNS_QUIC_StreamModel_stream_phase phase)
 {
   ism_pulse_phase out = {.tag = ISM_PULSE_DONE};

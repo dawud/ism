@@ -73,6 +73,11 @@ ism_msquic_runtime_copy_enqueue_and_dispatch(
         !ism_response_disjoint(runtime->ingress_buffer, capacity, adapter->response_buffer, adapter->response_capacity) ||
         !ism_response_disjoint(runtime->ingress_buffer, capacity, adapter->send_buffer, adapter->send_capacity))
       return false;
+#if defined(ISM_USE_PULSE_GUARDED_INGRESS) && ISM_USE_PULSE_GUARDED_INGRESS
+    if (adapter->connection.send_pending &&
+        !ism_pulse_shell_send_check_input(&adapter->connection, runtime->ingress_buffer, runtime->ingress_capacity))
+      return false;
+#endif
     memcpy(runtime->ingress_buffer, data, len);
   }
   bool accepted = ism_shell_event_queue_enqueue_authenticated_stream_fragment(queue, runtime->stream_id,

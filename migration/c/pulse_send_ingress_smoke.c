@@ -321,6 +321,12 @@ static void invalid_descriptors(void)
 {
   initialize(); start();
   ism_pulse_phase out = {.tag = 99}, untouched = out;
+  CHECK(ism_pulse_send_check_input(session, input, sizeof input) == ISM_PULSE_SEND_ACCEPTED);
+  CHECK(ism_pulse_send_check_input(NULL, input, sizeof input) == ISM_PULSE_SEND_INVALID);
+  CHECK(ism_pulse_send_check_input(session, (uint8_t *)session, 1) == ISM_PULSE_SEND_INVALID);
+  CHECK(ism_pulse_send_check_input(session, response + 128, 1) == ISM_PULSE_SEND_INVALID);
+  CHECK(ism_pulse_send_check_input(session, messages[0], 2) == ISM_PULSE_SEND_INVALID);
+  CHECK(ism_pulse_send_check_input(session, input, SIZE_MAX) == ISM_PULSE_SEND_INVALID);
   invalid(NULL, 1, 1, 0, &out);
   invalid(input, 0, 1, 0, &out);
   invalid(input, SIZE_MAX, 1, 0, &out);
@@ -351,13 +357,14 @@ static void invalid_descriptors(void)
   CHECK(out.tag == ISM_PULSE_LENGTH);
   correspondence();
   finish(0);
+  CHECK(ism_pulse_send_check_input(session, input, sizeof input) == ISM_PULSE_SEND_REJECTED);
   CHECK(ism_pulse_send_ingress(session, 0, input, sizeof input, 1, 0, &out) == ISM_PULSE_SEND_REJECTED);
   stop();
 }
 
 int main(void)
 {
-  CHECK(ism_pulse_send_abi_version() == 2);
+  CHECK(ism_pulse_send_abi_version() == 3);
   scenarios(); matrix(); invalid_descriptors();
   printf("Pulse guarded ingress: %u fragment and descriptor checks passed\n", cases);
   return 0;

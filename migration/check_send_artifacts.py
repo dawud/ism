@@ -29,8 +29,11 @@ SOURCES = (
     "migration/c/ism_pulse_send.h", "migration/c/ism_pulse_send.c",
     "migration/c/pulse_send_smoke.c", "migration/c/pulse_send_abi_smoke.c",
     "migration/c/pulse_send_ingress_smoke.c",
+    "migration/c/pulse_guarded_ingress_runtime_smoke.c", "migration/ingress.mk",
+    "migration/c/pulse_ingress_runtime_smoke.c",
     "migration/c/pulse_send_runtime_smoke.c", "migration/tests/test_checks.py",
     "shell/pulse_send_adapter.h", "shell/pulse_send_adapter.c",
+    "shell/pulse_stream_adapter.h", "shell/pulse_stream_adapter.c",
     "shell/ism_shell.h", "shell/ism_shell.c", "shell/pulse_table_adapter.h", "shell/pulse_table_adapter.c",
     "shell/msquic_adapter.h", "shell/msquic_adapter.c",
     "shell/ism_event_queue.h", "shell/ism_event_queue.c",
@@ -42,7 +45,8 @@ SOURCES = (
 PRODUCTS = ("DNS_Migration_PulseSend.c", "DNS_Migration_PulseSend.h",
             "DNS_Migration_PulseSend.o", "ism_pulse_send.o", "libism_pulse_send.a")
 MANIFEST = "send-manifest.json"
-GUARDED_INGRESS_EXPORTS = {"DNS_Migration_PulseSend_ingress_while_pending", "ism_pulse_send_ingress"}
+GUARDED_INGRESS_EXPORTS = {"DNS_Migration_PulseSend_ingress_while_pending", "ism_pulse_send_ingress",
+                         "ism_pulse_send_check_input"}
 
 
 def check_archive(directory):
@@ -77,9 +81,16 @@ def options():
     return dict(sources=SOURCES, products=PRODUCTS, manifest=MANIFEST, archive_check=check_archive)
 
 
-def check_selection(shell, adapter, transport, runtime, queue):
-    if GUARDED_INGRESS_EXPORTS & (shell | adapter | transport | runtime | queue):
+def check_selection(shell, adapter, transport, runtime, queue, guarded=False):
+    if not guarded and GUARDED_INGRESS_EXPORTS & (shell | adapter | transport | runtime | queue):
         raise ValueError("Runtime selection must exclude guarded ingress until integration review.")
+    if guarded:
+        if not {"ism_pulse_shell_send_ingress"} <= shell or \
+                not {"ism_pulse_send_ingress", "ism_pulse_send_check_input"} <= adapter or \
+                "ism_pulse_shell_send_check_input" not in runtime:
+            raise ValueError("Guarded ingress selection is incomplete.")
+        if "DNS_Migration_PulseSend_ingress_while_pending" in shell | adapter | transport | runtime | queue:
+            raise ValueError("Guarded ingress selection includes a generated entry point.")
     requirements = (
         (shell, {"ism_pulse_shell_send_find", "ism_pulse_shell_send_open",
                  "ism_pulse_shell_send_close", "ism_pulse_shell_send_locked"}),
@@ -109,13 +120,14 @@ def main():
     for name in ("object", "adapter", "transport", "runtime", "queue"):
         parser.add_argument("--" + name, type=Path)
     parser.add_argument("--cc", default="cc")
+    parser.add_argument("--guarded-ingress", action="store_true")
     args = parser.parse_args()
     try:
         if args.mode == "selection":
             objects = [getattr(args, name) for name in ("object", "adapter", "transport", "runtime", "queue")]
             if any(path is None for path in objects):
                 raise ValueError("All five selection objects are required")
-            check_selection(*(shared.undefined_symbols(path) for path in objects))
+            check_selection(*(shared.undefined_symbols(path) for path in objects), guarded=args.guarded_ingress)
             print("Pulse send selection passed")
             return 0
         if args.directory is None:

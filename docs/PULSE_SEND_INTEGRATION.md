@@ -4,6 +4,10 @@ DR-0030, reviewed 2026-10-09. This opt-in lane connects the [send ABI](PULSE_SEN
 It does not change the stable defaults, toolchain pins, or F* proof contracts.
 It is not an end-to-end ownership proof.
 
+DR-0043 adds a seventh lane through `pulse-guarded-ingress-integration-check`.
+That lane also routes pending ingress through the send session.
+Its stronger state checks and compatibility limits appear in [the guarded ingress integration review](PULSE_GUARDED_INGRESS_INTEGRATION.md).
+
 ## Selection and build
 
 First run `make candidate-check` in the pinned candidate image.

@@ -192,9 +192,11 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Add a persistent session operation with range checks and distinct guard results.
     Require direct C comparisons, neutral ABI tests, and artifact guards.
     See DR-0042 and [the send ABI review](PULSE_SEND_C_ABI.md).
-  - [ ] Integrate guarded ingress through an opt-in runtime path.
-    Resolve live-state correspondence and preserve the empty-FIN compatibility check.
-    Keep the runtime's shadow-state mapping trusted until its replacement passes the required gates.
+  - [x] Integrate guarded ingress through an opt-in runtime path.
+    Check active phase correspondence and input storage before receive copies.
+    Retain empty-FIN rejection with the documented inconsistent-state exception.
+    Require differential, callback, dependency, and live MsQuic checks.
+    See DR-0043 and [the guarded ingress integration review](PULSE_GUARDED_INGRESS_INTEGRATION.md).
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

@@ -125,7 +125,18 @@ It updates persistent phase metadata after ingress.
 Numeric checks do not prove C ownership, allocation liveness, or truthful capacities.
 
 The operation follows raw combined semantics.
-The existing runtime's empty-FIN compatibility check and live-shell shadow mapping remain separate integration obligations.
+DR-0043 selects the guarded operation in a seventh opt-in lane.
+The stricter C mapping checks all active phases and imports only a successful ingress phase.
+Send ABI version 3 adds a read-only range check before receive copies into reusable input storage.
+The check protects opaque session metadata, control storage, message arrays, and the complete pending response.
+It supplies no ownership resource.
+
+The pending compatibility guard rejects inconsistent empty FIN without changing either phase copy.
+The idle path retains its earlier Done transition.
+The error and byte effects agree, but those inconsistent states do not have full phase equivalence.
+The mapping, compatibility policy, descriptor checks, and all external transport obligations remain trusted.
+New tests use linker wrappers and a fake send callback only in test fixtures.
+No production mock, F* admission, or assumption changes.
 
 ## Operational assumptions
 

@@ -174,6 +174,9 @@ uint8_t ism_shell_on_authenticated_stream_fragment(ism_shell_connection *conn,
   /* Check the complete input range before opening or changing a stream. */
   if (len > capacity || ism_pulse_shell_send_locked(conn, stream_id) ||
       (len != 0 && !ism_response_disjoint(conn, sizeof *conn, data, capacity))) return 3U;
+#if defined(ISM_USE_PULSE_GUARDED_INGRESS) && ISM_USE_PULSE_GUARDED_INGRESS
+  if (conn->send_pending) return ism_pulse_shell_send_ingress(conn, stream_id, data, capacity, len, fin);
+#endif
   ism_stream_context *stream = ism_shell_open_stream(conn, stream_id);
   return stream == NULL ? 3U : ism_pulse_ingress_combined(stream, stream_id, data, capacity, len, fin);
 }
