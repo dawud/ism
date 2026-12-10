@@ -40,6 +40,19 @@ CANDIDATE_RESPONSE_FILES = src/transport/DNS.QUIC.ResponseModel.fst \
                            migration/DNS.Migration.PulseResponse.fst \
                            migration/DNS.Migration.PulseResponse.Tests.fst
 
+CANDIDATE_PARSER_FILES = $(filter-out src/protocol/DNS.Protocol.Parser.fst,$(PROTOCOL_FST_FILES)) \
+                         migration/DNS.Migration.PulseParser.fst \
+                         migration/DNS.Migration.PulseParser.Tests.fst
+
+.PHONY: candidate-parser-verify
+candidate-parser-verify: candidate-toolchain-check
+	@mkdir -p $(CANDIDATE_OBJ_DIR)/parser
+	@for f in $(CANDIDATE_PARSER_FILES); do \
+	  $(FSTAR_HOME)/bin/fstar.exe $(CANDIDATE_FSTAR_OPTS) \
+	    --odir $(CANDIDATE_OBJ_DIR)/parser --cache_dir $(CANDIDATE_OBJ_DIR)/parser \
+	    --include src/protocol $(addprefix --include ,$(PULSE_INCLUDE_DIRS)) $$f || exit $$?; \
+	done
+
 CANDIDATE_WORKER_FILES = src/concurrency/DNS.Worker.MinimalModel.fst \
                          src/concurrency/DNS.Worker.MinimalModel.Tests.fst \
                          src/concurrency/DNS.Worker.QuestionModel.fst \
@@ -306,7 +319,7 @@ migration-inventory-check:
 	@mkdir -p $(CANDIDATE_DIST_DIR)
 	python3 migration/check_inventory.py --verified $(ALL_FST_FILES) \
 	  --extracted $(EXTRACT_FST_FILES) \
-	  --candidate $(PULSE_PILOT_FST_FILES) $(CANDIDATE_STREAM_FILES) $(CANDIDATE_INGRESS_FILES) $(CANDIDATE_MULTIPLEXER_FILES) $(CANDIDATE_RESPONSE_FILES) $(CANDIDATE_SEND_FILES) $(CANDIDATE_WORKER_FILES) \
+	  --candidate $(PULSE_PILOT_FST_FILES) $(CANDIDATE_STREAM_FILES) $(CANDIDATE_INGRESS_FILES) $(CANDIDATE_MULTIPLEXER_FILES) $(CANDIDATE_RESPONSE_FILES) $(CANDIDATE_SEND_FILES) $(CANDIDATE_WORKER_FILES) $(CANDIDATE_PARSER_FILES) \
 	  --candidate-extracted $(PULSE_VALUE_PILOT_FST_FILE) \
 	    src/transport/DNS.QUIC.StreamModel.fst migration/DNS.Migration.PulseStream.fst \
 	    migration/DNS.Migration.PulseIngress.fst \
@@ -319,7 +332,7 @@ migration-inventory-check:
 	@mv $(CANDIDATE_DIST_DIR)/inventory.json.tmp $(CANDIDATE_DIST_DIR)/inventory.json
 	@echo "Migration inventory checked; see $(CANDIDATE_DIST_DIR)/inventory.json"
 
-candidate-verify: candidate-toolchain-check candidate-stream-verify candidate-ingress-verify candidate-multiplexer-verify candidate-response-verify candidate-send-verify candidate-worker-verify
+candidate-verify: candidate-parser-verify candidate-toolchain-check candidate-stream-verify candidate-ingress-verify candidate-multiplexer-verify candidate-response-verify candidate-send-verify candidate-worker-verify
 	$(MAKE) verify-pulse-pilot BUILD_LANE=$(CANDIDATE_LANE) \
 	  PULSE_PILOT_FSTAR_OPTS='--odir $(CANDIDATE_OBJ_DIR)/pulse-pilot \
 	    --cache_dir $(CANDIDATE_OBJ_DIR)/pulse-pilot $(CANDIDATE_FSTAR_OPTS) \

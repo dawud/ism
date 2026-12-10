@@ -1,6 +1,5 @@
 module DNS.Protocol
 
-open FStar.UInt16
 open DNS.Name
 
 (* Refinement types for 4-bit fields *)

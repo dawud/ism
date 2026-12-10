@@ -1,7 +1,5 @@
 module DNS.Protocol.OPT
 
-open FStar.UInt16
-open FStar.UInt8
 open FStar.Bytes
 module L = FStar.List.Tot
 module LPP = FStar.List.Pure.Properties
@@ -31,7 +29,7 @@ type opt_record = {
 let padding_option_code : FStar.UInt16.t = 12us
 
 let u16_from_be (hi:FStar.UInt8.t) (lo:FStar.UInt8.t) : FStar.UInt16.t =
-  FStar.UInt16.uint_to_t (Prims.op_Addition (Prims.op_Multiply (FStar.UInt8.v hi) 256) (FStar.UInt8.v lo))
+  FStar.UInt16.uint_to_t (FStar.Int.mul #64 (FStar.UInt8.v hi) 256 + FStar.UInt8.v lo)
 
 let u16_hi (n:FStar.UInt16.t) : FStar.UInt8.t =
   FStar.UInt8.uint_to_t (FStar.UInt16.v n / 256)
@@ -124,10 +122,29 @@ let serialize_opt_rr_bytes (opt:opt_record) : option (list FStar.UInt8.t) =
     opt.flags
     (serialize_edns_options_bytes opt.options)
 
+irreducible
+let bytes_of_payload (len:FStar.UInt32.t)
+  (data:list FStar.UInt8.t{L.length data == FStar.UInt32.v len})
+  : b:FStar.Bytes.lbytes (FStar.UInt32.v len){
+      b == FStar.Bytes.init len (fun i -> L.index data (FStar.UInt32.v i)) /\
+      (forall (i:nat{i < L.length data}). FStar.Bytes.index b i == L.index data i)} =
+  FStar.Bytes.init len (fun i -> L.index data (FStar.UInt32.v i))
+
+let lemma_payload_init (len:FStar.UInt32.t)
+  (data:list FStar.UInt8.t{L.length data == FStar.UInt32.v len})
+  : Lemma (bytes_of_payload len data ==
+      FStar.Bytes.init len (fun i -> L.index data (FStar.UInt32.v i))) =
+  let _ = bytes_of_payload len data in ()
+
+let lemma_payload_length (len:FStar.UInt32.t)
+  (data:list FStar.UInt8.t{L.length data == FStar.UInt32.v len})
+  : Lemma (FStar.Bytes.length (bytes_of_payload len data) == FStar.UInt32.v len)
+    [SMTPat (FStar.Bytes.length (bytes_of_payload len data))] = ()
+
 val parse_option_data_bytes :
   len:FStar.UInt16.t ->
   input:list FStar.UInt8.t ->
-  Tot (option (bytes * list FStar.UInt8.t))
+  Tot (option (FStar.Bytes.lbytes (FStar.UInt16.v len) & list FStar.UInt8.t))
 
 let parse_option_data_bytes len input =
   let n = FStar.UInt16.v len in
@@ -139,11 +156,11 @@ let parse_option_data_bytes len input =
     assert (L.length data == n);
     let n32 = FStar.UInt32.uint_to_t n in
     assert (FStar.UInt32.v n32 == n);
-    Some (FStar.Bytes.init n32 (fun i -> L.index data (FStar.UInt32.v i)), tail)
+    Some (bytes_of_payload n32 data, tail)
 
 val parse_edns_option_bytes :
   input:list FStar.UInt8.t ->
-  Tot (option (edns_option * list FStar.UInt8.t))
+  Tot (option (edns_option & list FStar.UInt8.t))
 
 let parse_edns_option_bytes input =
   if L.length input < 4 then

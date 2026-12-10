@@ -1,6 +1,5 @@
 module DNS.RCode
 
-open FStar.UInt16
 
 type rcode =
   | NoError    // 0: No Error

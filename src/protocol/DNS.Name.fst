@@ -1,6 +1,5 @@
 module DNS.Name
 
-open FStar.UInt8
 module L = FStar.List.Tot
 module LP = FStar.List.Tot.Properties
 module LPP = FStar.List.Pure.Properties
@@ -16,7 +15,7 @@ type qname = list label
    ASCII letters; arbitrary label octets are preserved. *)
 let fold_ascii (b:FStar.UInt8.t) : FStar.UInt8.t =
   if FStar.UInt8.v b >= 65 && FStar.UInt8.v b <= 90 then
-    FStar.UInt8.uint_to_t (Prims.op_Addition (FStar.UInt8.v b) 32)
+    FStar.UInt8.uint_to_t (FStar.UInt8.v b + 32)
   else b
 
 let rec canonical_bytes (bs:list FStar.UInt8.t)
@@ -50,8 +49,8 @@ let is_pointer (b: FStar.UInt8.t) : bool =
   FStar.UInt8.v b >= 192
 
 let pointer_offset (hi:FStar.UInt8.t{FStar.UInt8.v hi >= 192}) (lo:FStar.UInt8.t) : nat =
-  let hi_part = Prims.op_Subtraction (FStar.UInt8.v hi) 192 in
-  Prims.op_Addition (Prims.op_Multiply hi_part 256) (FStar.UInt8.v lo)
+  let hi_part = FStar.UInt8.v hi - 192 in
+  FStar.Int.mul #64 hi_part 256 + FStar.UInt8.v lo
 
 val suffix_at :
   offset:nat ->
@@ -67,7 +66,7 @@ let rec suffix_at offset input =
     | _ :: tl -> suffix_at (offset - 1) tl
 
 let take_label (len:nat{len >= 1 && len <= 63}) (rest:list FStar.UInt8.t{L.length rest >= len})
-  : (lbl:label{L.length lbl == len} * list FStar.UInt8.t)
+  : ((lbl:label{L.length lbl == len}) & list FStar.UInt8.t)
   =
   let (l_list, next_input) = L.splitAt len rest in
   LPP.splitAt_length len rest;
@@ -78,7 +77,7 @@ let rec dns_name_length (l: qname) : nat =
   | [] -> 1
   | hd :: tl -> L.length hd + 1 + dns_name_length tl
 
-type parsed_qname (remaining:nat) = (name:qname{dns_name_length name <= remaining} * list FStar.UInt8.t)
+type parsed_qname (remaining:nat) = ((name:qname{dns_name_length name <= remaining}) & list FStar.UInt8.t)
 
 (* EverParse-style combinator for a compressed name *)
 val parse_qname_bounded (fuel: nat) (remaining:nat) (input: list FStar.UInt8.t) :
@@ -111,7 +110,7 @@ let rec parse_qname_bounded fuel remaining input =
             | None -> None
 
 val parse_qname (fuel: nat) (input: list FStar.UInt8.t) :
-  Tot (option (qname * list FStar.UInt8.t)) (decreases fuel)
+  Tot (option (qname & list FStar.UInt8.t)) (decreases fuel)
 
 let parse_qname fuel input =
   match parse_qname_bounded fuel 255 input with
@@ -122,10 +121,10 @@ let parse_qname fuel input =
    walking DNS name fields. It never searches for name-shaped bytes in payloads.
    Pointer resolution below checks membership and strictly decreases its limit. *)
 let wire_u16 (hi:FStar.UInt8.t) (lo:FStar.UInt8.t) : nat =
-  Prims.op_Addition (Prims.op_Multiply (FStar.UInt8.v hi) 256) (FStar.UInt8.v lo)
+  FStar.Int.mul #64 (FStar.UInt8.v hi) 256 + FStar.UInt8.v lo
 
 let rec scan_wire_name (fuel:nat) (pos:nat) (input:list FStar.UInt8.t)
-  : Tot (option (list nat * nat * list FStar.UInt8.t)) (decreases fuel) =
+  : Tot (option (list nat & nat & list FStar.UInt8.t)) (decreases fuel) =
   if fuel = 0 then None else
   match input with
   | [] -> None
@@ -276,7 +275,7 @@ val parse_qname_compressed :
   original:list FStar.UInt8.t ->
   pointer_limit:nat ->
   input:list FStar.UInt8.t ->
-  Tot (option (qname * list FStar.UInt8.t)) (decreases fuel)
+  Tot (option (qname & list FStar.UInt8.t)) (decreases fuel)
 
 let parse_qname_compressed fuel original pointer_limit input =
   match parse_qname_compressed_bounded fuel 255 original (message_name_offsets original) pointer_limit input with

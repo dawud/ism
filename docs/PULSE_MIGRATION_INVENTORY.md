@@ -71,7 +71,10 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/concurrency/DNS.Worker.fst` | verify | Parser/serializer-based response construction, bounded copies and send preparation; loop discards descriptor, test-zone default | M4: port buffers, reuse pure models; production extraction is separate work |
 | `src/concurrency/DNS.Cache.Sharded.fst` | verify | First-shard sequential delegation; live tables; unit permission, weak wrapper postconditions and no locks | M4: preserve sequential preconditions; real sharding/concurrency remains separate |
 | `src/logic/DNS.Recursive.Cache.fst` | verify | `get_from_cache` equals first-slot model with TTL aging; insertion validates authority suffix/shape, saturated expiry and mutation footprint; trusted time | M4: retain pure TTL/policy lemmas and port buffer storage to Pulse |
-| `src/protocol/DNS.Protocol.Parser.fst` | verify+extract | Pure bounded parsing and contextual compression; accepted buffer packet equals parse of byte-exact snapshot; wrapper rejection can differ | M4: split reusable pure parser from Pulse buffer adapter; no new validator-equivalence claim |
+| `src/protocol/DNS.Protocol.Parser.fst` | verify+extract | The stable adapter reads an exact snapshot and calls the selected EverParse validator. | Stable buffer API and validator calls. |
+| `src/protocol/DNS.Protocol.ParserModel.fst` | verify+extract | Pure packet parsing, subset priority, and exact snapshot specification. | Shared by both toolchains. |
+| `migration/DNS.Migration.PulseParser.fst` | candidate-verify | The adapter preserves array ownership and returns the pure parse result after validator acceptance. | Proof with a caller-supplied validator. |
+| `migration/DNS.Migration.PulseParser.Tests.fst` | candidate-verify | Acceptance and rejection clients preserve all input bytes. | Candidate proof clients. |
 | `spec/DNS.Protocol.Parser.EverParseRuntime.fsti` | verify+extract | Trusted external boolean/code API with liveness/bounds but no validator success/failure semantics | M4: replace Low* buffer interface with explicit Pulse/C boundary; keep current trust debt |
 | `spec/Steel.Memory.fsti` | verify+extract | `pointer = buffer`, `vprop = unit`; trusted compatibility only, no concurrency guarantee | M4: remove after all callers migrate; never replace unit with an assumed concurrency theorem |
 | `spec/Steel.ST.Util.fsti` | verify+extract | Empty compatibility import through Steel.Memory | M4: remove only after caller/import review |
@@ -1562,3 +1565,14 @@ The pending empty-FIN exception preserves rejection and bytes but does not prese
 Authentication, exclusive access, truthful capacities, transport release, callback routing, and namespace retirement remain external obligations.
 The prose review retained the machine-readable `candidate-verify+extract` label despite the linter's synonym warning.
 Remaining M4 ports and M5 promotion remain open.
+
+## M4 parser buffer proof
+
+Both pinned toolchains checked all 280 regressions in `DNS.Protocol.Parser.Tests`.
+The candidate also checked the Pulse adapter and its two validator clients.
+The stable worker proof checked the exact response packet, including its answer payload.
+
+`make candidate-parser-verify` and `make migration-inventory-check` passed.
+The stable image passed `make verify extract c-compile-smoke c-link-smoke`.
+KaRaMeL reported garbage-collected list types. The C compiler reported a redefinition of `KRML_CHECK_SIZE`.
+The Pulse validator bridge and C extraction remain open under DR-0044.

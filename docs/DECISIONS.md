@@ -1521,3 +1521,17 @@ Tests use linker wrappers and a fake send callback to observe the real ABI.
 They do not replace the production ingress algorithm.
 Authentication, serialized access, truthful capacities, transport release, callback routing, and namespace retirement remain external obligations.
 Remaining M4 ports and M5 promotion remain open.
+
+## DR-0044: Share the DNS parser model with the Pulse buffer adapter
+
+Keep the byte parser, subset selection, and snapshot specification in `DNS.Protocol.ParserModel`.
+The stable adapter and the Pulse adapter use the same ordered selector.
+The stable adapter maps each selected kind to the existing EverParse check.
+The Pulse adapter takes a callback for the selected kind.
+Its contract relates the callback result to a decision on the exact input prefix and requires preservation of the entire array.
+
+Both adapters return `None` if the input falls outside the supported subsets or the validator rejects it.
+After validator acceptance, the parser returns the pure parser result, including possible rejection.
+The Pulse proof gives no semantic guarantee about an external validator.
+The candidate gate checks the parser and serializer regressions and the Pulse proof clients.
+Production use of the Pulse parser still requires a reviewed validator bridge and C extraction.

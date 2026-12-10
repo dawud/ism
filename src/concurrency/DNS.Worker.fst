@@ -53,28 +53,36 @@ let build_worker_response_bytes_from_buffer root request_buffer request_len =
   | None -> None
 
 #push-options "--fuel 8 --ifuel 4"
+private let exact_response_packet = { Z.exact_question_request with
+  header = { Z.exact_question_request.header with
+    flags = PARSE.uint16_to_flags 0x8100us; ancount = 1us };
+  answers = [Z.exact_record] }
+
+private let exact_name_bytes = SER.serialize_qname_labels Z.exact_record.name
+private let exact_question_bytes = L.append exact_name_bytes [0uy;1uy;0uy;1uy]
+private let exact_record_bytes =
+  L.append exact_name_bytes [0uy;1uy;0uy;1uy;0uy;0uy;0uy;60uy;0uy;4uy;127uy;0uy;0uy;1uy]
+
 let worker_exact_response_bytes_serialize_test =
   let rr = Z.exact_record in
-  let packet = { Z.exact_question_request with
-    header = { Z.exact_question_request.header with
-      flags = PARSE.uint16_to_flags 0x8100us; ancount = 1us };
-    answers = [rr] } in
   let payload = [127uy;0uy;0uy;1uy] in
-  let name = SER.serialize_qname_labels rr.name in
-  let qs = L.append name [0uy;1uy;0uy;1uy] in
-  let rs = L.append name [0uy;1uy;0uy;1uy;0uy;0uy;0uy;60uy;0uy;4uy;127uy;0uy;0uy;1uy] in
   assert_norm (DNS.Protocol.OPT.bytes_to_list rr.rdata == payload);
   SER.lemma_record_payload_serialization rr payload;
-  assert_norm (SER.serialize_resource_record_fields_bytes rr.name A 1us 60ul payload == Some rs);
-  assert (SER.serialize_resource_record_bytes rr == Some rs);
-  assert_norm (L.append rs [] == rs);
-  assert (SER.serialize_resource_records_bytes packet.answers == Some rs);
-  assert_norm (SER.serialize_questions_bytes packet.questions == Some qs);
+  assert_norm (SER.serialize_resource_record_fields_bytes rr.name A 1us 60ul payload == Some exact_record_bytes);
+  assert (SER.serialize_resource_record_bytes rr == Some exact_record_bytes);
+  assert_norm (L.append exact_record_bytes [] == exact_record_bytes);
+  assert (SER.serialize_resource_records_bytes exact_response_packet.answers == Some exact_record_bytes);
+  assert_norm (SER.serialize_questions_bytes exact_response_packet.questions == Some exact_question_bytes);
   assert_norm (Z.build_authoritative_response_packet Z.wildcard_test_root
-    Z.exact_question_request == Some packet);
-  assert_norm (PARSE.parse_dns_packet_bytes (L.append (SER.serialize_header_bytes packet.header)
-    (L.append qs rs)) == Some packet);
-  SER.lemma_checked_packet_serialization packet qs rs [] [];
+    Z.exact_question_request == Some exact_response_packet);
+  let parsed_data = DNS.Protocol.OPT.bytes_of_payload 4ul [127uy;0uy;0uy;1uy] in
+  DNS.Protocol.OPT.lemma_payload_init 4ul [127uy;0uy;0uy;1uy];
+  assert (parsed_data == Z.loopback_a_rdata);
+  assert_norm (PARSE.parse_dns_packet_bytes (L.append (SER.serialize_header_bytes exact_response_packet.header)
+    (L.append exact_question_bytes exact_record_bytes)) ==
+      Some { exact_response_packet with
+        answers = [{Z.exact_record with rdata = DNS.Protocol.OPT.bytes_of_payload 4ul [127uy;0uy;0uy;1uy]}] });
+  SER.lemma_checked_packet_serialization exact_response_packet exact_question_bytes exact_record_bytes [] [];
   assert (Some? (build_worker_response_bytes Z.wildcard_test_root Z.exact_question_request))
 #pop-options
 

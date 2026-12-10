@@ -1,10 +1,9 @@
 module DNS.Protocol.Parser.Tests
 
-open FStar.UInt16
 module L = FStar.List.Tot
 
 open DNS.Protocol
-open DNS.Protocol.Parser
+open DNS.Protocol.ParserModel
 open DNS.Protocol.Parser.EverParseBoundary
 module OPT = DNS.Protocol.OPT
 module RC = DNS.RCode
@@ -292,27 +291,28 @@ let result_success_response_builder_test =
         p.additionals == []
     | None -> false)
 
-#push-options "--split_queries always"
-let result_success_response_serialize_test =
-  let packet = { valid_single_question_dns_packet with
+let success_packet = { valid_single_question_dns_packet with
     header = { valid_single_question_dns_packet.header with
       flags = uint16_to_flags 0x8100us; ancount = 1us };
-    answers = [result_response_answer] } in
-  let qs = [0uy;0uy;1uy;0uy;1uy] in
-  let rs = [0uy;0uy;13uy;0uy;1uy;0uy;0uy;0uy;60uy;0uy;0uy] in
+    answers = [result_response_answer] }
+
+let success_questions = [0uy;0uy;1uy;0uy;1uy]
+
+let success_answers = [0uy;0uy;13uy;0uy;1uy;0uy;0uy;0uy;60uy;0uy;0uy]
+
+let result_success_response_serialize_test =
   SER.lemma_record_payload_serialization result_response_answer [];
-  assert_norm (SER.serialize_resource_record_fields_bytes [] HINFO 1us 60ul [] == Some rs);
-  assert (SER.serialize_resource_record_bytes result_response_answer == Some rs);
-  assert (SER.serialize_resource_records_bytes packet.answers == Some rs);
-  assert_norm (SER.serialize_questions_bytes packet.questions == Some qs);
+  assert_norm (SER.serialize_resource_record_fields_bytes [] HINFO 1us 60ul [] == Some success_answers);
+  assert (SER.serialize_resource_record_bytes result_response_answer == Some success_answers);
+  assert (SER.serialize_resource_records_bytes success_packet.answers == Some success_answers);
+  assert_norm (SER.serialize_questions_bytes success_packet.questions == Some success_questions);
   assert_norm (SER.build_result_response_packet valid_single_question_dns_packet
-    (RC.Success [result_response_answer]) == Some packet);
-  assert_norm (parse_dns_packet_bytes (L.append (SER.serialize_header_bytes packet.header)
-    (L.append qs rs)) == Some packet);
-  SER.lemma_checked_packet_serialization packet qs rs [] [];
+    (RC.Success [result_response_answer]) == Some success_packet);
+  assert_norm (parse_dns_packet_bytes (L.append (SER.serialize_header_bytes success_packet.header)
+    (L.append success_questions success_answers)) == Some success_packet);
+  SER.lemma_checked_packet_serialization success_packet success_questions success_answers [] [];
   assert (Some? (SER.serialize_result_response_bytes
     valid_single_question_dns_packet (RC.Success [result_response_answer])))
-#pop-options
 
 let result_error_response_parse_packet_test =
   assert_norm (
@@ -377,8 +377,14 @@ let serialized_a_answer_response : list FStar.UInt8.t =
     })
     serialized_a_answer_bytes
 
+module T = FStar.Tactics.V2
+let check_payload () : T.Tac unit =
+  T.compute ();
+  T.l_to_r [`OPT.lemma_payload_length];
+  T.trivial ()
+
 let serialized_a_answer_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes serialized_a_answer_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -388,7 +394,7 @@ let serialized_a_answer_parse_packet_test =
              rr.rdlen == 4us /\
              FStar.Bytes.length rr.rdata == 4
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let valid_two_question_dns_query : list FStar.UInt8.t =
   [
@@ -560,7 +566,7 @@ let serialized_padding_opt_response_bytes_test =
                ])
 
 let serialized_padding_opt_response_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes serialized_padding_opt_response_bytes with
     | Some p ->
         L.length p.additionals == 1 /\
@@ -570,7 +576,7 @@ let serialized_padding_opt_response_parse_packet_test =
              rr.rdlen == 8us /\
              FStar.Bytes.length rr.rdata == 8
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let serialized_single_question_packet_bytes : list FStar.UInt8.t =
   match SER.serialize_dns_packet_bytes valid_single_question_dns_packet with
@@ -609,20 +615,19 @@ let serialized_unknown_answer_packet : dns_packet =
     additionals = [];
   }
 
-#push-options "--split_queries always"
+let unknown_answer_wire = [0uy;0xfduy;0xe8uy;0uy;1uy;0uy;0uy;0uy;60uy;0uy;0uy]
+
 let serialized_unknown_answer_packet_serialize_test =
-  let packet = serialized_unknown_answer_packet in
-  let rr = L.hd packet.answers in
-  let rs = [0uy;0xfduy;0xe8uy;0uy;1uy;0uy;0uy;0uy;60uy;0uy;0uy] in
+  let rr = L.hd serialized_unknown_answer_packet.answers in
   SER.lemma_record_payload_serialization rr [];
-  assert_norm (SER.serialize_resource_record_fields_bytes [] (UNKNOWN 65000us) 1us 60ul [] == Some rs);
-  assert (SER.serialize_resource_record_bytes rr == Some rs);
-  assert_norm (L.append rs [] == rs);
-  assert (SER.serialize_resource_records_bytes packet.answers == Some rs);
-  assert_norm (parse_dns_packet_bytes (L.append (SER.serialize_header_bytes packet.header) rs) == Some packet);
-  SER.lemma_checked_packet_serialization packet [] rs [] [];
-  assert (Some? (SER.serialize_dns_packet_bytes packet))
-#pop-options
+  assert_norm (SER.serialize_resource_record_fields_bytes [] (UNKNOWN 65000us) 1us 60ul [] == Some unknown_answer_wire);
+  assert (SER.serialize_resource_record_bytes rr == Some unknown_answer_wire);
+  assert_norm (L.append unknown_answer_wire [] == unknown_answer_wire);
+  assert (SER.serialize_resource_records_bytes serialized_unknown_answer_packet.answers == Some unknown_answer_wire);
+  assert_norm (parse_dns_packet_bytes (L.append (SER.serialize_header_bytes serialized_unknown_answer_packet.header) unknown_answer_wire) == Some serialized_unknown_answer_packet);
+  assert_norm (SER.header_counts_match serialized_unknown_answer_packet);
+  SER.lemma_checked_packet_serialization serialized_unknown_answer_packet [] unknown_answer_wire [] [];
+  assert (Some? (SER.serialize_dns_packet_bytes serialized_unknown_answer_packet))
 
 let serialized_padding_opt_packet : dns_packet =
   {
@@ -642,20 +647,19 @@ let serialized_padding_opt_packet : dns_packet =
     ];
   }
 
-#push-options "--split_queries always"
+let empty_opt_wire = [0uy;0uy;41uy;4uy;0xd0uy;0uy;0uy;0uy;0uy;0uy;0uy]
+
 let serialized_empty_opt_packet_serialize_test =
-  let packet = serialized_padding_opt_packet in
-  let rr = L.hd packet.additionals in
-  let rs = [0uy;0uy;41uy;4uy;0xd0uy;0uy;0uy;0uy;0uy;0uy;0uy] in
+  let rr = L.hd serialized_padding_opt_packet.additionals in
   SER.lemma_record_payload_serialization rr [];
-  assert_norm (SER.serialize_resource_record_fields_bytes [] OPT 1232us 0ul [] == Some rs);
-  assert (SER.serialize_resource_record_bytes rr == Some rs);
-  assert_norm (L.append rs [] == rs);
-  assert (SER.serialize_resource_records_bytes packet.additionals == Some rs);
-  assert_norm (parse_dns_packet_bytes (L.append (SER.serialize_header_bytes packet.header) rs) == Some packet);
-  SER.lemma_checked_packet_serialization packet [] [] [] rs;
-  assert (Some? (SER.serialize_dns_packet_bytes packet))
-#pop-options
+  assert_norm (SER.serialize_resource_record_fields_bytes [] OPT 1232us 0ul [] == Some empty_opt_wire);
+  assert (SER.serialize_resource_record_bytes rr == Some empty_opt_wire);
+  assert_norm (L.append empty_opt_wire [] == empty_opt_wire);
+  assert (SER.serialize_resource_records_bytes serialized_padding_opt_packet.additionals == Some empty_opt_wire);
+  assert_norm (parse_dns_packet_bytes (L.append (SER.serialize_header_bytes serialized_padding_opt_packet.header) empty_opt_wire) == Some serialized_padding_opt_packet);
+  assert_norm (SER.header_counts_match serialized_padding_opt_packet);
+  SER.lemma_checked_packet_serialization serialized_padding_opt_packet [] [] [] empty_opt_wire;
+  assert (Some? (SER.serialize_dns_packet_bytes serialized_padding_opt_packet))
 
 let mismatched_count_packet : dns_packet =
   {
@@ -871,7 +875,7 @@ let valid_single_answer_dns_response : list FStar.UInt8.t =
   ]
 
 let valid_single_answer_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes valid_single_answer_dns_response with
     | Some p ->
         p.header.ancount == 1us /\
@@ -884,7 +888,7 @@ let valid_single_answer_parse_packet_test =
              rr.rdlen == 4us /\
              FStar.Bytes.length rr.rdata == 4
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_single_answer_rr_gate_accepts_valid_single_answer_test =
   assert_norm (
@@ -911,7 +915,7 @@ let valid_compressed_answer_name_dns_response : list FStar.UInt8.t =
   ]
 
 let valid_compressed_answer_name_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes valid_compressed_answer_name_dns_response with
     | Some p ->
         p.header.ancount == 1us /\
@@ -923,7 +927,7 @@ let valid_compressed_answer_name_parse_packet_test =
              rr.rdlen == 4us /\
              FStar.Bytes.length rr.rdata == 4
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_compressed_answer_name_gate_accepts_valid_test =
   assert_norm (
@@ -952,7 +956,7 @@ let valid_compressed_answer_name_suffix_dns_response : list FStar.UInt8.t =
   ]
 
 let valid_compressed_answer_name_suffix_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes valid_compressed_answer_name_suffix_dns_response with
     | Some p ->
         p.header.ancount == 1us /\
@@ -964,7 +968,7 @@ let valid_compressed_answer_name_suffix_parse_packet_test =
              rr.rdlen == 4us /\
              FStar.Bytes.length rr.rdata == 4
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_compressed_answer_name_gate_accepts_suffix_pointer_test =
   assert_norm (
@@ -1048,7 +1052,7 @@ let valid_aaaa_answer_dns_response : list FStar.UInt8.t =
   ]
 
 let valid_aaaa_answer_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes valid_aaaa_answer_dns_response with
     | Some p ->
         p.header.ancount == 1us /\
@@ -1061,7 +1065,7 @@ let valid_aaaa_answer_parse_packet_test =
              rr.rdlen == 16us /\
              FStar.Bytes.length rr.rdata == 16
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_aaaa_answer_gate_accepts_valid_aaaa_test =
   assert_norm (
@@ -1127,7 +1131,7 @@ let unknown_rr_type_dns_response : list FStar.UInt8.t =
   ]
 
 let unknown_rr_type_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes unknown_rr_type_dns_response with
     | Some p ->
         L.length p.questions == 0 /\
@@ -1138,7 +1142,7 @@ let unknown_rr_type_parse_packet_test =
              rr.rdlen == 2us /\
              FStar.Bytes.length rr.rdata == 2
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let invalid_a_rdata_length_dns_response : list FStar.UInt8.t =
   [
@@ -1302,7 +1306,7 @@ let edns0_padding_option_dns_query : list FStar.UInt8.t =
   ]
 
 let edns0_padding_option_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes edns0_padding_option_dns_query with
     | Some p ->
         L.length p.additionals == 1 /\
@@ -1312,7 +1316,7 @@ let edns0_padding_option_parse_packet_test =
              rr.rdlen == 8us /\
              FStar.Bytes.length rr.rdata == 8
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_edns0_opt_gate_accepts_padding_option_test =
   assert_norm (
@@ -1348,13 +1352,13 @@ let generated_edns0_opt_gate_accepts_unknown_option_test =
       edns0_unknown_option_dns_query == true)
 
 let edns0_unknown_option_preserved_test =
-  assert_norm (
+  assert (
     match OPT.parse_edns_options_bytes 6 [0xfduy; 0xe8uy; 0x00uy; 0x02uy; 0xabuy; 0xcduy] with
     | Some (opt :: []) ->
         opt.code == 65000us /\
         opt.len == 2us /\
         FStar.Bytes.length opt.data == 2
-    | _ -> false)
+    | _ -> false) by (check_payload ())
 
 let serialized_unknown_edns_option_bytes : list FStar.UInt8.t =
   let opt:OPT.edns_option = {
@@ -1369,13 +1373,16 @@ let serialized_unknown_edns_option_bytes_test =
                [0xfduy; 0xe8uy; 0x00uy; 0x00uy])
 
 let serialized_unknown_edns_option_roundtrip_test =
-  assert_norm (
-    match OPT.parse_edns_options_bytes 4 serialized_unknown_edns_option_bytes with
+  assert_norm (serialized_unknown_edns_option_bytes == [0xfduy; 0xe8uy; 0uy; 0uy]);
+  assert (
+    match OPT.parse_edns_options_bytes 4 [0xfduy; 0xe8uy; 0uy; 0uy] with
     | Some (opt :: []) ->
         opt.code == 65000us /\
         opt.len == 0us /\
         FStar.Bytes.length opt.data == 0
-    | _ -> false)
+    | _ -> false) by (check_payload ());
+  assert (OPT.parse_edns_options_bytes 4 serialized_unknown_edns_option_bytes ==
+          OPT.parse_edns_options_bytes 4 [0xfduy; 0xe8uy; 0uy; 0uy])
 
 let serialized_padding_option_for_block_bytes : list FStar.UInt8.t =
   match OPT.serialize_padding_option_for_block 10ul 16ul with
@@ -1427,7 +1434,7 @@ let serialized_padding_opt_dns_query : list FStar.UInt8.t =
   ] serialized_padding_opt_rr_bytes
 
 let serialized_padding_opt_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes serialized_padding_opt_dns_query with
     | Some p ->
         L.length p.additionals == 1 /\
@@ -1437,7 +1444,7 @@ let serialized_padding_opt_parse_packet_test =
              rr.rdlen == 8us /\
              FStar.Bytes.length rr.rdata == 8
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_edns0_opt_gate_accepts_serialized_padding_test =
   assert_norm (
@@ -1514,7 +1521,7 @@ let valid_cname_rdata_dns_response : list FStar.UInt8.t =
   ]
 
 let valid_cname_rdata_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes valid_cname_rdata_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -1524,7 +1531,7 @@ let valid_cname_rdata_parse_packet_test =
              rr.rdlen == 7us /\
              FStar.Bytes.length rr.rdata == 7
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_name_rdata_answer_gate_accepts_valid_cname_test =
   assert_norm (
@@ -1605,7 +1612,7 @@ let compressed_name_rdata_dns_response : list FStar.UInt8.t =
   ]
 
 let compressed_name_rdata_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes compressed_name_rdata_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -1615,7 +1622,7 @@ let compressed_name_rdata_parse_packet_test =
              rr.rdlen == 2us /\
              FStar.Bytes.length rr.rdata == 2
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_name_rdata_answer_gate_skips_compressed_name_test =
   assert_norm (
@@ -1649,7 +1656,7 @@ let compressed_name_rdata_suffix_dns_response : list FStar.UInt8.t =
   ]
 
 let compressed_name_rdata_suffix_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes compressed_name_rdata_suffix_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -1659,7 +1666,7 @@ let compressed_name_rdata_suffix_parse_packet_test =
              rr.rdlen == 2us /\
              FStar.Bytes.length rr.rdata == 2
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_compressed_name_rdata_gate_accepts_suffix_pointer_test =
   assert_norm (
@@ -1741,7 +1748,7 @@ let valid_mx_rdata_dns_response : list FStar.UInt8.t =
   ]
 
 let valid_mx_rdata_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes valid_mx_rdata_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -1751,7 +1758,7 @@ let valid_mx_rdata_parse_packet_test =
              rr.rdlen == 8us /\
              FStar.Bytes.length rr.rdata == 8
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_mx_answer_gate_accepts_valid_mx_test =
   assert_norm (
@@ -1862,7 +1869,7 @@ let compressed_mx_exchange_dns_response : list FStar.UInt8.t =
   ]
 
 let compressed_mx_exchange_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes compressed_mx_exchange_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -1872,7 +1879,7 @@ let compressed_mx_exchange_parse_packet_test =
              rr.rdlen == 4us /\
              FStar.Bytes.length rr.rdata == 4
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_mx_answer_gate_skips_compressed_exchange_test =
   assert_norm (
@@ -1907,7 +1914,7 @@ let compressed_mx_exchange_suffix_dns_response : list FStar.UInt8.t =
   ]
 
 let compressed_mx_exchange_suffix_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes compressed_mx_exchange_suffix_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -1917,7 +1924,7 @@ let compressed_mx_exchange_suffix_parse_packet_test =
              rr.rdlen == 4us /\
              FStar.Bytes.length rr.rdata == 4
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_compressed_mx_gate_accepts_suffix_pointer_test =
   assert_norm (
@@ -2006,7 +2013,7 @@ let valid_soa_rdata_dns_response : list FStar.UInt8.t =
   ]
 
 let valid_soa_rdata_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes valid_soa_rdata_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -2016,7 +2023,7 @@ let valid_soa_rdata_parse_packet_test =
              rr.rdlen == 30us /\
              FStar.Bytes.length rr.rdata == 30
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_soa_answer_gate_accepts_valid_soa_test =
   assert_norm (
@@ -2110,7 +2117,7 @@ let compressed_soa_mname_dns_response : list FStar.UInt8.t =
   ]
 
 let compressed_soa_mname_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes compressed_soa_mname_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -2120,7 +2127,7 @@ let compressed_soa_mname_parse_packet_test =
              rr.rdlen == 23us /\
              FStar.Bytes.length rr.rdata == 23
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_soa_answer_gate_skips_compressed_mname_test =
   assert_norm (
@@ -2158,7 +2165,7 @@ let compressed_soa_rname_dns_response : list FStar.UInt8.t =
   ]
 
 let compressed_soa_rname_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes compressed_soa_rname_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -2168,7 +2175,7 @@ let compressed_soa_rname_parse_packet_test =
              rr.rdlen == 23us /\
              FStar.Bytes.length rr.rdata == 23
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_soa_answer_gate_skips_compressed_rname_test =
   assert_norm (
@@ -2208,7 +2215,7 @@ let compressed_soa_mname_suffix_dns_response : list FStar.UInt8.t =
   ]
 
 let compressed_soa_mname_suffix_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes compressed_soa_mname_suffix_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -2218,7 +2225,7 @@ let compressed_soa_mname_suffix_parse_packet_test =
              rr.rdlen == 23us /\
              FStar.Bytes.length rr.rdata == 23
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_compressed_soa_gate_accepts_mname_suffix_pointer_test =
   assert_norm (
@@ -2253,7 +2260,7 @@ let compressed_soa_rname_suffix_dns_response : list FStar.UInt8.t =
   ]
 
 let compressed_soa_rname_suffix_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes compressed_soa_rname_suffix_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -2263,7 +2270,7 @@ let compressed_soa_rname_suffix_parse_packet_test =
              rr.rdlen == 23us /\
              FStar.Bytes.length rr.rdata == 23
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_compressed_soa_gate_accepts_rname_suffix_pointer_test =
   assert_norm (
@@ -2296,7 +2303,7 @@ let compressed_both_soa_names_dns_response : list FStar.UInt8.t =
   ]
 
 let compressed_both_soa_names_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes compressed_both_soa_names_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -2306,7 +2313,7 @@ let compressed_both_soa_names_parse_packet_test =
              rr.rdlen == 24us /\
              FStar.Bytes.length rr.rdata == 24
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_compressed_soa_gate_skips_both_names_test =
   assert_norm (
@@ -2346,7 +2353,7 @@ let compressed_both_soa_names_suffix_dns_response : list FStar.UInt8.t =
   ]
 
 let compressed_both_soa_names_suffix_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes compressed_both_soa_names_suffix_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -2356,7 +2363,7 @@ let compressed_both_soa_names_suffix_parse_packet_test =
              rr.rdlen == 24us /\
              FStar.Bytes.length rr.rdata == 24
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_compressed_both_soa_gate_accepts_suffix_pointers_test =
   assert_norm (
@@ -2516,7 +2523,7 @@ let valid_txt_rdata_dns_response : list FStar.UInt8.t =
   ]
 
 let valid_txt_rdata_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes valid_txt_rdata_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -2526,7 +2533,7 @@ let valid_txt_rdata_parse_packet_test =
              rr.rdlen == 8us /\
              FStar.Bytes.length rr.rdata == 8
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let empty_txt_string_rdata_dns_response : list FStar.UInt8.t =
   [
@@ -2548,7 +2555,7 @@ let empty_txt_string_rdata_dns_response : list FStar.UInt8.t =
   ]
 
 let empty_txt_string_rdata_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes empty_txt_string_rdata_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -2558,7 +2565,7 @@ let empty_txt_string_rdata_parse_packet_test =
              rr.rdlen == 1us /\
              FStar.Bytes.length rr.rdata == 1
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let zero_length_txt_rdata_dns_response : list FStar.UInt8.t =
   [
@@ -2646,7 +2653,7 @@ let valid_srv_rdata_dns_response : list FStar.UInt8.t =
   ]
 
 let valid_srv_rdata_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes valid_srv_rdata_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -2656,7 +2663,7 @@ let valid_srv_rdata_parse_packet_test =
              rr.rdlen == 11us /\
              FStar.Bytes.length rr.rdata == 11
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let truncated_srv_fixed_dns_response : list FStar.UInt8.t =
   [
@@ -2755,7 +2762,7 @@ let compressed_srv_target_dns_response : list FStar.UInt8.t =
   ]
 
 let compressed_srv_target_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes compressed_srv_target_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -2765,7 +2772,7 @@ let compressed_srv_target_parse_packet_test =
              rr.rdlen == 8us /\
              FStar.Bytes.length rr.rdata == 8
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_srv_answer_gate_accepts_valid_srv_test =
   assert_norm (
@@ -2822,7 +2829,7 @@ let compressed_srv_target_suffix_dns_response : list FStar.UInt8.t =
   ]
 
 let compressed_srv_target_suffix_parse_packet_test =
-  assert_norm (
+  assert (
     match parse_dns_packet_bytes compressed_srv_target_suffix_dns_response with
     | Some p ->
         L.length p.answers == 1 /\
@@ -2832,7 +2839,7 @@ let compressed_srv_target_suffix_parse_packet_test =
              rr.rdlen == 8us /\
              FStar.Bytes.length rr.rdata == 8
          | _ -> false)
-    | None -> false)
+    | None -> false) by (check_payload ())
 
 let generated_compressed_srv_gate_accepts_suffix_pointer_test =
   assert_norm (

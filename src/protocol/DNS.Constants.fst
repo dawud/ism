@@ -1,6 +1,5 @@
 module DNS.Constants
 
-open FStar.UInt16
 open DNS.Protocol
 
 (* Mapping from Sum Type to Wire Format (Serialization) *)

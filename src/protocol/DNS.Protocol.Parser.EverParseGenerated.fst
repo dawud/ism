@@ -5,7 +5,7 @@ module DNS.Protocol.Parser.EverParseGenerated
    the external generated C validator's success/failure semantics. *)
 
 open DNS.Protocol
-open DNS.Protocol.Parser
+open DNS.Protocol.ParserModel
 module L = FStar.List.Tot
 
 type generated_parse_status =

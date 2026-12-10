@@ -1,7 +1,7 @@
 module DNS.Protocol.Parser.EverParseBoundary
 
 open DNS.Protocol
-open DNS.Protocol.Parser
+open DNS.Protocol.ParserModel
 open DNS.Protocol.Parser.EverParseGenerated
 
 type parser_backend =

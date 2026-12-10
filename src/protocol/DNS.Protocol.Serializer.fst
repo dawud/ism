@@ -6,7 +6,7 @@ module L = FStar.List.Tot
 module N = DNS.Name
 module OPT = DNS.Protocol.OPT
 module R = DNS.RCode
-module P = DNS.Protocol.Parser
+module P = DNS.Protocol.ParserModel
 
 let u16_hi (n:FStar.UInt16.t) : FStar.UInt8.t =
   FStar.UInt8.uint_to_t (FStar.UInt16.v n / 256)
@@ -29,7 +29,7 @@ let u32_b3 (n:FStar.UInt32.t) : FStar.UInt8.t =
 let flags_to_u16 (flags:dns_flags) : FStar.UInt16.t =
   FStar.UInt16.uint_to_t (
     (if flags.qr then 32768 else 0) +
-    (Prims.op_Multiply (FStar.UInt16.v flags.opcode) 2048) +
+    (FStar.Int.mul #64 (FStar.UInt16.v flags.opcode) 2048) +
     (if flags.aa then 1024 else 0) +
     (if flags.tc then 512 else 0) +
     (if flags.rd then 256 else 0) +
