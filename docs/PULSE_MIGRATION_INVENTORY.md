@@ -73,7 +73,10 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/logic/DNS.Recursive.Cache.fst` | verify | `get_from_cache` equals first-slot model with TTL aging; insertion validates authority suffix/shape, saturated expiry and mutation footprint; trusted time | M4: retain pure TTL/policy lemmas and port buffer storage to Pulse |
 | `src/protocol/DNS.Protocol.Parser.fst` | verify+extract | The stable adapter reads an exact snapshot and calls the selected EverParse validator. | Stable buffer API and validator calls. |
 | `src/protocol/DNS.Protocol.ParserModel.fst` | verify+extract | Pure packet parsing, subset priority, and exact snapshot specification. | Shared by both toolchains. |
-| `migration/DNS.Migration.PulseParser.fst` | candidate-verify | The adapter preserves array ownership and returns the pure parse result after validator acceptance. | Proof with a caller-supplied validator. |
+| `src/protocol/DNS.Protocol.Payload.fst` | verify+extract | The constructor specifies the length and value of each byte. | The standalone C test supplies its implementation. |
+| `migration/DNS.Migration.ParserCall.fst` | candidate-verify+extract | Selects wrapper arguments for the requested subset. | Standalone C bridge. |
+| `migration/DNS.Migration.ParserExtraction.fst` | candidate-verify | The extraction root includes the parser and the call descriptor. | Standalone candidate build. |
+| `migration/DNS.Migration.PulseParser.fst` | candidate-verify+extract | The adapter preserves array ownership and returns the pure parse result after validator acceptance. | Proof with a caller-supplied validator. |
 | `migration/DNS.Migration.PulseParser.Tests.fst` | candidate-verify | Acceptance and rejection clients preserve all input bytes. | Candidate proof clients. |
 | `spec/DNS.Protocol.Parser.EverParseRuntime.fsti` | verify+extract | Trusted external boolean/code API with liveness/bounds but no validator success/failure semantics | M4: replace Low* buffer interface with explicit Pulse/C boundary; keep current trust debt |
 | `spec/Steel.Memory.fsti` | verify+extract | `pointer = buffer`, `vprop = unit`; trusted compatibility only, no concurrency guarantee | M4: remove after all callers migrate; never replace unit with an assumed concurrency theorem |
@@ -1576,3 +1579,18 @@ The stable worker proof checked the exact response packet, including its answer 
 The stable image passed `make verify extract c-compile-smoke c-link-smoke`.
 KaRaMeL reported garbage-collected list types. The C compiler reported a redefinition of `KRML_CHECK_SIZE`.
 The Pulse validator bridge and C extraction remain open under DR-0044.
+
+## M4 parser comparison through EverParse
+
+The candidate and stable executables run in separate processes.
+Both extracted parsers agreed on 79 fixtures.
+The tests observed successful calls to all 19 EverParse wrappers used by the parser.
+The comparison covers wrapper arguments, validator results, packet fields, and the entire input allocation.
+The trusted stable interface reads the wrapper result as a byte. Its boolean helper returns true for a nonzero result.
+
+The test allocator owns all temporary nodes and payload bytes until the comparison ends for that input.
+Allocation failure stops the test. The test supplies no production memory limit or stack bound.
+See DR-0045.
+
+A separate local run compiled both extracted parsers and the EverParse wrappers with Clang 23 and the pinned headers.
+AddressSanitizer, LeakSanitizer, and UndefinedBehaviorSanitizer reported no errors on the 79 fixtures.

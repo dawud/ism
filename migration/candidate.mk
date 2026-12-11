@@ -42,7 +42,9 @@ CANDIDATE_RESPONSE_FILES = src/transport/DNS.QUIC.ResponseModel.fst \
 
 CANDIDATE_PARSER_FILES = $(filter-out src/protocol/DNS.Protocol.Parser.fst,$(PROTOCOL_FST_FILES)) \
                          migration/DNS.Migration.PulseParser.fst \
-                         migration/DNS.Migration.PulseParser.Tests.fst
+                         migration/DNS.Migration.PulseParser.Tests.fst \
+                         migration/DNS.Migration.ParserCall.fst \
+                         migration/DNS.Migration.ParserExtraction.fst
 
 .PHONY: candidate-parser-verify
 candidate-parser-verify: candidate-toolchain-check
@@ -321,6 +323,9 @@ migration-inventory-check:
 	  --extracted $(EXTRACT_FST_FILES) \
 	  --candidate $(PULSE_PILOT_FST_FILES) $(CANDIDATE_STREAM_FILES) $(CANDIDATE_INGRESS_FILES) $(CANDIDATE_MULTIPLEXER_FILES) $(CANDIDATE_RESPONSE_FILES) $(CANDIDATE_SEND_FILES) $(CANDIDATE_WORKER_FILES) $(CANDIDATE_PARSER_FILES) \
 	  --candidate-extracted $(PULSE_VALUE_PILOT_FST_FILE) \
+	    src/protocol/DNS.Name.fst src/protocol/DNS.Constants.fst src/protocol/DNS.Protocol.fst \
+	    src/protocol/DNS.Protocol.Payload.fst src/protocol/DNS.Protocol.OPT.fst src/protocol/DNS.Protocol.ParserModel.fst \
+	    migration/DNS.Migration.PulseParser.fst migration/DNS.Migration.ParserCall.fst \
 	    src/transport/DNS.QUIC.StreamModel.fst migration/DNS.Migration.PulseStream.fst \
 	    migration/DNS.Migration.PulseIngress.fst \
 	    src/transport/DNS.QUIC.TableModel.fst migration/DNS.Migration.PulseMultiplexer.fst \
@@ -393,7 +398,7 @@ candidate-stream-c-smoke: candidate-stream-library
 	$(CANDIDATE_STREAM_C_DIR)/pulse-stream-smoke
 	python3 migration/check_stream_artifacts.py record --directory $(CANDIDATE_STREAM_C_DIR) --cc '$(CC)'
 
-candidate-check: migration-inventory-check candidate-c-smoke candidate-stream-c-smoke candidate-ingress-c-smoke candidate-multiplexer-c-smoke candidate-response-c-smoke candidate-send-c-smoke candidate-worker-c-smoke
+candidate-check: candidate-parser-extract migration-inventory-check candidate-c-smoke candidate-stream-c-smoke candidate-ingress-c-smoke candidate-multiplexer-c-smoke candidate-response-c-smoke candidate-send-c-smoke candidate-worker-c-smoke
 
 # Run with the STABLE image after candidate-check has produced the archive.
 # Only C objects and the neutral ABI cross this boundary. A manifest rejects
@@ -608,3 +613,5 @@ endif
 
 include migration/runtime.mk
 include migration/ingress.mk
+
+include migration/parser.mk

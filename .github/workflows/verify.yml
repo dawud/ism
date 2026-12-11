@@ -121,7 +121,7 @@ jobs:
           docker run --rm \
             --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -v "${PWD}:/workspace" \
-            localhost/verified-dns-server:latest make pulse-ingress-differential-check pulse-worker-everparse-check
+            localhost/verified-dns-server:latest make pulse-ingress-differential-check pulse-worker-everparse-check pulse-parser-everparse-check
 
       - name: Test C and live MsQuic with all seven Pulse lanes
         run: |
@@ -164,6 +164,8 @@ jobs:
             dist/candidate-*/pulse-send/
             dist/candidate-*/pulse-worker/
             dist/pulse-worker-everparse-*/
+            dist/parser-oracle/
+            dist/candidate-*/parser-smoke/
 
   pulse-candidate:
     name: Pinned Pulse candidate (M1–M3, M4 table and response framing)

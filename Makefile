@@ -139,6 +139,7 @@ PROTOCOL_FST_FILES = src/protocol/DNS.Name.fst \
                      src/protocol/DNS.Protocol.fst \
                      src/protocol/DNS.Constants.fst \
                      src/protocol/DNS.RCode.fst \
+                     src/protocol/DNS.Protocol.Payload.fst \
                      src/protocol/DNS.Protocol.OPT.fst \
                      src/protocol/DNS.Protocol.ParserModel.fst \
                      src/protocol/DNS.Protocol.Parser.fst \

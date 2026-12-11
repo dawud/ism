@@ -1535,3 +1535,18 @@ After validator acceptance, the parser returns the pure parser result, including
 The Pulse proof gives no semantic guarantee about an external validator.
 The candidate gate checks the parser and serializer regressions and the Pulse proof clients.
 Production use of the Pulse parser still requires a reviewed validator bridge and C extraction.
+
+## DR-0045: Compare both extracted parsers through EverParse
+
+The candidate extracts the parser and the validator call descriptor.
+The stable compiler extracts its own parser as a comparison.
+Each test executable uses the generated header for its parser.
+The standalone C test calls the generated EverParse wrappers from both parsers.
+The test records the wrapper name, arguments, input offset, length, and return code.
+It compares every packet field and checks the full input allocation after each call.
+
+KaRaMeL reports warning 15 for lists and mathematical integers.
+The payload adapter copies the list into contiguous storage.
+The test allocator frees all payloads and list nodes after each parse.
+Recursive calls consume stack space proportional to the input length.
+Require a production allocation policy and a stack bound before runtime integration.

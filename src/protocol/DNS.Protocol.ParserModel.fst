@@ -42,10 +42,10 @@ let u16_from_be (hi:FStar.UInt8.t) (lo:FStar.UInt8.t) : FStar.UInt16.t =
   FStar.UInt16.uint_to_t (FStar.Int.mul #64 (FStar.UInt8.v hi) 256 + FStar.UInt8.v lo)
 
 let u32_from_be (b0:FStar.UInt8.t) (b1:FStar.UInt8.t) (b2:FStar.UInt8.t) (b3:FStar.UInt8.t) : FStar.UInt32.t =
-  FStar.UInt32.uint_to_t (
-    FStar.Int.mul #64 (FStar.UInt8.v b0) 16777216 +
-    FStar.Int.mul #64 (FStar.UInt8.v b1) 65536 +
-    FStar.Int.mul #64 (FStar.UInt8.v b2) 256 + FStar.UInt8.v b3)
+  let u32 = FStar.Int.Cast.uint8_to_uint32 in
+  let open FStar.UInt32 in
+  logor (shift_left (u32 b0) 24ul)
+    (logor (shift_left (u32 b1) 16ul) (logor (shift_left (u32 b2) 8ul) (u32 b3)))
 
 val has_header_bytes :
   need:nat ->
@@ -240,7 +240,7 @@ let valid_rdata_length rtype rdlen =
   | _ -> true
 
 let edns_version_from_ttl (ttl:FStar.UInt32.t) : FStar.UInt8.t =
-  FStar.UInt8.uint_to_t ((FStar.UInt32.v ttl / 65536) % 256)
+  FStar.Int.Cast.uint32_to_uint8 (FStar.UInt32.shift_right ttl 16ul)
 
 val valid_rr_position_and_shape :
   additional_section:bool ->
@@ -253,7 +253,7 @@ let valid_rr_position_and_shape additional_section name rtype ttl =
   match rtype with
   | OPT ->
       additional_section &&
-      name = [] &&
+      (match name with | [] -> true | _ -> false) &&
       edns_version_from_ttl ttl = 0uy
   | _ -> true
 

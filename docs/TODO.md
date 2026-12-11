@@ -199,7 +199,8 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     See DR-0043 and [the guarded ingress integration review](PULSE_GUARDED_INGRESS_INTEGRATION.md).
   - [x] Prove parser input preservation and conditional agreement with the shared byte parser.
     Check parser and serializer regressions on both toolchains. See DR-0044.
-  - [ ] Connect the Pulse parser to the actual subset validators and review its extracted C boundary.
+  - [x] Connect the Pulse parser to the generated EverParse validators in a standalone C test. See DR-0045.
+  - [ ] Specify production memory ownership, allocation limits, and a stack bound before parser runtime integration.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

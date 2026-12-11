@@ -152,6 +152,15 @@ podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
   localhost/verified-dns-server:latest make pulse-worker-everparse-check
 ```
 
+Run the standalone parser comparison with both pinned images and the same checkout.
+
+```bash
+podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
+  localhost/verified-dns-server:pulse-candidate make candidate-parser-extract
+podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
+  localhost/verified-dns-server:latest make pulse-parser-everparse-check
+```
+
 Run the standalone ingress comparison in the pinned stable image:
 
 ```bash

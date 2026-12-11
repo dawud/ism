@@ -122,13 +122,7 @@ let serialize_opt_rr_bytes (opt:opt_record) : option (list FStar.UInt8.t) =
     opt.flags
     (serialize_edns_options_bytes opt.options)
 
-irreducible
-let bytes_of_payload (len:FStar.UInt32.t)
-  (data:list FStar.UInt8.t{L.length data == FStar.UInt32.v len})
-  : b:FStar.Bytes.lbytes (FStar.UInt32.v len){
-      b == FStar.Bytes.init len (fun i -> L.index data (FStar.UInt32.v i)) /\
-      (forall (i:nat{i < L.length data}). FStar.Bytes.index b i == L.index data i)} =
-  FStar.Bytes.init len (fun i -> L.index data (FStar.UInt32.v i))
+include DNS.Protocol.Payload
 
 let lemma_payload_init (len:FStar.UInt32.t)
   (data:list FStar.UInt8.t{L.length data == FStar.UInt32.v len})
