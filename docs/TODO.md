@@ -200,7 +200,9 @@ C/MsQuic shell. Rust is not on this migration's critical path.
   - [x] Prove parser input preservation and conditional agreement with the shared byte parser.
     Check parser and serializer regressions on both toolchains. See DR-0044.
   - [x] Connect the Pulse parser to the generated EverParse validators in a standalone C test. See DR-0045.
-  - [ ] Specify production memory ownership, allocation limits, and a stack bound before parser runtime integration.
+  - [x] Specify production ownership and resource limits for the Pulse parser. See [the resource contract](PULSE_PARSER_RESOURCES.md) and DR-0046.
+  - [x] Replace the recursive Pulse input copy and prove exact byte order and input preservation.
+  - [ ] Implement bounded workspace allocation and packet release. Check failure recovery and the full native stack bound before runtime integration.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

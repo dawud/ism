@@ -1550,3 +1550,11 @@ The payload adapter copies the list into contiguous storage.
 The test allocator frees all payloads and list nodes after each parse.
 Recursive calls consume stack space proportional to the input length.
 Require a production allocation policy and a stack bound before runtime integration.
+
+## DR-0046: Bound memory for the Pulse parser
+
+Use a caller-owned workspace with a 2 MiB ceiling per parse.
+Limit the entire native call chain to 64 KiB. Preserve the shell input limit of 65,535 bytes.
+Return resource exhaustion separately from parser rejection. A packet borrows its workspace until the caller releases it.
+The earlier recursive input copy exceeded the stack ceiling at the largest input size.
+Runtime integration requires an implementation that meets the [parser resource contract](PULSE_PARSER_RESOURCES.md).

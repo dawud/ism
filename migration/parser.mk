@@ -51,4 +51,5 @@ pulse-parser-everparse-check: parser-oracle-extract everparse-verify
 	  $(PARSER_TEST_SOURCES) $(PARSER_STABLE_DIR)/DNS_Protocol_Parser.c \
 	  $(PARSER_TRACE)/validators.o $(PARSER_TRACE)/wrappers.o $(PARSER_TRACE)/calls.o \
 	  @$(PARSER_TRACE)/link.rsp -o $(PARSER_STABLE_DIR)/stable
+	(ulimit -s 256 && $(PARSER_STABLE_DIR)/pulse --check-input-copy)
 	python3 migration/parser_smoke.py compare $(PARSER_STABLE_DIR)

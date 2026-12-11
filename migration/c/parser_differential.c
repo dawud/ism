@@ -5,6 +5,7 @@
 #include "parser_smoke_memory.h"
 #ifdef ISM_PULSE_PARSER
 #include "parser_everparse.h"
+#include "../../shell/ism_shell_limits.h"
 #else
 #include "DNS_Protocol_Parser.h"
 #endif
@@ -75,10 +76,39 @@ static bool ghost_decision(DNS_Protocol_ParserModel_validator_kind kind, Prims_l
   (void)bytes;
   abort();
 }
+
+static void check_input_copy(uint32_t pos, uint32_t stop)
+{
+  static uint8_t input[ISM_SHELL_STREAM_BUFFER_SIZE + 2];
+  static uint8_t before[sizeof input];
+  for (size_t i = 0; i < sizeof input; ++i)
+    input[i] = (uint8_t)(i ^ (i >> 8));
+  memcpy(before, input, sizeof input);
+
+  Prims_list__uint8_t *bytes = DNS_Migration_PulseParser_read_range(input + 1, pos, stop);
+  for (uint32_t i = pos; i < stop; ++i) {
+    assert(bytes && bytes->tag == Prims_Cons && bytes->hd == before[i + 1]);
+    bytes = bytes->tl;
+  }
+  assert(bytes && bytes->tag == Prims_Nil);
+  assert(memcmp(before, input, sizeof input) == 0);
+  ism_parser_smoke_release();
+}
 #endif
 
-int main(void)
+int main(int argc, char **argv)
 {
+#ifdef ISM_PULSE_PARSER
+  if (argc == 2 && strcmp(argv[1], "--check-input-copy") == 0) {
+    check_input_copy(ISM_SHELL_STREAM_BUFFER_SIZE, ISM_SHELL_STREAM_BUFFER_SIZE);
+    check_input_copy(127, 263);
+    check_input_copy(0, ISM_SHELL_STREAM_BUFFER_SIZE);
+    return 0;
+  }
+#else
+  (void)argv;
+#endif
+  if (argc != 1) return 2;
   uint8_t input[1024], before[sizeof input];
   memset(input, 0xa5, sizeof input);
   parser_smoke_prefix = input + 1;

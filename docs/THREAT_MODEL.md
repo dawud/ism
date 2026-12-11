@@ -15,6 +15,9 @@ This is a prototype with conditional component proofs. It does not establish end
 | Timing / traffic analysis | No established protection | No constant-time cache, jitter, bucketization, or automatic padding policy |
 | Repudiation / quantum attacks | No established protection | No verified logging, hybrid KEM, ML-DSA, or PQC workspace invariant |
 
+The standalone Pulse parser uses a global test allocator. Its input copy now uses one fixed stack frame on the measured x86-64 build.
+Production enforcement and failure recovery remain open. See [the parser resource contract](PULSE_PARSER_RESOURCES.md).
+
 ## Trusted-boundary inventory
 
 Keep this inventory current when assumptions, mocks, interfaces, or adapters change. No new admissions or cryptographic/concurrency axioms are introduced by the proof-audit remediation.
