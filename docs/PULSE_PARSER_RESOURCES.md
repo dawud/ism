@@ -1,7 +1,7 @@
 # Pulse parser resource contract
 
-This contract applies to a future synchronous C entry point for the Pulse DNS parser.
-The standalone comparison uses a different allocator. DR-0046 records the decision.
+The standalone C entry point implements workspace allocation and packet release for the Pulse DNS parser.
+DR-0046 defines the production limits. The full native stack check remains open.
 
 ## Limits for one parse
 
@@ -41,6 +41,30 @@ For a pool of `N` full workspaces, the arena budget is `N × 2 MiB`.
 Count idle reservations and outstanding packet borrows against the same pool.
 Overlapping calls require independent workspaces. The four stream slots per connection do not bound process-wide usage.
 
+## Standalone workspace API
+
+Initialize one `ism_parser_workspace` descriptor with the storage address and capacity. Set its other fields to zero.
+Use live, aligned storage suitable for generated C objects, such as a block from `malloc`.
+Keep the descriptor and storage under exclusive ownership. A copied descriptor cannot track a live borrow.
+Pass the actual input capacity and the message length to `ism_parser_parse`. [C interface](../migration/c/parser_workspace.h)
+
+On success, `packet` points into the workspace and `used` includes the packet root and alignment padding.
+Treat the entire packet graph as read-only. Call `ism_parser_release` before another parse with that descriptor.
+Release clears the borrow and resets the cursor. The caller retains the storage.
+Ordinary rejection and exhaustion leave an empty descriptor. Invalid arguments preserve its previous state.
+
+The generated allocation hook has no context argument. A thread-local pointer selects the active synchronous call.
+The adapter restores the previous pointer on every return path. On exhaustion, `longjmp` returns directly to that call.
+All allocations since entry belong to the workspace. The generated code never receives a null node on exhaustion.
+This recovery assumes that no intervening function acquires a resource that needs separate cleanup.
+The validator and error hook must return synchronously and preserve caller storage. [Adapter](../migration/c/parser_workspace.c)
+
+On x86-64, the single-answer test needed 2,440 bytes, including the packet root.
+The test exercised every smaller capacity, then reused the storage with exactly 2,440 bytes.
+A second packet remained readable after release and reuse of the first workspace.
+The test also checked exhaustion during the input copy at the maximum legal message length.
+The stable comparison uses the same 79 fixtures and 19 validator calls with the workspace adapter.
+
 ## Evidence from the current extraction
 
 The candidate builds the input list before it selects a validator.
@@ -52,6 +76,11 @@ The extracted loop builds the suffix from the last byte toward the first.
 GCC 16.2.1 reported one 48-byte static frame for `DNS_Migration_PulseParser_read_range` on x86-64 at `-O1`.
 The object calls only the allocator from this function. The frame size excludes the allocator and the rest of the parser.
 The earlier recursive copy used 32 bytes per frame and reached 2 MiB at the input ceiling.
+
+The extracted header parser calls `FStar_List_Tot_Base_length__uint8_t` on the full input list during validator selection.
+GCC 16.2.1 reported a 16-byte frame on x86-64 at `-O1`. The workspace object retains the recursive call.
+At the input ceiling, the 65,536 frames for this function alone require 1 MiB.
+Runtime integration therefore requires further stack reductions.
 
 The comparison gate also tests the copy directly with a 256 KiB process stack limit.
 It checks an empty range at the end, an interior range, and all 65,535 bytes.

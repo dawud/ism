@@ -1,0 +1,95 @@
+#include "parser_workspace.h"
+#include "parser_everparse.h"
+#include "../../shell/ism_shell_limits.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const uint8_t response[] = {
+  0x12, 0x34, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0,
+  0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 1, 2, 3, 4
+};
+
+void DNSProtocolEverParseError(const char *structure, const char *field, const char *reason)
+{
+  (void)structure;
+  (void)field;
+  (void)reason;
+}
+
+static void check_packet(const struct ism_parser_workspace *workspace)
+{
+  const DNS_Protocol_dns_packet *packet = workspace->packet;
+  assert(packet && packet->header.id == 0x1234);
+  assert(packet->answers->tag == Prims_Cons);
+  const DNS_Protocol_resource_record *answer = &packet->answers->hd;
+  assert(answer->rdlen == 4 && answer->rdata.length == 4);
+  assert(memcmp(answer->rdata.data, response + sizeof response - 4, 4) == 0);
+}
+
+int main(void)
+{
+  uint8_t input[sizeof response];
+  memcpy(input, response, sizeof input);
+  uint8_t *storage = malloc(ISM_PARSER_WORKSPACE_LIMIT + 1);
+  assert(storage);
+  struct ism_parser_workspace first = { .storage = storage, .capacity = ISM_PARSER_WORKSPACE_LIMIT };
+  assert(ism_parser_parse(&first, input, sizeof input, sizeof input) == ISM_PARSER_OK);
+  size_t required = first.used;
+  check_packet(&first);
+  assert(required > 1 && required < first.capacity);
+  assert(ism_parser_parse(&first, input, sizeof input, sizeof input) == ISM_PARSER_INVALID_ARGUMENT);
+  assert(first.used == required);
+  check_packet(&first);
+
+  struct ism_parser_workspace second = { .storage = malloc(required), .capacity = required };
+  assert(second.storage);
+  assert(ism_parser_parse(&second, input, sizeof input, sizeof input) == ISM_PARSER_OK);
+  assert(second.used == required);
+  memset(input, 0, sizeof input);
+  check_packet(&first);
+  check_packet(&second);
+  ism_parser_release(&first);
+  assert(!first.packet && !first.used);
+  memcpy(input, response, sizeof input);
+
+  for (size_t capacity = 0; capacity < required; ++capacity) {
+    first.capacity = capacity;
+    storage[capacity] = 0xa5;
+    assert(ism_parser_parse(&first, input, sizeof input, sizeof input) == ISM_PARSER_EXHAUSTED);
+    assert(!first.packet && !first.used && storage[capacity] == 0xa5);
+    assert(memcmp(input, response, sizeof input) == 0);
+  }
+  first.capacity = required;
+  assert(ism_parser_parse(&first, input, sizeof input, sizeof input) == ISM_PARSER_OK);
+  check_packet(&first);
+  ism_parser_release(&first);
+  memset(storage, 0, required);
+  check_packet(&second);
+  ism_parser_release(&second);
+  free(second.storage);
+
+  assert(ism_parser_parse(&first, input, sizeof input, 0) == ISM_PARSER_REJECTED);
+  assert(!first.packet && !first.used);
+  assert(ism_parser_parse(&first, input, sizeof input, sizeof input + 1) == ISM_PARSER_INVALID_ARGUMENT);
+  assert(ism_parser_parse(&first, storage, required, sizeof input) == ISM_PARSER_INVALID_ARGUMENT);
+  assert(ism_parser_parse(&first, (uint8_t *)&first, sizeof first, 0) == ISM_PARSER_INVALID_ARGUMENT);
+  first.storage = storage + 1;
+  assert(ism_parser_parse(&first, input, sizeof input, sizeof input) == ISM_PARSER_INVALID_ARGUMENT);
+  first.storage = &first;
+  assert(ism_parser_parse(&first, input, sizeof input, sizeof input) == ISM_PARSER_INVALID_ARGUMENT);
+  first.storage = storage;
+  first.capacity = ISM_PARSER_WORKSPACE_LIMIT + 1;
+  assert(ism_parser_parse(&first, input, sizeof input, sizeof input) == ISM_PARSER_INVALID_ARGUMENT);
+  assert(!first.packet && !first.used && memcmp(input, response, sizeof input) == 0);
+
+  static uint8_t maximum[ISM_SHELL_STREAM_BUFFER_SIZE + 1];
+  first.capacity = required;
+  assert(ism_parser_parse(&first, maximum, sizeof maximum, sizeof maximum) == ISM_PARSER_INVALID_ARGUMENT);
+  assert(ism_parser_parse(&first, maximum, sizeof maximum, sizeof maximum - 1) == ISM_PARSER_EXHAUSTED);
+  assert(!first.packet && !first.used);
+  free(storage);
+  printf("Workspace bytes for the reference response: %zu\n", required);
+  return 0;
+}

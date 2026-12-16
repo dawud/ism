@@ -1558,3 +1558,12 @@ Limit the entire native call chain to 64 KiB. Preserve the shell input limit of 
 Return resource exhaustion separately from parser rejection. A packet borrows its workspace until the caller releases it.
 The earlier recursive input copy exceeded the stack ceiling at the largest input size.
 Runtime integration requires an implementation that meets the [parser resource contract](PULSE_PARSER_RESOURCES.md).
+
+## DR-0047: Recover from parser workspace exhaustion at the C boundary
+
+Compile the standalone Pulse parser and payload adapter with the same bounded allocator.
+Keep the packet root and all dynamic fields in caller storage until release.
+Use a synchronous, thread-local recovery scope because the generated allocation hook cannot take a context.
+An allocation failure restores the workspace cursor and returns a distinct status.
+Review every callee for cleanup obligations before runtime integration.
+The recursive byte-list length function still exceeds the native stack limit. See [the resource contract](PULSE_PARSER_RESOURCES.md).

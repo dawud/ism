@@ -28,7 +28,7 @@ def trace(header, directory):
     (directory / "link.rsp").write_text("\n".join(flags) + "\n")
 
 
-def compare(directory):
+def compare(directory, candidate="pulse"):
     tests = Path("src/protocol/DNS.Protocol.Parser.Tests.fst").read_text()
     fixtures = {}
     for name, body in re.findall(r"^let (\w+) : list FStar.UInt8.t =\s*\[([^\]]*)\]", tests, re.M):
@@ -50,7 +50,7 @@ def compare(directory):
         def run(exe):
             return subprocess.run([directory / exe], input=packet, stdout=subprocess.PIPE,
                                   check=True).stdout.decode().splitlines()
-        stable, pulse = run("stable"), run("pulse")
+        stable, pulse = run("stable"), run(candidate)
         if stable != pulse:
             raise ValueError(f"{name}: stable {stable!r}, Pulse {pulse!r}")
         if len(pulse) == 2:
@@ -78,6 +78,6 @@ if __name__ == "__main__":
     if sys.argv[1] == "trace":
         trace(Path(sys.argv[2]), Path(sys.argv[3]))
     elif sys.argv[1] == "compare":
-        compare(Path(sys.argv[2]))
+        compare(Path(sys.argv[2]), *sys.argv[3:])
     else:
         raise SystemExit("Expected trace or compare")

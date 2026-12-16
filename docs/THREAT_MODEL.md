@@ -15,8 +15,9 @@ This is a prototype with conditional component proofs. It does not establish end
 | Timing / traffic analysis | No established protection | No constant-time cache, jitter, bucketization, or automatic padding policy |
 | Repudiation / quantum attacks | No established protection | No verified logging, hybrid KEM, ML-DSA, or PQC workspace invariant |
 
-The standalone Pulse parser uses a global test allocator. Its input copy now uses one fixed stack frame on the measured x86-64 build.
-Production enforcement and failure recovery remain open. See [the parser resource contract](PULSE_PARSER_RESOURCES.md).
+The standalone Pulse parser has two allocator configurations. The comparison allocator owns a global list of test allocations.
+The bounded adapter trusts truthful capacities, exclusive workspace ownership, and synchronous recovery through generated C.
+The remaining recursive list traversal exceeds the native stack ceiling on the measured x86-64 build. See [the parser resource contract](PULSE_PARSER_RESOURCES.md).
 
 ## Trusted-boundary inventory
 

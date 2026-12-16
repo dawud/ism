@@ -2,7 +2,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef ISM_PARSER_WORKSPACE
+#include "parser_workspace.h"
+#else
 #include "parser_smoke_memory.h"
+#endif
 #ifdef ISM_PULSE_PARSER
 #include "parser_everparse.h"
 #include "../../shell/ism_shell_limits.h"
@@ -69,7 +73,7 @@ void DNSProtocolEverParseError(const char *structure, const char *field, const c
 
 uint8_t *parser_smoke_prefix;
 
-#ifdef ISM_PULSE_PARSER
+#if defined(ISM_PULSE_PARSER) && !defined(ISM_PARSER_WORKSPACE)
 static bool ghost_decision(DNS_Protocol_ParserModel_validator_kind kind, Prims_list__uint8_t *bytes)
 {
   (void)kind;
@@ -98,7 +102,7 @@ static void check_input_copy(uint32_t pos, uint32_t stop)
 
 int main(int argc, char **argv)
 {
-#ifdef ISM_PULSE_PARSER
+#if defined(ISM_PULSE_PARSER) && !defined(ISM_PARSER_WORKSPACE)
   if (argc == 2 && strcmp(argv[1], "--check-input-copy") == 0) {
     check_input_copy(ISM_SHELL_STREAM_BUFFER_SIZE, ISM_SHELL_STREAM_BUFFER_SIZE);
     check_input_copy(127, 263);
@@ -115,6 +119,17 @@ int main(int argc, char **argv)
   size_t len = fread(parser_smoke_prefix, 1, sizeof input - 2, stdin);
   if (ferror(stdin) || getchar() != EOF) return 2;
   memcpy(before, input, sizeof input);
+#ifdef ISM_PARSER_WORKSPACE
+  struct ism_parser_workspace workspace = { .storage = malloc(ISM_PARSER_WORKSPACE_LIMIT),
+                                            .capacity = ISM_PARSER_WORKSPACE_LIMIT };
+  assert(workspace.storage);
+  enum ism_parser_result status = ism_parser_parse(&workspace, parser_smoke_prefix, sizeof input - 2, len);
+  assert(memcmp(before, input, sizeof input) == 0);
+  if (status == ISM_PARSER_OK) print_packet(*workspace.packet);
+  else { assert(status == ISM_PARSER_REJECTED); puts("none"); }
+  ism_parser_release(&workspace);
+  free(workspace.storage);
+#else
 #ifdef ISM_PULSE_PARSER
   FStar_Pervasives_Native_option__DNS_Protocol_dns_packet result =
     DNS_Migration_PulseParser_parse_dns_packet_buffer(ghost_decision, ism_parser_validate, parser_smoke_prefix, (uint32_t)len);
@@ -126,5 +141,6 @@ int main(int argc, char **argv)
   if (result.tag == FStar_Pervasives_Native_Some) print_packet(result.v);
   else { assert(result.tag == FStar_Pervasives_Native_None); puts("none"); }
   ism_parser_smoke_release();
+#endif
   return 0;
 }

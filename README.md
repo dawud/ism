@@ -153,6 +153,7 @@ podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
 ```
 
 Run the standalone parser comparison with both pinned images and the same checkout.
+The stable command also checks the bounded workspace against the stable parser and tests recovery after allocation failure.
 
 ```bash
 podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
