@@ -13,6 +13,19 @@ private let rec byte_length_from (count:nat) (bytes:list FStar.UInt8.t)
 let byte_length (bytes:list FStar.UInt8.t) : n:nat{n == L.length bytes} =
   byte_length_from 0 bytes
 
+private let rec split_bytes_from (n:nat) (bytes reversed:list FStar.UInt8.t)
+  : Tot (out:(list FStar.UInt8.t & list FStar.UInt8.t){
+      let prefix, suffix = L.splitAt n bytes in
+      out == (L.rev_acc reversed prefix, suffix)}) (decreases bytes) =
+  if n = 0 then (L.rev reversed, bytes)
+  else match bytes with
+    | [] -> (L.rev reversed, [])
+    | byte :: tail -> split_bytes_from (n - 1) tail (byte :: reversed)
+
+let split_bytes (n:nat) (bytes:list FStar.UInt8.t)
+  : out:(list FStar.UInt8.t & list FStar.UInt8.t){out == L.splitAt n bytes} =
+  split_bytes_from n bytes []
+
 (* A label is a list of bytes with length between 1 and 63 *)
 type label = l:list FStar.UInt8.t{L.length l >= 1 && L.length l <= 63}
 
@@ -77,7 +90,7 @@ let rec suffix_at offset input =
 let take_label (len:nat{len >= 1 && len <= 63}) (rest:list FStar.UInt8.t{L.length rest >= len})
   : ((lbl:label{L.length lbl == len}) & list FStar.UInt8.t)
   =
-  let (l_list, next_input) = L.splitAt len rest in
+  let (l_list, next_input) = split_bytes len rest in
   LPP.splitAt_length len rest;
   (l_list, next_input)
 
@@ -145,7 +158,7 @@ let rec scan_wire_name (fuel:nat) (pos:nat) (input:list FStar.UInt8.t)
          | _ -> None)
       else if FStar.UInt8.v b > 63 || byte_length rest < FStar.UInt8.v b then None
       else
-        let (_, tail) = L.splitAt (FStar.UInt8.v b) rest in
+        let (_, tail) = split_bytes (FStar.UInt8.v b) rest in
         match scan_wire_name (fuel - 1) (pos + 1 + FStar.UInt8.v b) tail with
         | Some (offsets, next, remaining) -> Some (pos :: offsets, next, remaining)
         | None -> None
@@ -177,7 +190,7 @@ let rec scan_wire_records (count:nat) (pos:nat) (input:list FStar.UInt8.t)
        | th :: tl :: _ :: _ :: _ :: _ :: _ :: _ :: lh :: ll :: body ->
            let size = wire_u16 lh ll in
            if byte_length body < size then None else
-           let (payload, tail) = L.splitAt size body in
+           let (payload, tail) = split_bytes size body in
            let data_pos = header_pos + 10 in
            (match scan_wire_records (count - 1) (data_pos + size) tail with
             | None -> None

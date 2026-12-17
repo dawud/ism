@@ -221,7 +221,7 @@ let parse_rdata_bytes rdlen input =
   else if DNS.Name.byte_length input < len then
     None
   else
-    let (rdata, tail) = L.splitAt len input in
+    let (rdata, tail) = DNS.Name.split_bytes len input in
     LPP.splitAt_length len input;
     assert (L.length rdata == len);
     let len32 = FStar.UInt32.uint_to_t len in
@@ -267,7 +267,7 @@ let valid_opt_options_payload rdlen input =
   if DNS.Name.byte_length input < len then
     false
   else
-    let (payload, _) = L.splitAt len input in
+    let (payload, _) = DNS.Name.split_bytes len input in
     match OPT.parse_edns_options_bytes len payload with
     | Some _ -> true
     | None -> false
@@ -282,7 +282,7 @@ let valid_name_rdata_payload rdlen input =
   if DNS.Name.byte_length input < len then
     false
   else
-    let (payload, _) = L.splitAt len input in
+    let (payload, _) = DNS.Name.split_bytes len input in
     match DNS.Name.parse_qname 128 payload with
     | Some (_, tail) -> DNS.Name.byte_length tail = 0
     | None -> false
@@ -299,7 +299,7 @@ let valid_name_rdata_payload_at original rdata_offset rdlen input =
   if DNS.Name.byte_length input < len then
     false
   else
-    let (payload, _) = L.splitAt len input in
+    let (payload, _) = DNS.Name.split_bytes len input in
     match DNS.Name.parse_qname_compressed 128 original rdata_offset payload with
     | Some (_, tail) -> DNS.Name.byte_length tail = 0
     | None -> false
@@ -314,7 +314,7 @@ let valid_mx_rdata_payload rdlen input =
   if len < 3 || DNS.Name.byte_length input < len then
     false
   else
-    let (payload, _) = L.splitAt len input in
+    let (payload, _) = DNS.Name.split_bytes len input in
     match payload with
     | _pref_hi :: _pref_lo :: exchange ->
         match DNS.Name.parse_qname 128 exchange with
@@ -334,7 +334,7 @@ let valid_mx_rdata_payload_at original rdata_offset rdlen input =
   if len < 3 || DNS.Name.byte_length input < len then
     false
   else
-    let (payload, _) = L.splitAt len input in
+    let (payload, _) = DNS.Name.split_bytes len input in
     match payload with
     | _pref_hi :: _pref_lo :: exchange ->
         match DNS.Name.parse_qname_compressed 128 original (rdata_offset + 2) exchange with
@@ -357,7 +357,7 @@ let valid_soa_rdata_payload rdlen input =
   if len < 22 || DNS.Name.byte_length input < len then
     false
   else
-    let (payload, _) = L.splitAt len input in
+    let (payload, _) = DNS.Name.split_bytes len input in
     match DNS.Name.parse_qname 128 payload with
     | Some (_, after_mname) -> valid_soa_rdata_after_mname after_mname
     | None -> false
@@ -374,7 +374,7 @@ let valid_soa_rdata_payload_at original rdata_offset rdlen input =
   if len < 22 || DNS.Name.byte_length input < len then
     false
   else
-    let (payload, _) = L.splitAt len input in
+    let (payload, _) = DNS.Name.split_bytes len input in
     match DNS.Name.parse_qname_compressed 128 original rdata_offset payload with
     | Some (_, after_mname) ->
         let mname_consumed =
@@ -406,7 +406,7 @@ let rec valid_txt_strings fuel input =
         if DNS.Name.byte_length rest < slen then
           false
         else
-          let (_, tail) = L.splitAt slen rest in
+          let (_, tail) = DNS.Name.split_bytes slen rest in
           valid_txt_strings (fuel - 1) tail
     | [] -> true
 
@@ -420,7 +420,7 @@ let valid_txt_rdata_payload rdlen input =
   if len = 0 || DNS.Name.byte_length input < len then
     false
   else
-    let (payload, _) = L.splitAt len input in
+    let (payload, _) = DNS.Name.split_bytes len input in
     valid_txt_strings len payload
 
 val valid_srv_rdata_payload :
@@ -433,7 +433,7 @@ let valid_srv_rdata_payload rdlen input =
   if len < 7 || DNS.Name.byte_length input < len then
     false
   else
-    let (payload, _) = L.splitAt len input in
+    let (payload, _) = DNS.Name.split_bytes len input in
     match payload with
     | _priority_hi :: _priority_lo ::
       _weight_hi :: _weight_lo ::
@@ -457,7 +457,7 @@ let valid_srv_rdata_payload_at original rdata_offset rdlen input =
   if len < 7 || DNS.Name.byte_length input < len then
     false
   else
-    let (payload, _) = L.splitAt len input in
+    let (payload, _) = DNS.Name.split_bytes len input in
     match payload with
     | _priority_hi :: _priority_lo ::
       _weight_hi :: _weight_lo ::
@@ -689,7 +689,7 @@ let generated_uncompressed_question_qname_length input =
   if DNS.Name.byte_length input < 17 || DNS.Name.byte_length input > 271 then
     0
   else
-    let (_, question_input) = L.splitAt 12 input in
+    let (_, question_input) = DNS.Name.split_bytes 12 input in
     match DNS.Name.parse_qname 128 question_input with
     | Some (name, rest) ->
         if DNS.Name.byte_length rest = 4 then
@@ -735,7 +735,7 @@ let generated_uncompressed_question_answer_packet_fields input =
                 None
               else
                 let question_qname_length = DNS.Name.dns_name_length question_name in
-                let (_, after_question) = L.splitAt 4 question_tail in
+                let (_, after_question) = DNS.Name.split_bytes 4 question_tail in
                 begin match DNS.Name.parse_qname 128 after_question with
                 | Some (rr_name, rr_tail) ->
                     begin match rr_tail with
@@ -944,7 +944,7 @@ let generated_uncompressed_question_two_a_answer_packet_fields input =
             if DNS.Name.byte_length question_tail < 4 then
               None
             else
-              let (_, after_question) = L.splitAt 4 question_tail in
+              let (_, after_question) = DNS.Name.split_bytes 4 question_tail in
               begin match DNS.Name.parse_qname 128 after_question with
               | Some (first_rr_name, first_rr_tail) ->
                   DNS.Name.lemma_parser_rejecting 128 after_question;
@@ -1040,7 +1040,7 @@ let generated_compressed_answer_name_packet_fields input =
             if DNS.Name.byte_length question_tail < 4 then
               None
             else
-              let (_, after_question) = L.splitAt 4 question_tail in
+              let (_, after_question) = DNS.Name.split_bytes 4 question_tail in
               begin match after_question with
               | ptr_hi :: ptr_lo ::
                 rt_hi :: rt_lo ::
@@ -1108,7 +1108,7 @@ let generated_compressed_name_rdata_packet_fields input =
                 if DNS.Name.byte_length question_tail < 4 then
                   None
                 else
-                  let (_, after_question) = L.splitAt 4 question_tail in
+                  let (_, after_question) = DNS.Name.split_bytes 4 question_tail in
                   begin match DNS.Name.parse_qname 128 after_question with
                   | Some (_, rr_tail) ->
                       begin match rr_tail with
@@ -1186,7 +1186,7 @@ let generated_compressed_mx_packet_fields input =
                 if DNS.Name.byte_length question_tail < 4 then
                   None
                 else
-                  let (_, after_question) = L.splitAt 4 question_tail in
+                  let (_, after_question) = DNS.Name.split_bytes 4 question_tail in
                   begin match DNS.Name.parse_qname 128 after_question with
                   | Some (_, rr_tail) ->
                       begin match rr_tail with
@@ -1264,7 +1264,7 @@ let generated_compressed_soa_packet_fields input =
                 if DNS.Name.byte_length question_tail < 4 then
                   None
                 else
-                  let (_, after_question) = L.splitAt 4 question_tail in
+                  let (_, after_question) = DNS.Name.split_bytes 4 question_tail in
                   begin match DNS.Name.parse_qname 128 after_question with
                   | Some (_, rr_tail) ->
                       begin match rr_tail with
@@ -1399,7 +1399,7 @@ let generated_compressed_both_soa_packet_fields input =
                 if DNS.Name.byte_length question_tail < 4 then
                   None
                 else
-                  let (_, after_question) = L.splitAt 4 question_tail in
+                  let (_, after_question) = DNS.Name.split_bytes 4 question_tail in
                   begin match DNS.Name.parse_qname 128 after_question with
                   | Some (_, rr_tail) ->
                       begin match rr_tail with
@@ -1495,7 +1495,7 @@ let generated_compressed_srv_packet_fields input =
                 if DNS.Name.byte_length question_tail < 4 then
                   None
                 else
-                  let (_, after_question) = L.splitAt 4 question_tail in
+                  let (_, after_question) = DNS.Name.split_bytes 4 question_tail in
                   begin match DNS.Name.parse_qname 128 after_question with
                   | Some (_, rr_tail) ->
                       begin match rr_tail with
@@ -1604,7 +1604,7 @@ let generated_edns0_opt_additional_packet_fields input =
               if DNS.Name.byte_length question_tail < 4 then
                 None
               else
-                let (_, after_question) = L.splitAt 4 question_tail in
+                let (_, after_question) = DNS.Name.split_bytes 4 question_tail in
                 parse_opt_additional after_question (Some question_qname_length)
           | None -> None
         else

@@ -59,8 +59,8 @@ All allocations since entry belong to the workspace. The generated code never re
 This recovery assumes that no intervening function acquires a resource that needs separate cleanup.
 The validator and error hook must return synchronously and preserve caller storage. [Adapter](../migration/c/parser_workspace.c)
 
-On x86-64, the single-answer test needed 2,440 bytes, including the packet root.
-The test exercised every smaller capacity, then reused the storage with exactly 2,440 bytes.
+On x86-64, the single-answer test now needs 3,240 bytes, including the packet root. The earlier split needed 2,440 bytes.
+The test exercised every smaller capacity, then reused the storage with exactly 3,240 bytes.
 A second packet remained readable after release and reuse of the first workspace.
 The test also checked exhaustion during the input copy at the maximum legal message length.
 The stable comparison uses the same 79 fixtures and 19 validator calls with the workspace adapter.
@@ -82,10 +82,14 @@ F* proves that the accumulator returns the initial count plus the standard list 
 KaRaMeL emits a loop with `-ftail-calls`. GCC 16.2.1 reported one 16-byte frame for the candidate length traversal on x86-64 at `-O1`.
 With the full workspace, the parser rejected a 65,535-byte all-zero input under a 256 KiB process stack limit.
 
-The full call chain still exceeds 64 KiB. After validator acceptance, `parse_rdata_bytes` uses `splitAt` to copy record data.
-The candidate object retains the recursive call and uses a 32-byte frame for each level on this build.
-A 4,096-byte opaque record payload permits 4,097 simultaneous frames in this helper alone.
-Other parser paths, validators, and error hooks still require stack review before runtime integration.
+F* proves that `DNS.Name.split_bytes` returns the same prefix and suffix as `L.splitAt` for every count and input.
+The split collects the prefix in reverse order. A second loop restores byte order.
+Both standalone parsers extract these traversals as loops. The candidate split and reversal use fixed frames of 48 and 32 bytes respectively.
+The workspace holds both copies of the prefix until release. The test parsed an 8 KiB opaque record and checked every payload byte.
+
+The full parser still exceeds 64 KiB on the measured x86-64 build.
+During OPT record validation, `parse_edns_options_bytes` retains one 80-byte frame per option before it constructs the result list.
+The supported OPT grammar permits enough options to exceed the stack ceiling. Other parser paths and validator calls still require review.
 
 The comparison gate also tests the copy directly with a 256 KiB process stack limit.
 It checks an empty range at the end, an interior range, and all 65,535 bytes.
@@ -93,7 +97,7 @@ It compares each list element and the entire input allocation, including both gu
 
 To repeat the frame measurement, compile the candidate parser object with `-fstack-usage` added to `PARSER_CFLAGS` in [the parser build](../migration/parser.mk).
 Read the `read_range` entry in the resulting `.su` file. Inspect its call targets with `objdump -dr`.
-Inspect the length loop and the recursive split in the same object. Include allocator and validator calls in any full-parser bound.
+Inspect the loops for the byte count, split, and reversal in the same object. Include allocator and validator calls in any full-parser bound.
 Measure the node with `sizeof(Prims_list__uint8_t)` from the generated `DNS_Protocol_Payload.h`.
 Repeat these checks when the compiler, target, or flags change.
 

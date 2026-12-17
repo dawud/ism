@@ -145,7 +145,7 @@ let parse_option_data_bytes len input =
   if DNS.Name.byte_length input < n then
     None
   else
-    let (data, tail) = L.splitAt n input in
+    let (data, tail) = DNS.Name.split_bytes n input in
     LPP.splitAt_length n input;
     assert (L.length data == n);
     let n32 = FStar.UInt32.uint_to_t n in

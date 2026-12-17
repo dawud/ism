@@ -28,6 +28,26 @@ static void check_packet(const struct ism_parser_workspace *workspace)
   assert(memcmp(answer->rdata.data, response + sizeof response - 4, 4) == 0);
 }
 
+static void check_opaque_payload(struct ism_parser_workspace *workspace)
+{
+  enum { payload_size = 8192, header_size = sizeof response - 4 };
+  static uint8_t input[header_size + payload_size];
+  memcpy(input, response, header_size);
+  input[18] = 0xff;
+  input[19] = 0x00;
+  input[header_size - 2] = payload_size >> 8;
+  input[header_size - 1] = payload_size & 0xff;
+  for (size_t i = 0; i < payload_size; ++i)
+    input[header_size + i] = (uint8_t)(i ^ (i >> 8));
+
+  assert(ism_parser_parse(workspace, input, sizeof input, sizeof input) == ISM_PARSER_OK);
+  assert(workspace->packet->answers->tag == Prims_Cons);
+  const DNS_Protocol_resource_record *answer = &workspace->packet->answers->hd;
+  assert(answer->rdlen == payload_size && answer->rdata.length == payload_size);
+  assert(memcmp(answer->rdata.data, input + header_size, payload_size) == 0);
+  ism_parser_release(workspace);
+}
+
 int main(void)
 {
   uint8_t input[sizeof response];
@@ -92,6 +112,7 @@ int main(void)
   first.capacity = ISM_PARSER_WORKSPACE_LIMIT;
   assert(ism_parser_parse(&first, maximum, sizeof maximum, sizeof maximum - 1) == ISM_PARSER_REJECTED);
   assert(!first.packet && !first.used);
+  check_opaque_payload(&first);
   free(storage);
   printf("Workspace bytes for the reference response: %zu\n", required);
   return 0;
