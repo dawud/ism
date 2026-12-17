@@ -17,7 +17,7 @@ This is a prototype with conditional component proofs. It does not establish end
 
 The standalone Pulse parser has two allocator configurations. The comparison allocator owns a global list of test allocations.
 The bounded adapter trusts truthful capacities, exclusive workspace ownership, and synchronous recovery through generated C.
-The remaining recursive list traversal exceeds the native stack ceiling on the measured x86-64 build. See [the parser resource contract](PULSE_PARSER_RESOURCES.md).
+The recursive record-data split exceeds the native stack ceiling on the measured x86-64 build. See [the parser resource contract](PULSE_PARSER_RESOURCES.md).
 
 ## Trusted-boundary inventory
 

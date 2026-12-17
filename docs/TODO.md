@@ -203,7 +203,8 @@ C/MsQuic shell. Rust is not on this migration's critical path.
   - [x] Specify production ownership and resource limits for the Pulse parser. See [the resource contract](PULSE_PARSER_RESOURCES.md) and DR-0046.
   - [x] Replace the recursive Pulse input copy and prove exact byte order and input preservation.
   - [x] Implement bounded workspace allocation, packet release, and recovery from allocation failure. See DR-0047.
-  - [ ] Replace the recursive byte-list length traversal and check the full native stack bound before parser runtime integration.
+  - [x] Replace the recursive byte-list length traversal and check the native stack limit. The record-data split exceeds the limit.
+  - [ ] Replace the recursive byte-list split and reassess the full parser against the 64 KiB stack limit.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

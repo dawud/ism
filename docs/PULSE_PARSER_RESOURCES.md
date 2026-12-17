@@ -77,10 +77,15 @@ GCC 16.2.1 reported one 48-byte static frame for `DNS_Migration_PulseParser_read
 The object calls only the allocator from this function. The frame size excludes the allocator and the rest of the parser.
 The earlier recursive copy used 32 bytes per frame and reached 2 MiB at the input ceiling.
 
-The extracted header parser calls `FStar_List_Tot_Base_length__uint8_t` on the full input list during validator selection.
-GCC 16.2.1 reported a 16-byte frame on x86-64 at `-O1`. The workspace object retains the recursive call.
-At the input ceiling, the 65,536 frames for this function alone require 1 MiB.
-Runtime integration therefore requires further stack reductions.
+Both standalone parsers use `DNS.Name.byte_length` for executable byte counts.
+F* proves that the accumulator returns the initial count plus the standard list length.
+KaRaMeL emits a loop with `-ftail-calls`. GCC 16.2.1 reported one 16-byte frame for the candidate length traversal on x86-64 at `-O1`.
+With the full workspace, the parser rejected a 65,535-byte all-zero input under a 256 KiB process stack limit.
+
+The full call chain still exceeds 64 KiB. After validator acceptance, `parse_rdata_bytes` uses `splitAt` to copy record data.
+The candidate object retains the recursive call and uses a 32-byte frame for each level on this build.
+A 4,096-byte opaque record payload permits 4,097 simultaneous frames in this helper alone.
+Other parser paths, validators, and error hooks still require stack review before runtime integration.
 
 The comparison gate also tests the copy directly with a 256 KiB process stack limit.
 It checks an empty range at the end, an interior range, and all 65,535 bytes.
@@ -88,6 +93,7 @@ It compares each list element and the entire input allocation, including both gu
 
 To repeat the frame measurement, compile the candidate parser object with `-fstack-usage` added to `PARSER_CFLAGS` in [the parser build](../migration/parser.mk).
 Read the `read_range` entry in the resulting `.su` file. Inspect its call targets with `objdump -dr`.
+Inspect the length loop and the recursive split in the same object. Include allocator and validator calls in any full-parser bound.
 Measure the node with `sizeof(Prims_list__uint8_t)` from the generated `DNS_Protocol_Payload.h`.
 Repeat these checks when the compiler, target, or flags change.
 

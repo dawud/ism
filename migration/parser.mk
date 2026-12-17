@@ -5,7 +5,7 @@ PARSER_MODEL_MODULES = Prims FStar.UInt FStar.Pervasives FStar.Seq.Base FStar.Li
   FStar.Pervasives.Native FStar.UInt8 FStar.UInt16 FStar.UInt32 FStar.Int FStar.Bytes \
   DNS.Constants DNS.Protocol DNS.Name DNS.Protocol.Payload DNS.Protocol.OPT DNS.Protocol.ParserModel
 PARSER_PRIVATE_MODULES = DNS.Constants,DNS.Name,DNS.Protocol,DNS.Protocol.OPT,DNS.Protocol.ParserModel
-PARSER_KRML_FLAGS = -skip-compilation -warn-error @2@4@11+15 -add-include '"krml/internal/compat.h"' \
+PARSER_KRML_FLAGS = -skip-compilation -ftail-calls -warn-error @2@4@11+15 -add-include '"krml/internal/compat.h"' \
   -library DNS.Protocol.Payload,FStar.Int
 PARSER_CFLAGS = -std=c11 -O1 -D_DEFAULT_SOURCE -Werror=implicit-function-declaration \
   -I migration/c
@@ -70,4 +70,4 @@ pulse-parser-everparse-check: parser-oracle-extract everparse-verify
 	$(CC) $(PARSER_WORKSPACE_FLAGS) $(PARSER_WORKSPACE_INCLUDES) migration/c/parser_workspace_test.c \
 	  $(PARSER_WORKSPACE_SOURCES) $(PARSER_CANDIDATE_DIR)/workspace-parser.o \
 	  $(PARSER_TRACE)/validators.o $(PARSER_TRACE)/wrappers.o -o $(PARSER_STABLE_DIR)/workspace-test
-	$(PARSER_STABLE_DIR)/workspace-test
+	(ulimit -s 256 && $(PARSER_STABLE_DIR)/workspace-test)

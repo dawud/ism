@@ -92,7 +92,7 @@ let parse_dns_packet_bytes_generated input =
                   match parse_resource_records_bytes_at input additional_offset true ar ar after_authorities with
                   | None -> None
                   | Some (additionals, tail) ->
-                      if L.length tail = 0 then
+                      if DNS.Name.byte_length tail = 0 then
                         Some {
                           header = h;
                           questions = qs;

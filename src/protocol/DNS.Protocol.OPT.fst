@@ -142,7 +142,7 @@ val parse_option_data_bytes :
 
 let parse_option_data_bytes len input =
   let n = FStar.UInt16.v len in
-  if L.length input < n then
+  if DNS.Name.byte_length input < n then
     None
   else
     let (data, tail) = L.splitAt n input in
@@ -157,7 +157,7 @@ val parse_edns_option_bytes :
   Tot (option (edns_option & list FStar.UInt8.t))
 
 let parse_edns_option_bytes input =
-  if L.length input < 4 then
+  if DNS.Name.byte_length input < 4 then
     None
   else
     match input with

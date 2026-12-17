@@ -89,6 +89,9 @@ int main(void)
   assert(ism_parser_parse(&first, maximum, sizeof maximum, sizeof maximum) == ISM_PARSER_INVALID_ARGUMENT);
   assert(ism_parser_parse(&first, maximum, sizeof maximum, sizeof maximum - 1) == ISM_PARSER_EXHAUSTED);
   assert(!first.packet && !first.used);
+  first.capacity = ISM_PARSER_WORKSPACE_LIMIT;
+  assert(ism_parser_parse(&first, maximum, sizeof maximum, sizeof maximum - 1) == ISM_PARSER_REJECTED);
+  assert(!first.packet && !first.used);
   free(storage);
   printf("Workspace bytes for the reference response: %zu\n", required);
   return 0;

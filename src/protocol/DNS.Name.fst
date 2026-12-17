@@ -4,6 +4,15 @@ module L = FStar.List.Tot
 module LP = FStar.List.Tot.Properties
 module LPP = FStar.List.Pure.Properties
 
+private let rec byte_length_from (count:nat) (bytes:list FStar.UInt8.t)
+  : Tot (n:nat{n == count + L.length bytes}) (decreases bytes) =
+  match bytes with
+  | [] -> count
+  | _ :: tail -> byte_length_from (count + 1) tail
+
+let byte_length (bytes:list FStar.UInt8.t) : n:nat{n == L.length bytes} =
+  byte_length_from 0 bytes
+
 (* A label is a list of bytes with length between 1 and 63 *)
 type label = l:list FStar.UInt8.t{L.length l >= 1 && L.length l <= 63}
 
@@ -75,7 +84,7 @@ let take_label (len:nat{len >= 1 && len <= 63}) (rest:list FStar.UInt8.t{L.lengt
 let rec dns_name_length (l: qname) : nat =
   match l with
   | [] -> 1
-  | hd :: tl -> L.length hd + 1 + dns_name_length tl
+  | hd :: tl -> byte_length hd + 1 + dns_name_length tl
 
 type parsed_qname (remaining:nat) = ((name:qname{dns_name_length name <= remaining}) & list FStar.UInt8.t)
 
@@ -99,7 +108,7 @@ let rec parse_qname_bounded fuel remaining input =
           let len = FStar.UInt8.v b in
           if len < 1 || len > 63 then
             None 
-          else if L.length rest < len then
+          else if byte_length rest < len then
             None
           else if len + 1 >= remaining then
             None
@@ -134,7 +143,7 @@ let rec scan_wire_name (fuel:nat) (pos:nat) (input:list FStar.UInt8.t)
         (match rest with
          | _ :: tail -> Some ([pos], pos + 2, tail)
          | _ -> None)
-      else if FStar.UInt8.v b > 63 || L.length rest < FStar.UInt8.v b then None
+      else if FStar.UInt8.v b > 63 || byte_length rest < FStar.UInt8.v b then None
       else
         let (_, tail) = L.splitAt (FStar.UInt8.v b) rest in
         match scan_wire_name (fuel - 1) (pos + 1 + FStar.UInt8.v b) tail with
@@ -153,21 +162,21 @@ let rdata_name_offsets (rtype:nat) (pos:nat) (payload:list FStar.UInt8.t) : list
              if rtype = 6 then
                (match scan_wire_name 128 next rest with
                 | Some (second, _, timers) ->
-                    if L.length timers = 20 then L.append first second else []
+                    if byte_length timers = 20 then L.append first second else []
                 | None -> [])
-             else if L.length rest = 0 then first else [])
+             else if byte_length rest = 0 then first else [])
   else []
 
 let rec scan_wire_records (count:nat) (pos:nat) (input:list FStar.UInt8.t)
   : Tot (option (list nat)) (decreases count) =
-  if count = 0 then (if L.length input = 0 then Some [] else None) else
+  if count = 0 then (if byte_length input = 0 then Some [] else None) else
   match scan_wire_name 128 pos input with
   | None -> None
   | Some (owner, header_pos, rest) ->
       (match rest with
        | th :: tl :: _ :: _ :: _ :: _ :: _ :: _ :: lh :: ll :: body ->
            let size = wire_u16 lh ll in
-           if L.length body < size then None else
+           if byte_length body < size then None else
            let (payload, tail) = L.splitAt size body in
            let data_pos = header_pos + 10 in
            (match scan_wire_records (count - 1) (data_pos + size) tail with
@@ -254,7 +263,7 @@ let rec parse_qname_compressed_bounded fuel remaining original known_offsets poi
           let len = FStar.UInt8.v b in
           if len < 1 || len > 63 then
             None
-          else if L.length rest < len then
+          else if byte_length rest < len then
             None
           else if len + 1 >= remaining then
             None

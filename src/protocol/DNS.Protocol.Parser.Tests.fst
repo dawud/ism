@@ -310,6 +310,7 @@ let result_success_response_serialize_test =
     (RC.Success [result_response_answer]) == Some success_packet);
   assert_norm (parse_dns_packet_bytes (L.append (SER.serialize_header_bytes success_packet.header)
     (L.append success_questions success_answers)) == Some success_packet);
+  assert_norm (SER.header_counts_match success_packet);
   SER.lemma_checked_packet_serialization success_packet success_questions success_answers [] [];
   assert (Some? (SER.serialize_result_response_bytes
     valid_single_question_dns_packet (RC.Success [result_response_answer])))
