@@ -170,12 +170,12 @@ let parse_edns_option_bytes input =
             Some ({ code = code; len = len; data = data }, tail)
     | _ -> None
 
-val parse_edns_options_bytes :
+private noextract val edns_options_model :
   fuel:nat ->
   input:list FStar.UInt8.t ->
   Tot (option (list edns_option)) (decreases fuel)
 
-let rec parse_edns_options_bytes fuel input =
+let rec edns_options_model fuel input =
   match input with
   | [] -> Some []
   | _ ->
@@ -185,9 +185,26 @@ let rec parse_edns_options_bytes fuel input =
         match parse_edns_option_bytes input with
         | None -> None
         | Some (opt, rest) ->
-            match parse_edns_options_bytes (fuel - 1) rest with
+            match edns_options_model (fuel - 1) rest with
             | None -> None
             | Some opts -> Some (opt :: opts)
+
+private let rec parse_options_from (fuel:nat) (input:list FStar.UInt8.t) (reversed:list edns_option)
+  : Tot (out:option (list edns_option){
+      out == (match edns_options_model fuel input with
+              | None -> None
+              | Some opts -> Some (L.rev_acc reversed opts))}) (decreases fuel) =
+  match input with
+  | [] -> Some (L.rev reversed)
+  | _ ->
+      if fuel = 0 then None
+      else match parse_edns_option_bytes input with
+        | None -> None
+        | Some (opt, rest) -> parse_options_from (fuel - 1) rest (opt :: reversed)
+
+let parse_edns_options_bytes (fuel:nat) (input:list FStar.UInt8.t)
+  : out:option (list edns_option){out == edns_options_model fuel input} =
+  parse_options_from fuel input []
 
 (* --- Security Padding Logic (RFC 7830 / 9250) --- *)
 

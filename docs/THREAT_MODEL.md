@@ -17,7 +17,9 @@ This is a prototype with conditional component proofs. It does not establish end
 
 The standalone Pulse parser has two allocator configurations. The comparison allocator owns a global list of test allocations.
 The bounded adapter trusts truthful capacities, exclusive workspace ownership, and synchronous recovery through generated C.
-Recursive EDNS option parsing exceeds the native stack ceiling on the measured x86-64 build. See [the parser resource contract](PULSE_PARSER_RESOURCES.md).
+The standalone parser uses at most 29,816 bytes of native stack under the reviewed x86-64 build conditions.
+For production, check the target library, symbol binding, cleanup handlers, and error hook.
+See [the parser resource contract](PULSE_PARSER_RESOURCES.md).
 
 ## Trusted-boundary inventory
 

@@ -48,6 +48,28 @@ static void check_opaque_payload(struct ism_parser_workspace *workspace)
   ism_parser_release(workspace);
 }
 
+static void check_edns_options(struct ism_parser_workspace *workspace)
+{
+  enum { count = 1024, payload_size = 5 * count, header_size = 23 };
+  static uint8_t input[header_size + payload_size] = {
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+    0, 0, 41, 4, 208, 0, 0, 0, 0, payload_size >> 8, payload_size & 0xff
+  };
+  for (size_t i = 0; i < count; ++i) {
+    uint8_t *option = input + header_size + 5 * i;
+    option[0] = 0xfd;
+    option[1] = 0xe8;
+    option[3] = 1;
+    option[4] = (uint8_t)i;
+  }
+  assert(ism_parser_parse(workspace, input, sizeof input, sizeof input) == ISM_PARSER_OK);
+  assert(workspace->packet->additionals->tag == Prims_Cons);
+  const DNS_Protocol_resource_record *opt = &workspace->packet->additionals->hd;
+  assert(opt->rdata.length == payload_size);
+  assert(memcmp(opt->rdata.data, input + header_size, payload_size) == 0);
+  ism_parser_release(workspace);
+}
+
 int main(void)
 {
   uint8_t input[sizeof response];
@@ -113,6 +135,7 @@ int main(void)
   assert(ism_parser_parse(&first, maximum, sizeof maximum, sizeof maximum - 1) == ISM_PARSER_REJECTED);
   assert(!first.packet && !first.used);
   check_opaque_payload(&first);
+  check_edns_options(&first);
   free(storage);
   printf("Workspace bytes for the reference response: %zu\n", required);
   return 0;

@@ -12,6 +12,7 @@ PARSER_CFLAGS = -std=c11 -O1 -D_DEFAULT_SOURCE -Werror=implicit-function-declara
 
 PARSER_SMOKE_FLAGS = $(PARSER_CFLAGS) -include migration/c/parser_smoke_memory.h
 PARSER_WORKSPACE_FLAGS = $(PARSER_CFLAGS) -include migration/c/parser_workspace_memory.h
+PARSER_VALIDATOR_FLAGS = -std=c11 -O1 -D_DEFAULT_SOURCE -I $(EVERPARSE_OUT_DIR)
 
 .PHONY: candidate-parser-extract parser-oracle-extract pulse-parser-everparse-check
 candidate-parser-extract: candidate-parser-verify
@@ -26,7 +27,7 @@ candidate-parser-extract: candidate-parser-verify
 	  $(PARSER_CANDIDATE_DIR)/out.krml
 	$(CC) $(PARSER_SMOKE_FLAGS) -I $(FSTAR_HOME)/include/krml -I $(FSTAR_HOME)/lib/krml/dist/minimal \
 	  -I $(PARSER_CANDIDATE_DIR) -c $(PARSER_CANDIDATE_DIR)/$(PARSER_BUNDLE).c -o $(PARSER_CANDIDATE_DIR)/parser.o
-	$(CC) $(PARSER_WORKSPACE_FLAGS) -I $(FSTAR_HOME)/include/krml -I $(FSTAR_HOME)/lib/krml/dist/minimal \
+	$(CC) $(PARSER_WORKSPACE_FLAGS) $(PARSER_FRAME_FLAGS) -I $(FSTAR_HOME)/include/krml -I $(FSTAR_HOME)/lib/krml/dist/minimal \
 	  -I $(PARSER_CANDIDATE_DIR) -c $(PARSER_CANDIDATE_DIR)/$(PARSER_BUNDLE).c -o $(PARSER_CANDIDATE_DIR)/workspace-parser.o
 
 parser-oracle-extract: verify
@@ -47,9 +48,9 @@ PARSER_TRACE = $(PARSER_STABLE_DIR)/trace
 pulse-parser-everparse-check: parser-oracle-extract everparse-verify
 	@mkdir -p $(PARSER_TRACE)
 	python3 migration/parser_smoke.py trace $(EVERPARSE_OUT_DIR)/DNSProtocolWrapper.h $(PARSER_TRACE)
-	$(CC) -std=c11 -O1 -D_DEFAULT_SOURCE -I $(EVERPARSE_OUT_DIR) -c $(EVERPARSE_OUT_DIR)/DNSProtocol.c -o $(PARSER_TRACE)/validators.o
-	$(CC) -std=c11 -O1 -D_DEFAULT_SOURCE -I $(EVERPARSE_OUT_DIR) -c $(EVERPARSE_OUT_DIR)/DNSProtocolWrapper.c -o $(PARSER_TRACE)/wrappers.o
-	$(CC) -std=c11 -O1 -D_DEFAULT_SOURCE -I $(EVERPARSE_OUT_DIR) -c $(PARSER_TRACE)/calls.c -o $(PARSER_TRACE)/calls.o
+	$(CC) $(PARSER_VALIDATOR_FLAGS) -c $(EVERPARSE_OUT_DIR)/DNSProtocol.c -o $(PARSER_TRACE)/validators.o
+	$(CC) $(PARSER_VALIDATOR_FLAGS) -c $(EVERPARSE_OUT_DIR)/DNSProtocolWrapper.c -o $(PARSER_TRACE)/wrappers.o
+	$(CC) $(PARSER_VALIDATOR_FLAGS) -c $(PARSER_TRACE)/calls.c -o $(PARSER_TRACE)/calls.o
 	$(CC) $(PARSER_SMOKE_FLAGS) -DISM_PULSE_PARSER -I $(PARSER_CANDIDATE_DIR) -I $(EVERPARSE_OUT_DIR) \
 	  -I "$$($(KRML_HOME)/krml -locate-include)" -I "$$($(KRML_HOME)/krml -locate-krmllib)/dist/minimal" \
 	  $(PARSER_TEST_SOURCES) migration/c/parser_everparse.c $(PARSER_CANDIDATE_DIR)/parser.o \
@@ -70,4 +71,36 @@ pulse-parser-everparse-check: parser-oracle-extract everparse-verify
 	$(CC) $(PARSER_WORKSPACE_FLAGS) $(PARSER_WORKSPACE_INCLUDES) migration/c/parser_workspace_test.c \
 	  $(PARSER_WORKSPACE_SOURCES) $(PARSER_CANDIDATE_DIR)/workspace-parser.o \
 	  $(PARSER_TRACE)/validators.o $(PARSER_TRACE)/wrappers.o -o $(PARSER_STABLE_DIR)/workspace-test
-	(ulimit -s 256 && $(PARSER_STABLE_DIR)/workspace-test)
+	(ulimit -s 64 && $(PARSER_STABLE_DIR)/workspace-test)
+
+PARSER_STACK_DIR = $(PARSER_STABLE_DIR)/stack
+PARSER_STACK_FLAGS = -fstack-usage -fcallgraph-info=su
+PARSER_STACK_SOURCES = migration/c/parser_workspace_test.c $(PARSER_WORKSPACE_SOURCES)
+PARSER_STACK_OBJECTS = $(addprefix $(PARSER_STACK_DIR)/,$(notdir $(PARSER_STACK_SOURCES:.c=.o))) \
+  $(PARSER_CANDIDATE_DIR)/workspace-parser.o $(PARSER_STACK_DIR)/DNSProtocol.o $(PARSER_STACK_DIR)/DNSProtocolWrapper.o
+
+.PHONY: candidate-parser-stack-frames pulse-parser-stack-assess
+candidate-parser-stack-frames: PARSER_FRAME_FLAGS = $(PARSER_STACK_FLAGS)
+candidate-parser-stack-frames: candidate-parser-extract
+	@test "$$($(CC) -dumpmachine)" = x86_64-redhat-linux
+	sha256sum $(CANDIDATE_PARSER_FILES) Makefile migration/parser.mk migration/candidate.mk migration/toolchain.lock \
+	  migration/c/parser_workspace_memory.h $(PARSER_CANDIDATE_DIR)/$(PARSER_BUNDLE).c \
+	  $(PARSER_CANDIDATE_DIR)/*.h $(PARSER_CANDIDATE_DIR)/internal/*.h \
+	  $(PARSER_CANDIDATE_DIR)/workspace-parser.o $(PARSER_CANDIDATE_DIR)/workspace-parser.ci \
+	  > $(PARSER_CANDIDATE_DIR)/stack.sha256
+
+pulse-parser-stack-assess: everparse-verify
+	@test "$$($(CC) -dumpmachine)" = x86_64-redhat-linux
+	sha256sum -c --quiet $(PARSER_CANDIDATE_DIR)/stack.sha256
+	@mkdir -p $(PARSER_STACK_DIR)
+	@set -e; for src in $(PARSER_STACK_SOURCES); do \
+	  $(CC) $(PARSER_WORKSPACE_FLAGS) $(PARSER_WORKSPACE_INCLUDES) $(PARSER_STACK_FLAGS) \
+	    -c $$src -o $(PARSER_STACK_DIR)/$$(basename $$src .c).o; \
+	done
+	@set -e; for src in DNSProtocol DNSProtocolWrapper; do \
+	  $(CC) $(PARSER_VALIDATOR_FLAGS) $(PARSER_STACK_FLAGS) \
+	    -c $(EVERPARSE_OUT_DIR)/$$src.c -o $(PARSER_STACK_DIR)/$$src.o; \
+	done
+	$(CC) $(PARSER_STACK_OBJECTS) -o $(PARSER_STACK_DIR)/workspace-test
+	python3 migration/parser_stack.py $(PARSER_STACK_OBJECTS:.o=.ci)
+	(ulimit -s 64 && LD_BIND_NOW=1 $(PARSER_STACK_DIR)/workspace-test)

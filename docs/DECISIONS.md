@@ -1548,7 +1548,7 @@ It compares every packet field and checks the full input allocation after each c
 KaRaMeL reports warning 15 for lists and mathematical integers.
 The payload adapter copies the list into contiguous storage.
 The test allocator frees all payloads and list nodes after each parse.
-Recursive calls consume stack space proportional to the input length.
+The earlier recursive calls used stack space in proportion to input length.
 Require a production allocation policy and a stack bound before runtime integration.
 
 ## DR-0046: Bound memory for the Pulse parser
@@ -1566,4 +1566,4 @@ Keep the packet root and all dynamic fields in caller storage until release.
 Use a synchronous, thread-local recovery scope because the generated allocation hook cannot take a context.
 An allocation failure restores the workspace cursor and returns a distinct status.
 Review every callee for cleanup obligations before runtime integration.
-The recursive byte-list length function still exceeds the native stack limit. See [the resource contract](PULSE_PARSER_RESOURCES.md).
+The earlier recursive byte count exceeded the native stack limit. See [the resource contract](PULSE_PARSER_RESOURCES.md).

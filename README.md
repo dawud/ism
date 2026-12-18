@@ -162,6 +162,11 @@ podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
   localhost/verified-dns-server:latest make pulse-parser-everparse-check
 ```
 
+Use the same images for the optional stack assessment. See [the parser resource contract](docs/PULSE_PARSER_RESOURCES.md).
+
+1. Run `make candidate-parser-stack-frames` in the candidate image.
+2. Run `make pulse-parser-stack-assess` in the stable image.
+
 Run the standalone ingress comparison in the pinned stable image:
 
 ```bash
