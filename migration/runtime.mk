@@ -1,7 +1,8 @@
 PULSE_RUNTIME_KIND = $(if $(filter 1,$(PULSE_GUARDED_INGRESS_ENABLED)),guarded-ingress,$(if $(filter 1,$(PULSE_INGRESS_ENABLED)),ingress,worker))
 PULSE_RUNTIME_DIR = dist/pulse-$(PULSE_RUNTIME_KIND)-runtime-$(FSTAR_VERSION)
 PULSE_RUNTIME_OBJ_DIR = obj/pulse-$(PULSE_RUNTIME_KIND)-runtime-$(FSTAR_VERSION)
-PULSE_RUNTIME_FLAGS = -std=c11 -O2 -D_DEFAULT_SOURCE -D_BSD_SOURCE -Wall -Wextra -Werror \
+PULSE_RUNTIME_CFLAGS = -std=c11 -O2 -D_DEFAULT_SOURCE -D_BSD_SOURCE -Wall -Wextra -Werror
+PULSE_RUNTIME_FLAGS = $(PULSE_RUNTIME_CFLAGS) \
   -DISM_USE_PULSE_STREAM=1 -DISM_USE_PULSE_TABLE=1 -DISM_USE_PULSE_RESPONSE=1 \
   -DISM_USE_PULSE_SEND=1 -DISM_USE_PULSE_WORKER=1 -DISM_ENABLE_MSQUIC=1 \
   $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),-DISM_USE_PULSE_INGRESS=1) \
@@ -11,7 +12,7 @@ PULSE_RUNTIME_SOURCES = shell/ism_shell.c shell/pulse_stream_adapter.c shell/pul
   shell/pulse_response_adapter.c shell/pulse_send_adapter.c shell/pulse_worker_adapter.c \
   shell/msquic_adapter.c shell/msquic_runtime.c shell/msquic_connection_runtime.c shell/ism_event_queue.c \
   migration/c/ism_pulse_worker_everparse.c $(EVERPARSE_OUT_DIR)/DNSProtocol.c \
-  $(EVERPARSE_OUT_DIR)/DNSProtocolWrapper.c shell/link_everparse_smoke.c \
+  $(EVERPARSE_OUT_DIR)/DNSProtocolWrapper.c shell/everparse_error.c shell/link_everparse_smoke.c \
   shell/link_shell_scaffold_smoke.c shell/link_msquic_adapter_smoke.c shell/link_msquic_runtime_smoke.c \
   shell/link_event_queue_smoke.c shell/link_proof_audit_smoke.c
 PULSE_RUNTIME_TESTS = migration/c/pulse_runtime_link_smoke.c migration/c/pulse_send_runtime_smoke.c \

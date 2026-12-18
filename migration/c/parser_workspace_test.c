@@ -2,6 +2,7 @@
 #include "parser_everparse.h"
 #include "../../shell/ism_shell_limits.h"
 #include <assert.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -10,13 +11,6 @@ static const uint8_t response[] = {
   0x12, 0x34, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0,
   0, 0, 1, 0, 1, 0, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 1, 2, 3, 4
 };
-
-void DNSProtocolEverParseError(const char *structure, const char *field, const char *reason)
-{
-  (void)structure;
-  (void)field;
-  (void)reason;
-}
 
 static void check_packet(const struct ism_parser_workspace *workspace)
 {
@@ -68,6 +62,56 @@ static void check_edns_options(struct ism_parser_workspace *workspace)
   assert(opt->rdata.length == payload_size);
   assert(memcmp(opt->rdata.data, input + header_size, payload_size) == 0);
   ism_parser_release(workspace);
+}
+
+static void check_name_depth(struct ism_parser_workspace *workspace)
+{
+  static const uint8_t suffix[] = {
+    0, 0, 1, 0, 1, 0xc0, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 1, 2, 3, 4
+  };
+  uint8_t input[12 + 127 * 2 + sizeof suffix];
+  memcpy(input, response, 12);
+  for (size_t i = 0; i < 127; ++i) {
+    input[12 + 2 * i] = 1;
+    input[13 + 2 * i] = 'a';
+  }
+  memcpy(input + 12 + 127 * 2, suffix, sizeof suffix);
+  assert(ism_parser_parse(workspace, input, sizeof input, sizeof input) == ISM_PARSER_REJECTED);
+  assert(!workspace->packet && !workspace->used);
+
+  /* The owner pointer, 126 labels, and the root consume all 128 units of fuel. */
+  memcpy(input + 12 + 126 * 2, suffix, sizeof suffix);
+  assert(ism_parser_parse(workspace, input, sizeof input, sizeof input - 2) == ISM_PARSER_OK);
+  check_packet(workspace);
+  ism_parser_release(workspace);
+}
+
+static void caller_cleanup(void *context)
+{
+  unsigned *calls = context;
+  ++*calls;
+}
+
+static void check_error_paths(struct ism_parser_workspace *workspace)
+{
+  static const uint8_t nonroot_opt[] = {
+    0x12, 0x34, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1,
+    1, 'x', 0, 0, 41, 4, 208, 0, 0, 0, 0, 0, 0
+  };
+  uint8_t input[sizeof nonroot_opt];
+  memcpy(input, nonroot_opt, sizeof input);
+  unsigned calls = 0;
+  size_t capacity = workspace->capacity;
+  pthread_cleanup_push(caller_cleanup, &calls);
+  workspace->capacity = 0;
+  assert(ism_parser_parse(workspace, input, sizeof input, sizeof input) == ISM_PARSER_EXHAUSTED);
+  assert(!workspace->packet && !workspace->used && calls == 0);
+  workspace->capacity = capacity;
+  assert(ism_parser_parse(workspace, input, sizeof input, sizeof input) == ISM_PARSER_REJECTED);
+  assert(!workspace->packet && !workspace->used && calls == 0);
+  assert(memcmp(input, nonroot_opt, sizeof input) == 0);
+  pthread_cleanup_pop(1);
+  assert(calls == 1);
 }
 
 int main(void)
@@ -134,6 +178,8 @@ int main(void)
   first.capacity = ISM_PARSER_WORKSPACE_LIMIT;
   assert(ism_parser_parse(&first, maximum, sizeof maximum, sizeof maximum - 1) == ISM_PARSER_REJECTED);
   assert(!first.packet && !first.used);
+  check_error_paths(&first);
+  check_name_depth(&first);
   check_opaque_payload(&first);
   check_edns_options(&first);
   free(storage);

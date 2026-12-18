@@ -162,10 +162,14 @@ podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
   localhost/verified-dns-server:latest make pulse-parser-everparse-check
 ```
 
-Use the same images for the optional stack assessment. See [the parser resource contract](docs/PULSE_PARSER_RESOURCES.md).
+Use the same images for the parser stack checks on x86-64 Linux. See [the parser resource contract](docs/PULSE_PARSER_RESOURCES.md).
 
 1. Run `make candidate-parser-stack-frames` in the candidate image.
-2. Run `make pulse-parser-stack-assess` in the stable image.
+2. Run `make pulse-parser-release-check` in the stable image.
+3. For the optional assessment at `-O1`, run `make pulse-parser-stack-assess` in the stable image.
+
+The release check uses the Pulse runtime compiler flags at `-O2`, the shared shell hook, and the reviewed glibc build.
+A different library build requires a new review of stack use during recovery.
 
 Run the standalone ingress comparison in the pinned stable image:
 

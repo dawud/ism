@@ -207,7 +207,9 @@ C/MsQuic shell. Rust is not on this migration's critical path.
   - [x] Replace the recursive byte-list split and reassess the full parser against the 64 KiB stack limit.
   - [x] Remove stack growth with EDNS option count and reassess the full parser. See [the stack assessment](PULSE_PARSER_RESOURCES.md).
   - [x] Bound all nine recursive functions for each parser subset. Include the validator and error callbacks.
-  - [ ] Check the native stack limit on each release target, including library calls, cleanup handlers, and the production error hook.
+  - [x] Check the native stack limit for the x86-64 Linux parser at `-O2`. Include library calls, cleanup handlers, and the shell hook. See DR-0048.
+  - [ ] Bound workspace use for all supported inputs or document precise restrictions before runtime integration.
+  - [ ] Check the final server binary and the available stack on each deployment target after parser integration.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining
     inventory disposition.

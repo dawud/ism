@@ -34,18 +34,6 @@ ism_msquic_connection_smoke_state;
 
 static ism_msquic_connection_smoke_state *g_smoke_state = NULL;
 
-void
-DNSProtocolEverParseError(
-  const char *struct_name,
-  const char *field_name,
-  const char *reason
-)
-{
-  (void)struct_name;
-  (void)field_name;
-  (void)reason;
-}
-
 static HQUIC
 smoke_handle(uintptr_t value)
 {

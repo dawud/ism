@@ -19,7 +19,7 @@ SOURCES = (
     "migration/c/ism_pulse_ingress.h", "migration/c/ism_pulse_ingress.c",
     "migration/c/pulse_ingress_smoke.c", "migration/tests/test_checks.py",
     "migration/c/pulse_ingress_runtime_smoke.c", "migration/runtime.mk",
-    "migration/check_runtime_independence.py",
+    "migration/check_runtime_independence.py", "shell/everparse_error.c",
     "shell/pulse_stream_adapter.h", "shell/pulse_stream_adapter.c",
     "shell/ism_shell.h", "shell/ism_shell.c", "shell/ism_shell_types.h", "shell/ism_shell_neutral.h",
     "shell/ism_event_queue.h", "shell/ism_event_queue.c",

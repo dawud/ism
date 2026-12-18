@@ -100,7 +100,8 @@ C_COMPILE_SMOKE_SOURCES = $(DIST_DIR)/DNS_Protocol.c \
                           $(wildcard $(DIST_DIR)/DNS_ShellBoundary.c) \
                           $(wildcard $(DIST_DIR)/DNS_ShellResponseBoundary.c) \
                           $(EVERPARSE_OUT_DIR)/DNSProtocol.c \
-                          $(EVERPARSE_OUT_DIR)/DNSProtocolWrapper.c
+                          $(EVERPARSE_OUT_DIR)/DNSProtocolWrapper.c \
+                          shell/everparse_error.c
 SMOKE_DIR ?= $(DIST_DIR)
 # Empty in the stable lane. M3 supplies separately compiled objects through a
 # checked C ABI; never mix F* checked files or KaRaMeL inputs across toolchains.

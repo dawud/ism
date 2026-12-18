@@ -64,13 +64,6 @@ static void print_packet(DNS_Protocol_dns_packet p)
   putchar('\n');
 }
 
-void DNSProtocolEverParseError(const char *structure, const char *field, const char *reason)
-{
-  (void)structure;
-  (void)field;
-  (void)reason;
-}
-
 uint8_t *parser_smoke_prefix;
 
 #if defined(ISM_PULSE_PARSER) && !defined(ISM_PARSER_WORKSPACE)

@@ -1,4 +1,6 @@
 #include "parser_everparse.h"
+/* EverParse defines its own size check below. */
+#undef KRML_CHECK_SIZE
 #include "DNSProtocolWrapper.h"
 
 bool ism_parser_validate(uint8_t *input, uint32_t length,

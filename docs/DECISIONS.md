@@ -1567,3 +1567,12 @@ Use a synchronous, thread-local recovery scope because the generated allocation 
 An allocation failure restores the workspace cursor and returns a distinct status.
 Review every callee for cleanup obligations before runtime integration.
 The earlier recursive byte count exceeded the native stack limit. See [the resource contract](PULSE_PARSER_RESOURCES.md).
+
+## DR-0048 Check the native stack for each parser release build
+
+Use the Pulse runtime compiler flags for the standalone parser on x86-64 Linux.
+Link the parser and the shell with the same EverParse error hook. The wrapper reports rejection, so the hook needs no side effects.
+Require eager binding and include the reviewed glibc recovery paths in the [stack calculation](PULSE_PARSER_RESOURCES.md).
+Do not register cleanup handlers between the recovery point and the allocator.
+Repeat the review if the target, compiler, flags, library, callbacks, or recursion limits change.
+Check the final server binary before deployment. The standalone check cannot establish the stack available to the caller.

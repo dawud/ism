@@ -39,7 +39,7 @@ parser-oracle-extract: verify
 	$(KRML_HOME)/krml $(PARSER_KRML_FLAGS) -tmpdir $(PARSER_STABLE_DIR) \
 	  -bundle 'DNS.Protocol.Parser=$(PARSER_PRIVATE_MODULES)' $(PARSER_STABLE_DIR)/out.krml
 
-PARSER_SUPPORT = migration/c/parser_support.c shell/link_krml_compat_stubs.c
+PARSER_SUPPORT = migration/c/parser_support.c shell/link_krml_compat_stubs.c shell/everparse_error.c
 PARSER_TEST_SOURCES = migration/c/parser_differential.c migration/c/parser_smoke_support.c $(PARSER_SUPPORT)
 PARSER_WORKSPACE_SOURCES = migration/c/parser_workspace.c migration/c/parser_everparse.c $(PARSER_SUPPORT)
 PARSER_WORKSPACE_INCLUDES = -I $(PARSER_CANDIDATE_DIR) -I $(EVERPARSE_OUT_DIR) \
@@ -70,26 +70,40 @@ pulse-parser-everparse-check: parser-oracle-extract everparse-verify
 	python3 migration/parser_smoke.py compare $(PARSER_STABLE_DIR) workspace
 	$(CC) $(PARSER_WORKSPACE_FLAGS) $(PARSER_WORKSPACE_INCLUDES) migration/c/parser_workspace_test.c \
 	  $(PARSER_WORKSPACE_SOURCES) $(PARSER_CANDIDATE_DIR)/workspace-parser.o \
-	  $(PARSER_TRACE)/validators.o $(PARSER_TRACE)/wrappers.o -o $(PARSER_STABLE_DIR)/workspace-test
+	  $(PARSER_TRACE)/validators.o $(PARSER_TRACE)/wrappers.o -pthread -o $(PARSER_STABLE_DIR)/workspace-test
 	(ulimit -s 64 && $(PARSER_STABLE_DIR)/workspace-test)
 
 PARSER_STACK_DIR = $(PARSER_STABLE_DIR)/stack
+PARSER_STACK_CANDIDATE = $(PARSER_CANDIDATE_DIR)
 PARSER_STACK_FLAGS = -fstack-usage -fcallgraph-info=su
+PARSER_RELEASE_FLAGS = $(PULSE_RUNTIME_CFLAGS) -pthread
 PARSER_STACK_SOURCES = migration/c/parser_workspace_test.c $(PARSER_WORKSPACE_SOURCES)
 PARSER_STACK_OBJECTS = $(addprefix $(PARSER_STACK_DIR)/,$(notdir $(PARSER_STACK_SOURCES:.c=.o))) \
-  $(PARSER_CANDIDATE_DIR)/workspace-parser.o $(PARSER_STACK_DIR)/DNSProtocol.o $(PARSER_STACK_DIR)/DNSProtocolWrapper.o
+  $(PARSER_STACK_CANDIDATE)/workspace-parser.o $(PARSER_STACK_DIR)/DNSProtocol.o $(PARSER_STACK_DIR)/DNSProtocolWrapper.o
 
 .PHONY: candidate-parser-stack-frames pulse-parser-stack-assess
 candidate-parser-stack-frames: PARSER_FRAME_FLAGS = $(PARSER_STACK_FLAGS)
 candidate-parser-stack-frames: candidate-parser-extract
 	@test "$$($(CC) -dumpmachine)" = x86_64-redhat-linux
-	sha256sum $(CANDIDATE_PARSER_FILES) Makefile migration/parser.mk migration/candidate.mk migration/toolchain.lock \
+	@mkdir -p $(PARSER_CANDIDATE_DIR)/release
+	$(CC) $(PARSER_RELEASE_FLAGS) $(PARSER_STACK_FLAGS) -include migration/c/parser_workspace_memory.h \
+	  -I $(FSTAR_HOME)/include/krml -I $(FSTAR_HOME)/lib/krml/dist/minimal -I $(PARSER_CANDIDATE_DIR) \
+	  -c $(PARSER_CANDIDATE_DIR)/$(PARSER_BUNDLE).c -o $(PARSER_CANDIDATE_DIR)/release/workspace-parser.o
+	sha256sum $(CANDIDATE_PARSER_FILES) Makefile migration/parser.mk migration/candidate.mk migration/runtime.mk migration/toolchain.lock \
 	  migration/c/parser_workspace_memory.h $(PARSER_CANDIDATE_DIR)/$(PARSER_BUNDLE).c \
 	  $(PARSER_CANDIDATE_DIR)/*.h $(PARSER_CANDIDATE_DIR)/internal/*.h \
 	  $(PARSER_CANDIDATE_DIR)/workspace-parser.o $(PARSER_CANDIDATE_DIR)/workspace-parser.ci \
+	  $(PARSER_CANDIDATE_DIR)/release/workspace-parser.o $(PARSER_CANDIDATE_DIR)/release/workspace-parser.ci \
 	  > $(PARSER_CANDIDATE_DIR)/stack.sha256
 
-pulse-parser-stack-assess: everparse-verify
+.PHONY: pulse-parser-release-check
+pulse-parser-release-check: private PARSER_STACK_DIR = $(PARSER_STABLE_DIR)/release
+pulse-parser-release-check: private PARSER_STACK_CANDIDATE = $(PARSER_CANDIDATE_DIR)/release
+pulse-parser-release-check: private PARSER_CFLAGS = $(PARSER_RELEASE_FLAGS) -I migration/c
+pulse-parser-release-check: private PARSER_VALIDATOR_FLAGS = $(PARSER_RELEASE_FLAGS) -I $(EVERPARSE_OUT_DIR)
+pulse-parser-release-check: private PARSER_STACK_CHECK = --release-binary $(PARSER_STACK_DIR)/workspace-test
+
+pulse-parser-stack-assess pulse-parser-release-check: everparse-verify
 	@test "$$($(CC) -dumpmachine)" = x86_64-redhat-linux
 	sha256sum -c --quiet $(PARSER_CANDIDATE_DIR)/stack.sha256
 	@mkdir -p $(PARSER_STACK_DIR)
@@ -101,6 +115,6 @@ pulse-parser-stack-assess: everparse-verify
 	  $(CC) $(PARSER_VALIDATOR_FLAGS) $(PARSER_STACK_FLAGS) \
 	    -c $(EVERPARSE_OUT_DIR)/$$src.c -o $(PARSER_STACK_DIR)/$$src.o; \
 	done
-	$(CC) $(PARSER_STACK_OBJECTS) -o $(PARSER_STACK_DIR)/workspace-test
-	python3 migration/parser_stack.py $(PARSER_STACK_OBJECTS:.o=.ci)
-	(ulimit -s 64 && LD_BIND_NOW=1 $(PARSER_STACK_DIR)/workspace-test)
+	$(CC) $(PARSER_STACK_OBJECTS) -pthread -Wl,-z,now -o $(PARSER_STACK_DIR)/workspace-test
+	python3 migration/parser_stack.py $(PARSER_STACK_CHECK) $(PARSER_STACK_OBJECTS:.o=.ci)
+	(ulimit -s 64 && $(PARSER_STACK_DIR)/workspace-test)

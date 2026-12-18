@@ -100,18 +100,19 @@ It compares each list element and the entire input allocation, including both gu
 ## Stack bound for the standalone workspace parser
 
 The standalone parser fits the 64 KiB limit under the build and library conditions below.
-The largest upper bound is **29,816 bytes** from entry at `ism_parser_parse`. This leaves **35,720 bytes**.
+The largest upper bound at `-O2` is **31,704 bytes** from entry at `ism_parser_parse`. This leaves **33,832 bytes**.
 The calculation includes validator rejection, both error callbacks, and recovery from workspace exhaustion.
-It combines a manual review of the recursion limits with GCC frame reports. F* does not prove the native stack bound.
+It combines a manual review of the recursion limits and library code with GCC frame reports.
+F* does not prove the native stack bound. The release check covers the parser module on x86-64 Linux.
 
-| Packet class | Maximum question frames | Maximum record frames | Project stack bound (bytes) |
-| --- | ---: | ---: | ---: |
-| No matching subset | 2 | 2 | 23,960 |
-| Question only | 52 | 24 | 29,816 |
-| One answer, including every supported compression variant | 2 | 2 | 24,184 |
-| Two A answers | 2 | 3 | 24,440 |
-| OPT without a question | 1 | 2 | 24,184 |
-| OPT with a question | 2 | 2 | 24,184 |
+| Packet class | Maximum question frames | Maximum record frames | Project bytes at `-O1` | Release bound at `-O2` (bytes) |
+| --- | ---: | ---: | ---: | ---: |
+| No matching subset | 2 | 2 | 23,960 | 23,984 |
+| Question only | 52 | 24 | 29,816 | 31,704 |
+| One answer, including every supported compression variant | 2 | 2 | 24,184 | 24,240 |
+| Two A answers | 2 | 3 | 24,440 | 24,512 |
+| OPT without a question | 1 | 2 | 24,184 | 24,240 |
+| OPT with a question | 2 | 2 | 24,184 | 24,240 |
 
 Each depth includes the last call, even if it rejects the input.
 The question and record columns bound both wire scans and section parsers. Only the scans apply when no subset matches.
@@ -119,21 +120,27 @@ The one-answer class includes uncompressed answers, compressed owners, and compr
 
 ### Recursion depths
 
-| Recursive function | Bytes per frame | Maximum simultaneous frames |
-| --- | ---: | --- |
-| `dns_name_length` | 32 | 128 |
-| `parse_qname_bounded` | 96 | 129 |
-| `parse_qname_compressed_bounded` | 144 | 129 |
-| `scan_wire_name` | 96 | 129 |
-| `scan_wire_questions` | 80 | Question column above |
-| `scan_wire_records` | 176 | Record column above |
-| `parse_questions_bytes` | 112 | Question column above |
-| `parse_resource_records_bytes_at` | 256 | Record column above |
-| `FStar_List_Tot_Base_append__krml_checked_int_t` | 48 | 257 |
+| Recursive function | Bytes at `-O1` | Bytes at `-O2` | Maximum simultaneous frames |
+| --- | ---: | ---: | --- |
+| `dns_name_length` | 32 | 32 | 128 |
+| `parse_qname_bounded` | 96 | 112 | 129 |
+| `parse_qname_compressed_bounded` | 144 | 144 | 129 |
+| `scan_wire_name` | 96 | 112 | 129 |
+| `scan_wire_questions` | 80 | 96 | Question column above |
+| `scan_wire_records` | 176 | 192 | Record column above |
+| `parse_questions_bytes` | 112 | 128 | Question column above |
+| `parse_resource_records_bytes_at` | 256 | 272 | Record column above |
+| `FStar_List_Tot_Base_append__krml_checked_int_t` | 48 | 48 | 257 |
+
+Each size covers one recursive frame. At `-O2`, GCC splits some functions into a wrapper and a recursive part.
+The calculation counts each wrapper separately and applies the depth limit to the recursive part.
 
 Name parsing and scanning start with 128 units of fuel. Each recursive call consumes one unit, including a compression pointer hop.
 A decoded name occupies at most 255 bytes. Each label needs at least two bytes, and the root needs one.
 Thus the length traversal visits at most 127 labels and the empty tail.
+
+Under the 64 KiB limit, both builds accept a compressed owner that refers to 126 one-byte labels.
+The pointer, labels, and root consume all 128 units of fuel. Both builds reject the same packet with one more label.
 
 A successful wire scan returns at most 128 offsets per name. The append operation recurses only on its first list.
 An SOA record can supply two names, so this list has at most 256 offsets.
@@ -151,32 +158,47 @@ For each selected class, the calculation allows all wrapper branches and combine
 
 ### Compiled call chains
 
-The candidate image used GCC 16.2.1 for the extracted parser. The stable image used GCC 16.1.1 for the adapters, validators, and test hook.
-Both targeted x86-64 Linux at `-O1`. The assessment multiplies each recursive frame size by its depth and adds the largest child bound.
+The candidate image used GCC 16.2.1 for the extracted parser. The stable image used GCC 16.1.1 for the adapters, validators, and shell hook.
+Both targeted x86-64 Linux. The release check uses the Pulse runtime compiler flags at `-O2` with `-pthread`.
+The assessment multiplies each recursive frame size by its depth and adds the largest child bound.
 It counts bounded dynamic frames at their maximum and adds 128 bytes once for the x86-64 red zone.
-The call graph contains 106 reachable project functions. A check with `objdump -d` matched their direct calls to the GCC reports.
 
-The largest sum includes 24 record frames, 129 compressed name frames, and 128 name length frames.
-The other 872 bytes cover the workspace adapter, Pulse entry point, record data check, compressed name wrapper, byte counters, and integer addition.
-The calculation is `24 × 256 + 129 × 144 + 128 × 32 + 872 + 128 = 29,816` bytes.
+The release check compares the linked calls and jumps in `objdump` with the GCC reports for 102 reachable functions.
+GCC merged `u16_from_be0` with `u16_from_be`. The check requires a common address before it counts one frame for both names.
+It checks the callback arguments in the C source. The review assumes that the compiler preserves those arguments and emits local switch tables.
+
+At `-O2`, the largest sum includes 24 record parser frames, 52 question scans, 24 record scans, and 129 name scans.
+The other 1,000 bytes cover the adapters, Pulse entry point, record data check, wrappers, list operations, and allocator.
+The calculation is `24 × 272 + 52 × 96 + 24 × 192 + 129 × 112 + 1,000 + 128 = 31,704` bytes.
 This sum allows the individual depth limits to coincide. Actual stack use can be lower.
 
+At `-O1`, the largest sum includes 24 record frames, 129 compressed name frames, and 128 name length frames.
+The calculation is `24 × 256 + 129 × 144 + 128 × 32 + 872 + 128 = 29,816` bytes.
+
 The workspace adapter supplies `ism_parser_validate`, which can call 19 wrappers. The EverParse wrappers supply `DefaultErrorHandler` to the validators.
-On a recorded error, the wrapper calls `DNSProtocolEverParseError`. The standalone test supplies an empty hook.
-Including the callback frame, the project frames total at most 1,048 bytes for the default handler and 824 bytes for the test hook.
+On a recorded error, the wrapper calls [the shell hook](../shell/everparse_error.c) and returns the rejection status.
+The hook performs no I/O, allocates no storage, and calls no other function.
+At `-O2`, the project frames total at most 1,112 bytes for the default handler and 872 bytes for the shell hook.
 These callback totals exclude the red zone. A different hook needs its own bound, including its callees.
 
 ### Library calls and assumptions
 
-The script reports the project frames up to each library call. The following manual check covers the stable image with `LD_BIND_NOW=1`.
-This setting resolves library symbols before parser entry. The check assumes the standard library bindings and no intervening thread cleanup handlers.
+Both assessment binaries use `-Wl,-z,now` to resolve library symbols before parser entry.
+The release check requires eager binding, a single direct dependency on `libc.so.6`, and the reviewed build ID.
 The reviewed library is `glibc-2.43-4.fc44.x86_64`, build ID `79bea8ccf296ed42137a854a0cb75020bb783545`.
+Use standard library bindings without interposition, profiling, or audit hooks.
+
+The release check adds the following costs from the library disassembly to the corresponding project frames.
 
 - `_setjmp` disables signal mask storage. Its tail jumps through `__sigsetjmp` and `__sigjmp_save` need only the eight-byte return address.
   The bound is `320 + 8 = 328` bytes.
-- `longjmp` uses 32 bytes including its return address. `_longjmp_unwind` restores its frame before it jumps to the thread cleanup routine.
+- `longjmp` uses 32 bytes including its return address. `_longjmp_unwind` restores its frame before it jumps to `__pthread_cleanup_upto`.
   That routine uses another 48 bytes including its return address. The later `__longjmp` restores the saved stack pointer.
-  The bound is `27,888 + 32 + 48 = 27,968` bytes. Neither path increases the largest bound.
+  The bound is `31,576 + 32 + 48 = 31,656` bytes. Neither path increases the largest bound.
+
+No function between the recovery point and the allocator registers a cleanup handler. The library therefore calls no handler during recovery.
+The workspace test registers a caller cleanup handler before parser entry. It checks exhaustion and rejection of an OPT record with a nonroot owner.
+The handler runs once when the caller removes it. Keep asynchronous cancellation and signal handling outside this budget.
 
 The calculation assumes that extraction preserves F* semantics and that the caller meets the workspace contract.
 These assumptions exclude the diagnostic calls to `__assert_fail`, `fprintf`, `printf`, and `exit` for the following reasons.
@@ -186,20 +208,22 @@ These assumptions exclude the diagnostic calls to `__assert_fail`, `fprintf`, `p
 - The record and option parsers supply lists of exactly the declared length to the payload adapter.
   [Record parser](../src/protocol/DNS.Protocol.ParserModel.fst) and [option parser](../src/protocol/DNS.Protocol.OPT.fst)
 
-The production check still requires a review of library bindings, cleanup handlers, and the actual error hook.
-The standalone calculation excludes the comparison executable and its tracing wrappers.
+The standalone calculation excludes the caller, the comparison executable, and its tracing wrappers.
+The release check rejects unexpected library calls, callback targets, and changes to the reviewed recovery bindings.
 
 ### Repeat the assessment
 
 Run these targets on the same checkout, in order.
 
 1. Run `make candidate-parser-stack-frames` in the pinned candidate image.
-2. Run `make pulse-parser-stack-assess` in the pinned stable image.
+2. Run `make pulse-parser-release-check` in the pinned stable image.
+3. For the optional assessment of project frames at `-O1`, run `make pulse-parser-stack-assess` in the stable image.
 
-The stable target checks the candidate hashes. It links the measured objects and runs the workspace test under a 64 KiB process stack limit.
-The script rejects unknown frames, unexpected recursion, and project bounds above 64 KiB. It checks project code only.
+Each stable target checks the candidate hashes. It links the measured objects and runs the workspace test under a 64 KiB process stack limit.
+The script rejects unknown frames, unexpected recursion, and bounds above 64 KiB.
 Review the depth limits again after changes to fuel, section guards, callback targets, or offset lists.
 Repeat the measurements and library review after changes to the compiler, target, flags, or runtime.
+Check the final server binary and the stack available at the call site before deployment.
 [Stack calculation](../migration/parser_stack.py) and [build targets](../migration/parser.mk)
 
 The frame reports and call graphs use the `.su` and `.ci` suffixes.

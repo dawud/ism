@@ -134,6 +134,7 @@ pulse-worker-everparse-check: extract pulse-worker-artifacts-check
 	  migration/c/pulse_worker_everparse_smoke.c shell/link_krml_compat_stubs.c \
 	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_WORKER_CHECK_DIR)/ism_pulse_worker_everparse.o \
 	  $(CANDIDATE_WORKER_ARCHIVE) -Wl,--wrap=DnsprotocolCheckDnsUncompressedQuestion \
+	  -Wl,--wrap=DNSProtocolEverParseError \
 	  -o $(PULSE_WORKER_CHECK_DIR)/pulse-worker-everparse-smoke
 	$(PULSE_WORKER_CHECK_DIR)/pulse-worker-everparse-smoke
 

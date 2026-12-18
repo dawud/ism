@@ -43,18 +43,6 @@ typedef enum ism_msquic_stream_smoke_wait_e
 }
 ism_msquic_stream_smoke_wait;
 
-void
-DNSProtocolEverParseError(
-  const char *struct_name,
-  const char *field_name,
-  const char *reason
-)
-{
-  (void)struct_name;
-  (void)field_name;
-  (void)reason;
-}
-
 static void
 ism_msquic_stream_smoke_fail(const char *message)
 {

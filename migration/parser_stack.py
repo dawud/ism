@@ -1,8 +1,10 @@
-"""Calculate bounds for project frames in the standalone parser."""
+"""Check the parser stack against GCC reports and the linked release binary."""
 
 import argparse
+import os
 import re
-from collections import defaultdict
+import subprocess
+from collections import Counter, defaultdict
 from functools import cache
 from pathlib import Path
 
@@ -13,8 +15,16 @@ QUESTIONS = "DNS_Protocol_ParserModel_parse_questions_bytes"
 RECORDS = "DNS_Protocol_ParserModel_parse_resource_records_bytes_at"
 STACK_LIMIT = 65536
 RED_ZONE = 128
-LIBC = {"_setjmp", "longjmp", "__assert_fail", "exit", "fprintf", "printf"}
+# The library costs include the return address. See docs/PULSE_PARSER_RESOURCES.md.
+LIBC_BUILD_ID = "79bea8ccf296ed42137a854a0cb75020bb783545"
+RECOVERY = {"_setjmp": 8, "longjmp": 80}
+DIAGNOSTICS = {"__assert_fail", "exit", "fprintf", "printf"}
+LIBC = RECOVERY.keys() | DIAGNOSTICS
 ERROR_CALLBACKS = {"DefaultErrorHandler", "DNSProtocolEverParseError"}
+SWITCHES = {
+    "ism_parser_validate", "u16_to_qtype", "generated_uncompressed_question_answer_packet_fields",
+    RECORDS, PULSE, "DNS_Migration_ParserCall_for_subset",
+}
 
 
 @cache
@@ -22,35 +32,190 @@ def source_lines(path):
     return Path(path).read_text().splitlines()
 
 
-def callback(unit, caller, location):
+def expression_at(location):
     path, line, _ = location.rsplit(":", 2)
-    expression = source_lines(path)[int(line) - 1].strip()
+    return source_lines(path)[int(line) - 1].strip()
+
+
+def callback(unit, caller, location):
+    expression = expression_at(location)
     if (unit == "workspace-parser" and caller == PULSE
             and expression == "bool ok = check(buf, len, kind, bytes);"):
         return "ism_parser_validate"
     if unit == "DNSProtocol" and expression.startswith("ErrorHandlerFn("):
+        path = location.rsplit(":", 2)[0]
         return str(Path(path).with_name("DNSProtocolWrapper.c")) + ":DefaultErrorHandler"
     raise ValueError(f"Unknown indirect call at {location}")
 
 
-def read_graph(reports):
+def check_library_call(unit, callee, location):
+    expression = expression_at(location)
+    if unit == "parser_workspace":
+        if (callee, expression) in {("_setjmp", "if (setjmp(scope.exhausted)) {"),
+                                    ("longjmp", "longjmp(active->exhausted, 1);")}:
+            return
+    if unit == "parser_support":
+        if callee == "__assert_fail" and expression in {
+            "assert(data && data->tag == Prims_Cons);", "assert(data && data->tag == Prims_Nil);",
+            "assert(a >= 0 && b > 0);", "assert(n >= 0 && n <= UINT8_MAX);",
+        }:
+            return
+        if callee in {"printf", "exit"} and expression == "RETURN_OR((int64_t)a * b);":
+            return
+    if unit == "workspace-parser" and callee in {"printf", "fprintf", "exit"}:
+        if expression.startswith(("KRML_HOST_EPRINTF(\"KaRaMeL incomplete match ", "KRML_HOST_EXIT(253U);",
+                                  "KRML_HOST_EXIT(255U);")):
+            return
+        if expression.startswith(("KRML_HOST_EPRINTF(\"KaRaMeL abort ", "KRML_EABORT(", "return KRML_EABORT(")):
+            path, line, _ = location.rsplit(":", 2)
+            message = " ".join(source_lines(path)[int(line) - 1:int(line) + 3]).split(";", 1)[0]
+            if ('"unreachable (pattern matches are exhaustive in F*)"' in message
+                    or '"unreachable, returns inserted above"' in message):
+                return
+    raise ValueError(f"Unexpected library call to {callee} at {location}")
+
+
+def read_graph(reports, binary=None):
     frames = {}
     edges = defaultdict(set)
+    aliases = set()
+    indirect = Counter()
     for report in reports:
+        if report.stem == "parser_workspace_test":
+            continue
         for line in report.read_text().splitlines():
+            if line.startswith("node:") and "shape : triangle" in line:
+                aliases.add(re.search(r'title: "([^"]+)"', line)[1])
             if line.startswith("node:") and " bytes (" in line:
                 node = re.search(r'title: "([^"]+)"', line)[1]
+                if binary and node == "DNSProtocolEverParseError" and report.stem != "everparse_error":
+                    raise ValueError("The parser requires the shell error hook")
                 size, kind = re.search(r'(\d+) bytes \(([^)]+)\)', line).groups()
                 if kind not in {"static", "dynamic,bounded"} or node in frames:
                     raise ValueError(f"Ambiguous frame for {node}")
                 frames[node] = int(size)
             if line.startswith("edge:"):
                 caller, callee = re.findall(r'(?:sourcename|targetname): "([^"]+)"', line)
+                location = re.search(r'label: "([^"]+)"', line)
                 if callee == "__indirect_call":
-                    location = re.search(r'label: "([^"]+)"', line)[1]
-                    callee = callback(report.stem, caller, location)
+                    indirect[caller] += 1
+                    callee = callback(report.stem, caller, location[1])
+                elif binary and callee in LIBC:
+                    check_library_call(report.stem, callee, location[1])
+                elif binary and caller == ENTRY and callee == PULSE:
+                    if not expression_at(location[1]).startswith(PULSE + "(NULL, ism_parser_validate,"):
+                        raise ValueError("Review the parser validator callback")
+                elif binary and report.stem == "DNSProtocolWrapper" and callee.startswith("DnsprotocolValidate"):
+                    if "&DefaultErrorHandler," not in expression_at(location[1]):
+                        raise ValueError("Review the validator error callback")
                 edges[caller].add(callee)
+    if binary:
+        check_binary(binary, frames, edges, aliases, indirect)
     return frames, edges
+
+
+def check_library(binary):
+    if any(os.getenv(key) for key in ("LD_PRELOAD", "LD_AUDIT", "LD_PROFILE")):
+        raise ValueError("The release check requires the standard library bindings")
+    dynamic = subprocess.check_output(["readelf", "-d", binary], text=True)
+    if "BIND_NOW" not in dynamic:
+        raise ValueError("The release binary must use eager binding")
+    if re.findall(r"\(NEEDED\).*?\[(.*?)\]", dynamic) != ["libc.so.6"]:
+        raise ValueError("Review the release target and its library bindings")
+    imports = subprocess.check_output(["nm", "-D", "--undefined-only", binary], text=True)
+    if not all(f" U {name}@GLIBC_2.2.5\n" in imports for name in RECOVERY):
+        raise ValueError("Review the library bindings for recovery")
+    libraries = subprocess.check_output(["ldd", binary], text=True)
+    libc = re.search(r"libc\.so\.6 => (/\S+)", libraries)
+    if not libc:
+        raise ValueError("The release binary requires the reviewed C library")
+    notes = subprocess.check_output(["readelf", "-n", libc[1]], text=True)
+    if f"Build ID: {LIBC_BUILD_ID}\n" not in notes:
+        raise ValueError("The library changed. Review its stack use.")
+
+
+def resolve_aliases(binary, frames, edges, aliases):
+    symbols = subprocess.check_output(["nm", "--defined-only", binary], text=True)
+    addresses = defaultdict(list)
+    for address, name in re.findall(r"^(\w+) [tT] (\S+)$", symbols, re.M):
+        addresses[name].append(address)
+    # GCC marks aliases with a triangle. Check the shared address before following the edge.
+    for alias in aliases:
+        target, = edges[alias]
+        name = alias.rsplit(":", 1)[-1]
+        if (target not in frames or alias in frames or len(addresses[name]) != 1
+                or addresses[name] != addresses[target.rsplit(":", 1)[-1]]):
+            raise ValueError(f"Unknown compiler alias {alias}")
+        frames[alias] = 0
+
+
+def reachable_functions(edges, aliases):
+    pending = [ENTRY]
+    reachable = {}
+    while pending:
+        node = pending.pop()
+        if node in LIBC or node in aliases:
+            continue
+        name = node.rsplit(":", 1)[-1]
+        if name in reachable:
+            if reachable[name] != node:
+                raise ValueError(f"Ambiguous symbol {name}")
+            continue
+        reachable[name] = node
+        for child in edges[node]:
+            if child in aliases:
+                pending.extend(edges[child])
+            else:
+                pending.append(child)
+    return reachable
+
+
+def check_binary(binary, frames, edges, aliases, indirect):
+    check_library(binary)
+    resolve_aliases(binary, frames, edges, aliases)
+    reachable = reachable_functions(edges, aliases)
+    code = subprocess.check_output(["objdump", "-d", "--no-show-raw-insn", binary], text=True)
+    calls = defaultdict(set)
+    linked_indirect = Counter()
+    seen = set()
+    caller = None
+    for line in code.splitlines():
+        symbol = re.match(r"^\w+ <(.*)>:", line)
+        if symbol:
+            caller = symbol[1].removesuffix(".cold")
+            seen.add(caller)
+        if caller not in reachable:
+            continue
+        branch = re.search(r"\b(call|j[a-z]+)\s+(\S+)(.*)", line)
+        if not branch:
+            continue
+        if branch[2].startswith("*"):
+            if branch[1] == "call":
+                calls[caller].add("__indirect_call")
+                linked_indirect[caller] += 1
+            # The reviewed x86-64 build uses jump tables for local switch statements.
+            elif caller not in SWITCHES or not re.fullmatch(r"\*0x[0-9a-f]+\(,%\w+,8\)", branch[2]):
+                raise ValueError(f"Unexpected indirect jump in {caller}")
+            continue
+        target = branch[3].strip().strip("<>").split("@")[0].split("+")[0].removesuffix(".cold")
+        if branch[1] == "call" or target != caller:
+            calls[caller].add(target)
+    for name, node in reachable.items():
+        expected = set()
+        for callee in edges[node]:
+            if callee in aliases:
+                callee, = edges[callee]
+            target = callee.rsplit(":", 1)[-1]
+            if target in {"ism_parser_validate", "DefaultErrorHandler"}:
+                target = "__indirect_call"
+            expected.add(target)
+        if name not in seen or expected != calls[name]:
+            raise ValueError(f"Linked calls differ from GCC at {name}: {calls[name] ^ expected}")
+        # The compiler can merge identical calls in different branches.
+        if linked_indirect[name] > indirect[node]:
+            raise ValueError(f"Review the indirect calls in {name}")
+    if edges["DNSProtocolEverParseError"]:
+        raise ValueError("The error hook must return without calling other functions")
 
 
 def assess(frames, edges, questions, records, selected):
@@ -80,6 +245,8 @@ def assess(frames, edges, questions, records, selected):
         callees = edges[node] - {node}
         size = frames[node]
         if node in edges[node]:
+            # GCC can split a recursive function into a wrapper and a recursive part.
+            name = re.sub(r"\.part\.\d+$", "", name)
             if name not in depths:
                 raise ValueError(f"Unknown recursion depth for {node}")
             recursive.add(name)
@@ -108,8 +275,10 @@ def assess(frames, edges, questions, records, selected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--release-binary", type=Path)
     parser.add_argument("reports", type=Path, nargs="+")
-    frames, edges = read_graph(parser.parse_args().reports)
+    args = parser.parse_args()
+    frames, edges = read_graph(args.reports, args.release_binary)
     wrappers = {name for name in edges["ism_parser_validate"] if name.startswith("DnsprotocolCheck")}
     if len(wrappers) != 19:
         raise ValueError("Expected 19 validator wrappers")
@@ -123,15 +292,24 @@ def main():
         ("OPT without question", 1, 2, True),
         ("OPT with question", 2, 2, True),
     )
-    print("Project frames exclude external library code.")
+    if args.release_binary:
+        print(f"glibc {LIBC_BUILD_ID} | eager binding | shell error hook")
+    else:
+        print("Project frames exclude external library code.")
     for label, questions, records, selected in cases:
         bounds = assess(frames, edges, questions, records, selected)
         largest = bounds.pop("project") + RED_ZONE
-        print(f"{label} | project <= {largest} bytes | available >= {STACK_LIMIT - largest} bytes")
+        if args.release_binary:
+            for name, cost in RECOVERY.items():
+                bounds[name] += cost
+                largest = max(largest, bounds[name])
+            for name in DIAGNOSTICS:
+                bounds.pop(name, None)
+        print(f"{label} | bound <= {largest} bytes | available >= {STACK_LIMIT - largest} bytes")
         for endpoint, size in sorted(bounds.items()):
             print(f"  {endpoint} <= {size} bytes")
         if largest > STACK_LIMIT:
-            raise SystemExit("Project frame bound exceeds 64 KiB")
+            raise SystemExit("The stack bound exceeds 64 KiB")
 
 
 if __name__ == "__main__":

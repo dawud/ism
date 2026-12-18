@@ -19,12 +19,12 @@ BOOLEAN __wrap_DnsprotocolCheckDnsUncompressedQuestion(
   return __real_DnsprotocolCheckDnsUncompressedQuestion(name_length, question_bytes, length);
 }
 
-void DNSProtocolEverParseError(const char *structure, const char *field, const char *reason)
+void __real_DNSProtocolEverParseError(const char *, const char *, const char *);
+
+void __wrap_DNSProtocolEverParseError(const char *structure, const char *field, const char *reason)
 {
-  (void)structure;
-  (void)field;
-  (void)reason;
   ++errors;
+  __real_DNSProtocolEverParseError(structure, field, reason);
 }
 
 static void compare(uint8_t *request, uint32_t length, uint32_t capacity)
