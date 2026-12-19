@@ -68,6 +68,7 @@ pulse-parser-everparse-check: parser-oracle-extract everparse-verify
 	  $(PARSER_TRACE)/validators.o $(PARSER_TRACE)/wrappers.o $(PARSER_TRACE)/calls.o \
 	  @$(PARSER_TRACE)/link.rsp -o $(PARSER_STABLE_DIR)/workspace
 	python3 migration/parser_smoke.py compare $(PARSER_STABLE_DIR) workspace
+	python3 migration/parser_workspace.py $(PARSER_STABLE_DIR)
 	$(CC) $(PARSER_WORKSPACE_FLAGS) $(PARSER_WORKSPACE_INCLUDES) migration/c/parser_workspace_test.c \
 	  $(PARSER_WORKSPACE_SOURCES) $(PARSER_CANDIDATE_DIR)/workspace-parser.o \
 	  $(PARSER_TRACE)/validators.o $(PARSER_TRACE)/wrappers.o -pthread -o $(PARSER_STABLE_DIR)/workspace-test

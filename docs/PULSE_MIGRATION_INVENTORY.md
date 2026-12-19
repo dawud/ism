@@ -1592,5 +1592,9 @@ The test allocator owns all temporary nodes and payload bytes until the comparis
 Allocation failure stops the test. The test supplies no production memory limit or stack bound.
 See DR-0045.
 
+The separate workspace comparison checks 25 additional cases, including inputs of 65,535 bytes.
+The bounded adapter can return resource exhaustion for packets that both unrestricted parsers accept.
+See DR-0049 and [the parser resource contract](PULSE_PARSER_RESOURCES.md).
+
 A separate local run compiled both extracted parsers and the EverParse wrappers with Clang 23 and the pinned headers.
 AddressSanitizer, LeakSanitizer, and UndefinedBehaviorSanitizer reported no errors on the 79 fixtures.

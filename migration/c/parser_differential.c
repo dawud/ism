@@ -2,14 +2,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#ifdef ISM_PARSER_WORKSPACE
+#include "../../shell/ism_shell_limits.h"
 #include "parser_workspace.h"
-#else
+#ifndef ISM_PARSER_WORKSPACE
 #include "parser_smoke_memory.h"
 #endif
 #ifdef ISM_PULSE_PARSER
 #include "parser_everparse.h"
-#include "../../shell/ism_shell_limits.h"
 #else
 #include "DNS_Protocol_Parser.h"
 #endif
@@ -102,30 +101,54 @@ int main(int argc, char **argv)
     check_input_copy(0, ISM_SHELL_STREAM_BUFFER_SIZE);
     return 0;
   }
+#endif
+#ifdef ISM_PARSER_WORKSPACE
+  size_t capacity = ISM_PARSER_WORKSPACE_LIMIT;
+  if (argc == 3 && strcmp(argv[1], "--capacity") == 0) {
+    char *end;
+    capacity = strtoul(argv[2], &end, 10);
+    if (end == argv[2] || *end || capacity > ISM_PARSER_WORKSPACE_LIMIT) return 2;
+  } else if (argc != 1) return 2;
+#elif defined(ISM_PULSE_PARSER)
+  bool measure = argc == 2 && strcmp(argv[1], "--measure") == 0;
+  if (!measure && argc != 1) return 2;
 #else
   (void)argv;
-#endif
   if (argc != 1) return 2;
-  uint8_t input[1024], before[sizeof input];
+#endif
+  static uint8_t input[ISM_SHELL_STREAM_BUFFER_SIZE + 2], before[sizeof input];
   memset(input, 0xa5, sizeof input);
   parser_smoke_prefix = input + 1;
   size_t len = fread(parser_smoke_prefix, 1, sizeof input - 2, stdin);
   if (ferror(stdin) || getchar() != EOF) return 2;
   memcpy(before, input, sizeof input);
 #ifdef ISM_PARSER_WORKSPACE
-  struct ism_parser_workspace workspace = { .storage = malloc(ISM_PARSER_WORKSPACE_LIMIT),
-                                            .capacity = ISM_PARSER_WORKSPACE_LIMIT };
-  assert(workspace.storage);
+  uint8_t *storage = malloc(capacity + 1);
+  assert(storage);
+  storage[capacity] = 0xa5;
+  struct ism_parser_workspace workspace = { .storage = storage, .capacity = capacity };
   enum ism_parser_result status = ism_parser_parse(&workspace, parser_smoke_prefix, sizeof input - 2, len);
-  assert(memcmp(before, input, sizeof input) == 0);
-  if (status == ISM_PARSER_OK) print_packet(*workspace.packet);
-  else { assert(status == ISM_PARSER_REJECTED); puts("none"); }
+  assert(memcmp(before, input, sizeof input) == 0 && storage[capacity] == 0xa5);
+  if (status == ISM_PARSER_OK) {
+    assert(workspace.packet && workspace.used <= capacity);
+    print_packet(*workspace.packet);
+  } else {
+    assert(!workspace.packet && workspace.used == 0);
+    assert(status == ISM_PARSER_REJECTED || status == ISM_PARSER_EXHAUSTED);
+    puts(status == ISM_PARSER_REJECTED ? "none" : "exhausted");
+  }
+  if (argc == 3) fprintf(stderr, "%zu\n", workspace.used);
   ism_parser_release(&workspace);
   free(workspace.storage);
 #else
 #ifdef ISM_PULSE_PARSER
   FStar_Pervasives_Native_option__DNS_Protocol_dns_packet result =
     DNS_Migration_PulseParser_parse_dns_packet_buffer(ghost_decision, ism_parser_validate, parser_smoke_prefix, (uint32_t)len);
+  if (measure) {
+    /* The workspace adapter allocates the packet root after the generated parser returns. */
+    if (result.tag == FStar_Pervasives_Native_Some) ism_parser_smoke_alloc(sizeof result.v);
+    fprintf(stderr, "%zu\n", ism_parser_smoke_used());
+  }
 #else
   FStar_Pervasives_Native_option__DNS_Protocol_dns_packet result =
     DNS_Protocol_Parser_parse_dns_packet_buffer(parser_smoke_prefix, (uint32_t)len);

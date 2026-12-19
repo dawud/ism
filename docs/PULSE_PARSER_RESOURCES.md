@@ -2,6 +2,7 @@
 
 The standalone C entry point implements workspace allocation and packet release for the Pulse DNS parser.
 DR-0046 defines the production limits. The standalone parser fits the native stack limit under the reviewed build conditions.
+Some accepted packets exceed the workspace limit. See [workspace coverage](#workspace-coverage-on-x86-64-linux) and DR-0049.
 
 ## Limits for one parse
 
@@ -64,6 +65,149 @@ The test exercised every smaller capacity, then reused the storage with exactly 
 A second packet remained readable after release and reuse of the first workspace.
 The test also checked exhaustion during the input copy at the maximum legal message length.
 The stable comparison uses the same 79 fixtures and 19 validator calls with the workspace adapter.
+
+## Workspace coverage on x86-64 Linux
+
+A full 2 MiB workspace covers **every accepted packet through 9,764 bytes** under the reviewed extraction and allocation rules.
+Here, acceptance means that the Pulse parser with the actual EverParse validators returns a packet when storage suffices.
+The calculation assumes that the compiler preserves the reviewed allocation sites and object sizes. F* does not prove this native memory bound.
+
+At **9,765 bytes**, a valid TXT answer needs 2,097,256 bytes. The stable parser accepts it.
+The bounded adapter returns `ISM_PARSER_EXHAUSTED` and publishes no packet.
+The parser still attempts inputs through 65,535 bytes. Many larger packets fit.
+Do not use 9,764 as a rejection threshold. A malformed input can also exhaust the workspace before the parser determines validity.
+
+### Allocation rules
+
+The [calculation and tests](../migration/parser_workspace.py) use the following byte counts for the current generated C.
+The allocator retains every allocation until release or failure. Each allocation starts at a multiple of 16.
+Round each size up to that alignment except for the final 56-byte packet root.
+
+| Operation | Workspace bytes |
+| --- | ---: |
+| Input snapshot of `n` bytes | `16 × (n + 1)` |
+| Split a prefix of `k` bytes, including both empty nodes | `S(k) = 32 × (k + 1)` |
+| Decode a name of expanded wire length `q` with `l` labels | `D(q,l) = 32 × (q + l)` |
+| Scan an uncompressed question or owner and append its offsets | `D(q,l) + 16` |
+| Scan a two-byte pointer and append its offset | 48 |
+| Question list node, including an empty node | 32 |
+| Resource record list node, including an empty node | 64 |
+| EDNS option list node, including an empty node | 48 |
+| Store a positive payload of length `p` in the packet | `S(p) + A(p)` |
+
+`A(p)` rounds the payload up to a multiple of 16, with `A(0) = 0`.
+A name allocates one split per label and one name node per label plus an empty node.
+The wire scan allocates offsets and copies them when it appends the list.
+The [workspace test](../migration/c/parser_workspace_test.c) checks the structure sizes, alignment, and resource limits.
+
+### Accepted packets through 1,100 bytes
+
+This range covers all question-only packets, two-A answers, and records with names in their data.
+A question or owner occupies at most 255 uncompressed bytes. A wire name with a final pointer can occupy 256 bytes.
+Even an SOA answer with two such names and 20 timer bytes fits this range.
+
+The question-only validator ignores the header counts. Its question occupies the entire body and ends with four bytes.
+If the question count is zero, a record parser would see the same uncompressed name but would need ten more bytes.
+If the count exceeds one, the parser cannot complete another question. Thus acceptance requires one question and no records.
+The other selectors require exact section counts.
+
+The following conservative sum gives **2,064,632 bytes** at `n = 1100`.
+
+- The snapshot uses `16 × (n + 1)` bytes. Each decoded name needs at most `D(255,127) = 12,224` bytes.
+- Allow 70 name decodes. The five compressed data selectors, general answer selector, and validator dispatch each inspect at most six names.
+  This includes repeated SOA parsing. Allow two more names for the owner trial.
+  Only the two SOA selectors can both inspect further names for the same record type.
+  Allow five further names per selector and five for dispatch. Semantic parsing adds at most four names.
+  The other section counts select shorter paths.
+- Allow ten scans of the complete message. The owner trial can cause one scan.
+  The two SOA selectors can cause four, dispatch can cause two, and semantic parsing can cause three.
+  Each scan costs at most `96 × n + 512`. A payload split costs 32 bytes per input byte plus 32 per record.
+  Label splits cost another 32 per wire byte.
+  The sum of the label lengths, including each length byte, cannot exceed the message size.
+  At most one SOA record or two A records can occur. Thus a scan visits at most four names.
+  An SOA scan can copy each offset twice after it creates the original node.
+  Each nonterminal offset costs at most 48 bytes and consumes at least two input bytes.
+  The terminal offset and the empty node need at most 64 bytes per name.
+  The 512 extra bytes cover four terminals, two payload splits, and empty offset lists.
+- Reserve 8,192 bytes for short prefix splits and pointer lists.
+  The five compressed data selectors can inspect the general fields and then inspect the question again.
+  Allow 16 prefix splits of up to 12 bytes, plus 32 temporary pointer nodes of 16 bytes each.
+- Reserve `110 × n + 1024` bytes for payloads, lists, and the packet root.
+  The largest variable cost includes two payload splits, option splits, both option lists, and aligned copies of the data.
+  The scan cost already includes one payload split. The OPT formula gives 101 more bytes per payload byte plus fixed overhead.
+
+### Exact conditions for larger accepted packets
+
+For `n > 1100`, only opaque or TXT answers and OPT packets can succeed.
+Here an opaque answer means a record whose parser stores its payload without type-specific shape checks.
+The packet fits exactly when the applicable sum below is at most the supplied capacity.
+The formulas count both selector evaluation and the later [validator dispatch](../migration/DNS.Migration.ParserCall.fst).
+They apply to the [current selector order](../src/protocol/DNS.Protocol.ParserModel.fst) and [wire scans](../src/protocol/DNS.Name.fst).
+
+**Single answer.** Let `p` be the payload length and `Q` the decoded question cost.
+An answer with no owner pointer consumes 26 bytes plus the two wire names and its payload.
+A compressed owner consumes two bytes. Its target must be an earlier question boundary in this packet class.
+Start with `16 × (n + 1) + 376 + S(p) + A(p)`.
+The 376 bytes cover two question nodes, four record nodes, and the packet root.
+For TXT, add `S(p) + 32 × p`. Each string split charges its two empty nodes to the string length byte.
+
+- **Compressed owner.** Let `T` be the decoded cost of the target suffix of the question.
+  Add `2 × (S(4) + 48) + 3 × (2 × Q + T + 96 + S(p))`.
+  Selection, dispatch, and semantic parsing each decode the question and owner and scan the complete message.
+  Each scan includes a question offset list, the owner pointer, two empty offset lists, and one payload split.
+- **Uncompressed owner.** Let `O` be its decoded cost. One scan costs `W = Q + O + 64 + S(p)`.
+  Add `8 × (S(4) + Q + O) + Q + 48 + W`.
+  Seven inspections and semantic parsing decode both names. The owner trial also decodes the question.
+  Its tentative length uses bytes 10 and 11 from the start of the owner, counting from zero, in network order.
+  If that length equals the bytes after this pair, add another `W`.
+  In that case also add 32 for a root owner or 64 for a first label of length one.
+
+**OPT.** Let `p` include all option headers and let `k` range over the individual option data lengths.
+Start with `16 × (n + 1) + 344 + 3 × 32 + 48 + 32 + 3 × S(p) + A(p) + 96 + 32 × p + sum(A(k))`.
+The parser decodes the root three times. It splits the payload for the scan, option validation, and packet storage.
+Each option uses `S(k)` and two 48-byte nodes. Together these cost `32 × (k + 4)`, including the four header bytes.
+The two empty option nodes cost 96 bytes. Each `A(k)` is at most `4 × (k + 4)`.
+If the packet includes a question, add `32 + 4 × Q + 2 × S(4) + 16`.
+
+### Largest length with guaranteed coverage
+
+At 9,764 bytes, the conservative bounds for uncompressed answers and OPT are 1,986,984 and 1,504,840 bytes respectively.
+These bounds allow maximum names, both owner scans, and a payload as large as the entire packet.
+
+For a compressed owner, the script checks each question length `q` from 1 through 255.
+The question has at most `floor((q - 1) / 2)` labels.
+A pointer consumes one unit of fuel, so its target has at most 126 labels.
+If the question has 127 labels, the target omits at least two wire bytes.
+At `q = 255`, a 126-label question with a full target gives the same combined bound as 127 labels with a shorter target.
+For each fixed question length, demand increases with `p = n - 28 - q`. TXT covers the opaque case.
+
+The largest sum is **2,097,048 bytes**. A 255-byte question with one three-byte label and 125 one-byte labels attains it.
+The owner points to the start of that question. One more TXT byte exceeds the limit by 104 bytes.
+Both compiler profiles exercise this boundary under the 64 KiB stack limit.
+
+### Reproduce the workspace checks
+
+Run `make candidate-parser-extract` in the candidate image. Then run `make pulse-parser-everparse-check` in the stable image.
+The comparison covers 79 existing fixtures and 25 additional workspace cases.
+The test allocator counts the aligned demand of the unrestricted Pulse extraction, including the final root on success.
+It excludes its own tracking metadata. The test compares packet fields and validator calls with the stable parser.
+It allows the bounded parser to stop before the validator if the allocator reports exhaustion.
+It checks exact capacity and one byte less when the demand fits. It also checks the input, workspace guard, and empty output on failure.
+
+| Input | Message bytes | Required bytes | Result with 2 MiB |
+| --- | ---: | ---: | --- |
+| Compressed TXT with 126 labels | 9,764 | 2,097,048 | Success |
+| Same names and one more TXT byte | 9,765 | 2,097,256 | Exhaustion |
+| Opaque answer with root names | 25,728 | 2,084,616 | Success |
+| Same answer with a different first payload byte | 25,728 | 2,907,208 | Exhaustion |
+| Maximum opaque answer with root names | 65,535 | 5,308,984 | Exhaustion |
+| Maximum OPT with one option | 65,535 | 9,565,864 | Exhaustion |
+| Maximum compressed TXT with 126 labels | 65,535 | 13,753,192 | Exhaustion |
+| All zero bytes | 65,535 | 1,048,576 | Rejection |
+
+The two opaque answers of equal length differ only in the tentative length check.
+The extra scan explains the different results. A single size cutoff would exclude some packets that fit.
+Check the allocation formulas after changes to the selector order, generated layouts, allocator, or payload checks.
 
 ## Evidence from the current extraction
 

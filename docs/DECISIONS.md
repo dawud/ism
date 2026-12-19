@@ -1576,3 +1576,12 @@ Require eager binding and include the reviewed glibc recovery paths in the [stac
 Do not register cleanup handlers between the recovery point and the allocator.
 Repeat the review if the target, compiler, flags, library, callbacks, or recursion limits change.
 Check the final server binary before deployment. The standalone check cannot establish the stack available to the caller.
+
+## DR-0049 Preserve the 2 MiB limit and report parser exhaustion separately
+
+Keep the 65,535-byte input limit and the 2 MiB workspace per parse.
+The current extraction can exhaust that workspace on a packet that the stable parser accepts.
+For example, a 9,765-byte compressed TXT answer exceeds the limit by 104 bytes.
+Do not reject larger packets by length alone. Do not treat resource exhaustion as a DNS format error.
+Require full workspace coverage before claiming the same acceptance as the stable parser.
+See [the allocation formulas and tests](PULSE_PARSER_RESOURCES.md#workspace-coverage-on-x86-64-linux).

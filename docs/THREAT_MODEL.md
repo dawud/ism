@@ -17,6 +17,8 @@ This is a prototype with conditional component proofs. It does not establish end
 
 The standalone Pulse parser has two allocator configurations. The comparison allocator owns a global list of test allocations.
 The bounded adapter trusts truthful capacities, exclusive workspace ownership, and synchronous recovery through generated C.
+A valid packet can exhaust the 2 MiB workspace. The adapter can also exhaust storage before it detects malformed data.
+Handle exhaustion separately from rejection. The allocation counts depend on the generated code and the target layout. See DR-0049.
 The standalone parser uses at most 31,704 bytes of native stack in the reviewed x86-64 Linux release build.
 The bound assumes eager binding, the reviewed glibc build, and no cleanup handlers between the recovery point and the allocator.
 Check these conditions and the available stack again in the final server. See DR-0048.

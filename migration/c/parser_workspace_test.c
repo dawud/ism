@@ -1,11 +1,21 @@
 #include "parser_workspace.h"
 #include "parser_everparse.h"
+#include "internal/DNS_Migration_PulseParser_DNS_Migration_ParserCall.h"
 #include "../../shell/ism_shell_limits.h"
 #include <assert.h>
 #include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+_Static_assert(ISM_PARSER_WORKSPACE_LIMIT == 2097152 && ISM_SHELL_STREAM_BUFFER_SIZE == 65535,
+               "Review the workspace limits");
+_Static_assert(_Alignof(max_align_t) == 16 &&
+               sizeof(Prims_list__uint8_t) == 16 && sizeof(Prims_list__krml_checked_int_t) == 16 &&
+               sizeof(DNS_Name_qname_gc) == 24 && sizeof(Prims_list__DNS_Protocol_question) == 32 &&
+               sizeof(Prims_list__DNS_Protocol_resource_record) == 56 &&
+               sizeof(Prims_list__DNS_Protocol_OPT_edns_option) == 40 &&
+               sizeof(DNS_Protocol_dns_packet) == 56, "Review the generated parser layout");
 
 static const uint8_t response[] = {
   0x12, 0x34, 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0,
@@ -84,6 +94,34 @@ static void check_name_depth(struct ism_parser_workspace *workspace)
   assert(ism_parser_parse(workspace, input, sizeof input, sizeof input - 2) == ISM_PARSER_OK);
   check_packet(workspace);
   ism_parser_release(workspace);
+}
+
+static void check_txt_boundary(struct ism_parser_workspace *workspace)
+{
+  /* The owner pointer refers to a question with 126 labels. */
+  static const uint8_t fields[] = {0, 0, 1, 0, 1, 0xc0, 12, 0, 16, 0, 1, 0, 0, 0, 60};
+  enum { prefix = 283, last = 9481 };
+  static uint8_t input[prefix + last + 1];
+  memcpy(input, response, 12);
+  input[12] = 3;
+  for (size_t i = 16; i < 266; i += 2) input[i] = 1;
+  memcpy(input + 266, fields, sizeof fields);
+  for (size_t i = 0; i < last; i += 256) input[prefix + i] = 255;
+  for (size_t size = last + 1; size >= last; --size) {
+    input[prefix - 2] = size >> 8;
+    input[prefix - 1] = size & 255;
+    input[prefix + last / 256 * 256] = size % 256 - 1;
+    enum ism_parser_result status = ism_parser_parse(workspace, input, sizeof input, prefix + size);
+    if (size > last) {
+      assert(status == ISM_PARSER_EXHAUSTED && !workspace->packet && !workspace->used);
+    } else {
+      assert(status == ISM_PARSER_OK && workspace->used == 2097048);
+      assert(workspace->packet->answers->tag == Prims_Cons);
+      const DNS_Protocol_resource_record *answer = &workspace->packet->answers->hd;
+      assert(answer->rdata.length == size && memcmp(answer->rdata.data, input + prefix, size) == 0);
+      ism_parser_release(workspace);
+    }
+  }
 }
 
 static void caller_cleanup(void *context)
@@ -180,6 +218,7 @@ int main(void)
   assert(!first.packet && !first.used);
   check_error_paths(&first);
   check_name_depth(&first);
+  check_txt_boundary(&first);
   check_opaque_payload(&first);
   check_edns_options(&first);
   free(storage);
