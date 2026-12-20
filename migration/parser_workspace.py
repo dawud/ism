@@ -9,7 +9,9 @@ from pathlib import Path
 LIMIT = 2 * 1024 * 1024
 MAX_INPUT = 65535
 MAX_QUESTION = (3,) + (1,) * 125
-GUARANTEED = 9764
+LONG_QUESTION = (1,) * 127
+TRIAL_OWNER = (1,) * 4 + (3,) + (1,) * 121
+GUARANTEED = 17020
 
 
 # The source review in docs/PULSE_PARSER_RESOURCES.md gives the allocation counts.
@@ -25,32 +27,29 @@ def decoded(name):
     return 32 * (1 + sum(size + 2 for size in name))
 
 
+def scan_name(name):
+    return 32 * len(name) + 48
+
+
 def check_bounds():
     # The bounds use the sizes and counts in docs/PULSE_PARSER_RESOURCES.md.
     short = 1100
-    name = decoded((1,) * 127)
-    small = (16 * (short + 1) + 70 * name + 10 * (96 * short + 512)
+    name = decoded(LONG_QUESTION)
+    scan = scan_name(LONG_QUESTION)
+    small = (16 * (short + 1) + 70 * name + 10 * (24 * short + 512)
              + 8192 + 110 * short + 1024)
     n = GUARANTEED
-    plain = (16 * (n + 1) + 376 + 2 * split(n) + 32 * n + align(n)
-             + 8 * split(4) + 17 * name + 48 + 64 + 2 * (2 * name + 64 + split(n)))
-    edns = (16 * (n + 1) + 344 + 3 * 32 + 48 + 32 + 3 * split(n) + align(n)
-            + 96 + 32 * n + 4 * n + 32 + 4 * name + 2 * split(4) + 16)
-    if max(small, plain, edns) > LIMIT:
+    pointer = (16 * (n + 1) + 376 + 2 * split(n) + 32 * n + align(n)
+               + 2 * (split(4) + 48) + 3 * (2 * name + scan + 48 + 32))
+    edns = (16 * (n + 1) + 344 + 3 * 32 + 48 + 32 + 2 * split(n) + align(n)
+            + 96 + 32 * n + 4 * n + 32 + 3 * name + 2 * split(4) + scan)
+    # The longest possible owner with 127 labels cannot pass the length test for these packets.
+    plain = answer_size(n - 536, LONG_QUESTION, LONG_QUESTION, txt=True)
+    trial = answer_size(n - 536, LONG_QUESTION, TRIAL_OWNER, txt=True, trial=True)
+    if max(small, pointer, edns, plain, trial) > LIMIT:
         raise ValueError("Review the bound for accepted packets")
-    # The owner pointer can consume at most 126 labels.
-    peak = 0
-    for q in range(1, 256):
-        labels = (q - 1) // 2
-        suffix = q if labels <= 126 else q - 2
-        payload = n - 28 - q
-        names = 32 * (2 * (q + labels) + suffix + min(labels, 126))
-        demand = (16 * (n + 1) + 376 + 2 * split(payload) + align(payload) + 32 * payload
-                  + 2 * (split(4) + 48) + 3 * (names + 96 + split(payload)))
-        peak = max(peak, demand)
-    if peak > LIMIT or peak != answer_size(n - 283, MAX_QUESTION, pointer=0, txt=True):
-        raise ValueError("Review the largest TXT answer")
-    print(f"Accepted packets | up to {n} bytes | short {small} | uncompressed {plain} | OPT {edns} | pointer {peak}")
+    print(f"Accepted packets | up to {n} bytes | short {small} | uncompressed {plain} | "
+          f"trial {trial} | OPT {edns} | pointer {pointer}")
 
 
 def answer_size(payload, question=(), owner=(), *, pointer=None, txt=False, trial=False):
@@ -64,7 +63,7 @@ def answer_size(payload, question=(), owner=(), *, pointer=None, txt=False, tria
         cost += split(payload) + 32 * payload
     question_cost = decoded(question)
     owner_cost = decoded(owner)
-    scan = question_cost + 16 + (48 if pointer is not None else owner_cost + 16) + 32 + split(payload)
+    scan = scan_name(question) + (48 if pointer is not None else scan_name(owner)) + 32
     if pointer is not None:
         return cost + 2 * (split(4) + 48) + 3 * (question_cost + decoded(question[pointer:]) + scan)
     cost += 8 * (split(4) + question_cost + owner_cost) + question_cost + 48 + scan
@@ -77,12 +76,12 @@ def answer_size(payload, question=(), owner=(), *, pointer=None, txt=False, tria
 def opt_size(lengths, question=None):
     p = sum(k + 4 for k in lengths)
     n = 23 + p
-    cost = 344 + 3 * 32 + 48 + 32 + 2 * split(p) + 96 + 32 * p
+    cost = 344 + 3 * 32 + 48 + 32 + split(p) + 96 + 32 * p
     if p:
         cost += split(p) + align(p)
     if question is not None:
         n += 5 + sum(size + 1 for size in question)
-        cost += 32 + 4 * decoded(question) + 2 * split(4) + 16
+        cost += 32 + 3 * decoded(question) + 2 * split(4) + scan_name(question)
     return 16 * (n + 1) + cost + sum(align(k) for k in lengths)
 
 
@@ -106,6 +105,10 @@ def answer(size, question=(), owner=(), *, pointer=None, txt=False, first=0):
             data += bytes([tail - 1]) + bytes(tail - 1)
     else:
         data = bytes([first]) + bytes(size - 1)
+    if owner == TRIAL_OWNER and pointer is None:
+        # The trial reads its length from the last two data bytes of the three-byte label.
+        length = len(wire_owner) + len(header) + size - 12
+        wire_owner = wire_owner[:10] + struct.pack(">H", length) + wire_owner[12:]
     record = wire_owner + header + data
     trial = int.from_bytes(record[10:12], "big") == len(record) - 12
     demand = answer_size(size, question, owner, pointer=pointer, txt=txt, trial=trial)
@@ -148,20 +151,23 @@ def check(directory, label, packet, expected=None, accepted=True):
 def assess(directory):
     check_bounds()
     for label, factory, last in (
-        ("opaque", answer, 25854),
-        ("TXT", lambda n: answer(n, txt=True), 14442),
-        ("pointer", lambda n: answer(n, pointer=0), 14449),
-        ("pointer TXT", lambda n: answer(n, pointer=0, txt=True), 10024),
-        ("long name TXT", lambda n: answer(n, MAX_QUESTION, pointer=0, txt=True), GUARANTEED - 283),
-        ("one option", lambda n: opt([n]), 14352),
-        ("small options", lambda n: opt([1] * n), 2828),
+        ("opaque", answer, 42740),
+        ("TXT", lambda n: answer(n, txt=True), 18533),
+        ("pointer", lambda n: answer(n, pointer=0), 42760),
+        ("pointer TXT", lambda n: answer(n, pointer=0, txt=True), 18541),
+        ("long name TXT", lambda n: answer(n, MAX_QUESTION, pointer=0, txt=True), 17753),
+        ("trial TXT", lambda n: answer(n, LONG_QUESTION, TRIAL_OWNER, txt=True), GUARANTEED - 536),
+        ("one option", lambda n: opt([n]), 18382),
+        ("small options", lambda n: opt([1] * n), 3607),
     ):
         for size in (last, last + 1):
             demand = check(directory, label, *factory(size))
             if (size == last) != (demand <= LIMIT):
                 raise ValueError(f"{label}: review the workspace limits")
 
-    check(directory, "suffix", *answer(GUARANTEED - 283, (1,) * 127, pointer=1, txt=True))
+    check(directory, "no trial TXT", *answer(GUARANTEED - 536, LONG_QUESTION, LONG_QUESTION, txt=True))
+    check(directory, "suffix", *answer(GUARANTEED - 283, LONG_QUESTION, pointer=1, txt=True))
+    check(directory, "previous limit", *answer(9765 - 283, MAX_QUESTION, pointer=0, txt=True))
     check(directory, "owner trial", *answer(25700, first=99))
     check(directory, "same length", *answer(25700))
     check(directory, "long names", *answer(24500, MAX_QUESTION, (1,) * 127))
@@ -171,8 +177,11 @@ def assess(directory):
     check(directory, "maximum TXT", *answer(MAX_INPUT - 283, MAX_QUESTION, pointer=0, txt=True))
     check(directory, "maximum OPT", *opt([MAX_INPUT - 27]))
     check(directory, "no subset", bytes(MAX_INPUT), 16 * (MAX_INPUT + 1), accepted=False)
-    packet, _ = answer(16385, pointer=0, txt=True)
-    check(directory, "invalid TXT", packet[:-1] + b"\xff", accepted=False)
+    for size in (16385, 32769):
+        packet, _ = answer(size, pointer=0, txt=True)
+        demand = check(directory, "invalid TXT", packet[:-1] + b"\xff", accepted=False)
+        if (size == 16385) != (demand <= LIMIT):
+            raise ValueError("Review rejection and exhaustion for invalid TXT data")
 
 
 if __name__ == "__main__":

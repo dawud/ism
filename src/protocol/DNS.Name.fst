@@ -145,8 +145,11 @@ let parse_qname fuel input =
 let wire_u16 (hi:FStar.UInt8.t) (lo:FStar.UInt8.t) : nat =
   FStar.Int.mul #64 (FStar.UInt8.v hi) 256 + FStar.UInt8.v lo
 
-let rec scan_wire_name (fuel:nat) (pos:nat) (input:list FStar.UInt8.t)
-  : Tot (option (list nat & nat & list FStar.UInt8.t)) (decreases fuel) =
+private noextract let rec scan_wire_name_model (fuel:nat) (pos:nat) (input:list FStar.UInt8.t)
+  : Tot (out:option (list nat & nat & list FStar.UInt8.t){
+      match out with
+      | None -> True
+      | Some (_, next, rest) -> next + L.length rest == pos + L.length input}) (decreases fuel) =
   if fuel = 0 then None else
   match input with
   | [] -> None
@@ -158,32 +161,184 @@ let rec scan_wire_name (fuel:nat) (pos:nat) (input:list FStar.UInt8.t)
          | _ -> None)
       else if FStar.UInt8.v b > 63 || byte_length rest < FStar.UInt8.v b then None
       else
+        let _ = LPP.splitAt_length (FStar.UInt8.v b) rest in
         let (_, tail) = split_bytes (FStar.UInt8.v b) rest in
-        match scan_wire_name (fuel - 1) (pos + 1 + FStar.UInt8.v b) tail with
+        match scan_wire_name_model (fuel - 1) (pos + 1 + FStar.UInt8.v b) tail with
         | Some (offsets, next, remaining) -> Some (pos :: offsets, next, remaining)
         | None -> None
 
-let rdata_name_offsets (rtype:nat) (pos:nat) (payload:list FStar.UInt8.t) : list nat =
+(* The model uses a separate payload list. The executable scan keeps the end position and the original tail. *)
+private let rec skip_bytes (n:nat) (input:list FStar.UInt8.t{n <= L.length input})
+  : Tot (tail:list FStar.UInt8.t{tail == snd (L.splitAt n input)}) (decreases n) =
+  if n = 0 then input else
+  match input with
+  | _ :: rest -> skip_bytes (n - 1) rest
+
+private let rec scan_wire_name_until (fuel pos limit:nat)
+  (input:list FStar.UInt8.t{limit <= pos + L.length input})
+  : Tot (out:option (list nat & nat & list FStar.UInt8.t){
+      match out with
+      | None -> True
+      | Some (_, next, rest) -> limit <= next + L.length rest}) (decreases fuel) =
+  if fuel = 0 || pos >= limit then None else
+  match input with
+  | [] -> None
+  | b :: rest ->
+      if b = 0uy then Some ([pos], pos + 1, rest)
+      else if is_pointer b then
+        (match rest with
+         | _ :: tail -> if pos + 2 <= limit then Some ([pos], pos + 2, tail) else None
+         | _ -> None)
+      else
+        let len = FStar.UInt8.v b in
+        if len > 63 || pos + 1 + len > limit then None
+        else
+          let _ = LPP.splitAt_length len rest in
+          let tail = skip_bytes len rest in
+          match scan_wire_name_until (fuel - 1) (pos + 1 + len) limit tail with
+          | Some (offsets, next, remaining) -> Some (pos :: offsets, next, remaining)
+          | None -> None
+
+private let rec lemma_skip_prefix (n:nat) (bytes:list FStar.UInt8.t{n <= L.length bytes})
+  (later:list FStar.UInt8.t)
+  : Lemma (ensures (snd (L.splitAt n (L.append bytes later)) == L.append (snd (L.splitAt n bytes)) later))
+    (decreases n) =
+  if n = 0 then () else
+  match bytes with
+  | _ :: rest -> lemma_skip_prefix (n - 1) rest later
+
+private let rec lemma_scan_window (fuel pos:nat) (bytes later:list FStar.UInt8.t)
+  : Lemma (ensures (
+      (let _ = LP.append_length bytes later in
+       scan_wire_name_until fuel pos (pos + L.length bytes) (L.append bytes later)) ==
+        (match scan_wire_name_model fuel pos bytes with
+         | None -> None
+         | Some (offsets, next, rest) -> Some (offsets, next, L.append rest later))))
+    (decreases fuel) =
+  LP.append_length bytes later;
+  if fuel = 0 then () else
+  match bytes with
+  | [] -> ()
+  | b :: rest ->
+      if b = 0uy then ()
+      else if is_pointer b then (match rest with | [] -> () | _ :: _ -> ())
+      else
+        let len = FStar.UInt8.v b in
+        if len > 63 || L.length rest < len then () else
+        let _ = LP.append_length rest later in
+        let _ = lemma_skip_prefix len rest later in
+        let _ = LPP.splitAt_length len rest in
+        let tail = snd (L.splitAt len rest) in
+        let _ = lemma_scan_window (fuel - 1) (pos + 1 + len) tail later in
+        match scan_wire_name_model (fuel - 1) (pos + 1 + len) tail with
+        | None -> ()
+        | Some _ -> ()
+
+private let lemma_scan_full (fuel pos:nat) (input:list FStar.UInt8.t)
+  : Lemma (scan_wire_name_until fuel pos (pos + L.length input) input == scan_wire_name_model fuel pos input) =
+  lemma_scan_window fuel pos input [];
+  LP.append_l_nil input;
+  match scan_wire_name_model fuel pos input with
+  | None -> ()
+  | Some (_, _, rest) -> LP.append_l_nil rest
+
+let scan_wire_name (fuel pos:nat) (input:list FStar.UInt8.t)
+  : out:option (list nat & nat & list FStar.UInt8.t){out == scan_wire_name_model fuel pos input} =
+  lemma_scan_full fuel pos input;
+  scan_wire_name_until fuel pos (pos + byte_length input) input
+
+private noextract let rdata_name_offsets_model (rtype:nat) (pos:nat) (payload:list FStar.UInt8.t) : list nat =
   let start = if rtype = 15 then 2 else if rtype = 33 then 6 else 0 in
   if rtype = 2 || rtype = 5 || rtype = 12 || rtype = 15 || rtype = 33 || rtype = 6 then
     match suffix_at start payload with
     | None -> []
     | Some name_bytes ->
-        (match scan_wire_name 128 (pos + start) name_bytes with
+        (match scan_wire_name_model 128 (pos + start) name_bytes with
          | None -> []
          | Some (first, next, rest) ->
              if rtype = 6 then
-               (match scan_wire_name 128 next rest with
+               (match scan_wire_name_model 128 next rest with
                 | Some (second, _, timers) ->
                     if byte_length timers = 20 then L.append first second else []
                 | None -> [])
              else if byte_length rest = 0 then first else [])
   else []
 
-let rec scan_wire_records (count:nat) (pos:nat) (input:list FStar.UInt8.t)
+private let rec lemma_skip_suffix (n:nat) (bytes:list FStar.UInt8.t)
+  : Lemma (ensures (suffix_at n bytes ==
+      (if n <= L.length bytes then Some (snd (L.splitAt n bytes)) else None)))
+    (decreases n) =
+  if n = 0 then () else
+  match bytes with
+  | [] -> ()
+  | _ :: rest -> lemma_skip_suffix (n - 1) rest
+
+private let rdata_window (rtype pos size:nat) (body:list FStar.UInt8.t{size <= L.length body}) : list nat =
+  let start = if rtype = 15 then 2 else if rtype = 33 then 6 else 0 in
+  if start > size then [] else
+  if rtype = 2 || rtype = 5 || rtype = 12 || rtype = 15 || rtype = 33 || rtype = 6 then
+    let limit = pos + size in
+    let _ = LPP.splitAt_length start body in
+    match scan_wire_name_until 128 (pos + start) limit (skip_bytes start body) with
+    | None -> []
+    | Some (first, next, rest) ->
+        if rtype = 6 then
+          (match scan_wire_name_until 128 next limit rest with
+           | Some (second, stop, _) ->
+               if stop + 20 = limit then L.append first second else []
+           | None -> [])
+        else if next = limit then first else []
+  else []
+
+private let lemma_rdata_window (rtype pos:nat) (payload later:list FStar.UInt8.t)
+  : Lemma (ensures (
+      (let _ = LP.append_length payload later in
+       rdata_window rtype pos (L.length payload) (L.append payload later)) ==
+         rdata_name_offsets_model rtype pos payload)) =
+  let start = if rtype = 15 then 2 else if rtype = 33 then 6 else 0 in
+  LP.append_length payload later;
+  lemma_skip_suffix start payload;
+  if not (rtype = 2 || rtype = 5 || rtype = 12 || rtype = 15 || rtype = 33 || rtype = 6) then () else
+  if start > L.length payload then () else
+  let _ = lemma_skip_prefix start payload later in
+  let _ = LPP.splitAt_length start payload in
+  let bytes = snd (L.splitAt start payload) in
+  let _ = lemma_scan_window 128 (pos + start) bytes later in
+  let _ = assert (suffix_at start payload == Some bytes) in
+  let _ = assert (skip_bytes start (L.append payload later) == L.append bytes later) in
+  let _ = assert (pos + start + L.length bytes == pos + L.length payload) in
+  match scan_wire_name_model 128 (pos + start) bytes with
+  | None -> assert (rdata_window rtype pos (L.length payload) (L.append payload later) == [])
+  | Some (first, next, rest) ->
+      let _ = assert (next + L.length rest == pos + L.length payload) in
+      let _ = LP.append_length bytes later in
+      let _ = assert (scan_wire_name_until 128 (pos + start) (pos + L.length payload)
+         (L.append bytes later) == Some (first,next,L.append rest later)) in
+      if rtype <> 6 then (if next = pos + L.length payload then () else ()) else
+      let _ = lemma_scan_window 128 next rest later in
+      match scan_wire_name_model 128 next rest with
+      | None -> ()
+      | Some (second, stop, timers) ->
+          assert (stop + L.length timers == pos + L.length payload);
+          if L.length timers = 20 then () else ()
+
+let rdata_name_offsets (rtype pos:nat) (payload:list FStar.UInt8.t)
+  : out:list nat{out == rdata_name_offsets_model rtype pos payload} =
+  lemma_rdata_window rtype pos payload [];
+  LP.append_l_nil payload;
+  rdata_window rtype pos (byte_length payload) payload
+
+private let rdata_offsets_until (rtype pos size:nat) (body:list FStar.UInt8.t{size <= L.length body})
+  : out:list nat{out == rdata_name_offsets_model rtype pos (fst (L.splitAt size body))} =
+  LPP.lemma_splitAt_append size body;
+  LPP.splitAt_length size body;
+  lemma_rdata_window rtype pos (fst (L.splitAt size body)) (snd (L.splitAt size body));
+  rdata_window rtype pos size body
+
+private noextract let rec scan_wire_records_model (count:nat) (pos:nat) (input:list FStar.UInt8.t)
   : Tot (option (list nat)) (decreases count) =
   if count = 0 then (if byte_length input = 0 then Some [] else None) else
-  match scan_wire_name 128 pos input with
+  match scan_wire_name_model 128 pos input with
   | None -> None
   | Some (owner, header_pos, rest) ->
       (match rest with
@@ -192,14 +347,54 @@ let rec scan_wire_records (count:nat) (pos:nat) (input:list FStar.UInt8.t)
            if byte_length body < size then None else
            let (payload, tail) = split_bytes size body in
            let data_pos = header_pos + 10 in
+           (match scan_wire_records_model (count - 1) (data_pos + size) tail with
+            | None -> None
+            | Some later -> Some (L.append owner
+                (L.append (rdata_name_offsets_model (wire_u16 th tl) data_pos payload) later)))
+       | _ -> None)
+
+let rec scan_wire_records (count:nat) (pos:nat) (input:list FStar.UInt8.t)
+  : Tot (out:option (list nat){out == scan_wire_records_model count pos input}) (decreases count) =
+  if count = 0 then (if byte_length input = 0 then Some [] else None) else
+  match scan_wire_name 128 pos input with
+  | None -> None
+  | Some (owner, header_pos, rest) ->
+      (match rest with
+       | th :: tl :: _ :: _ :: _ :: _ :: _ :: _ :: lh :: ll :: body ->
+           let size = wire_u16 lh ll in
+           if byte_length body < size then None else
+           let tail = skip_bytes size body in
+           let data_pos = header_pos + 10 in
            (match scan_wire_records (count - 1) (data_pos + size) tail with
             | None -> None
             | Some later -> Some (L.append owner
-                (L.append (rdata_name_offsets (wire_u16 th tl) data_pos payload) later)))
+                (L.append (rdata_offsets_until (wire_u16 th tl) data_pos size body) later)))
        | _ -> None)
 
-let rec scan_wire_questions (count:nat) (records:nat) (pos:nat) (input:list FStar.UInt8.t)
+private noextract let rec scan_wire_questions_model (count:nat) (records:nat) (pos:nat) (input:list FStar.UInt8.t)
   : Tot (option (list nat)) (decreases count) =
+  if count = 0 then scan_wire_records_model records pos input else
+  match scan_wire_name_model 128 pos input with
+  | None -> None
+  | Some (offsets, next, rest) ->
+      (match rest with
+       | _ :: _ :: _ :: _ :: tail ->
+           (match scan_wire_questions_model (count - 1) records (next + 4) tail with
+            | Some later -> Some (L.append offsets later)
+            | None -> None)
+       | _ -> None)
+
+private noextract let message_name_offsets_model (original:list FStar.UInt8.t) : list nat =
+  match original with
+  | _ :: _ :: _ :: _ :: qh :: ql :: ah :: al :: nh :: nl :: rh :: rl :: rest ->
+      (match scan_wire_questions_model (wire_u16 qh ql)
+          (wire_u16 ah al + wire_u16 nh nl + wire_u16 rh rl) 12 rest with
+       | Some offsets -> offsets
+       | None -> [])
+  | _ -> []
+
+let rec scan_wire_questions (count:nat) (records:nat) (pos:nat) (input:list FStar.UInt8.t)
+  : Tot (out:option (list nat){out == scan_wire_questions_model count records pos input}) (decreases count) =
   if count = 0 then scan_wire_records records pos input else
   match scan_wire_name 128 pos input with
   | None -> None
@@ -211,7 +406,8 @@ let rec scan_wire_questions (count:nat) (records:nat) (pos:nat) (input:list FSta
             | None -> None)
        | _ -> None)
 
-let message_name_offsets (original:list FStar.UInt8.t) : list nat =
+let message_name_offsets (original:list FStar.UInt8.t)
+  : out:list nat{out == message_name_offsets_model original} =
   match original with
   | _ :: _ :: _ :: _ :: qh :: ql :: ah :: al :: nh :: nl :: rh :: rl :: rest ->
       (match scan_wire_questions (wire_u16 qh ql)

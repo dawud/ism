@@ -209,7 +209,7 @@ C/MsQuic shell. Rust is not on this migration's critical path.
   - [x] Bound all nine recursive functions for each parser subset. Include the validator and error callbacks.
   - [x] Check the native stack limit for the x86-64 Linux parser at `-O2`. Include library calls, cleanup handlers, and the shell hook. See DR-0048.
   - [x] Document the workspace restrictions for all supported parser subsets. Test accepted packets that exceed 2 MiB. See DR-0049.
-  - [ ] Avoid temporary payload copies in the wire scan and prove that the name offsets stay the same.
+  - [x] Avoid temporary payload copies in the wire scan and prove that the name offsets stay the same. See DR-0050.
   - [ ] Reduce the remaining allocations for TXT, OPT, and packet data. Recheck full acceptance coverage within 2 MiB.
   - [ ] Check the final server binary and the available stack on each deployment target after parser integration.
   - [ ] Port remaining ingress wrappers,

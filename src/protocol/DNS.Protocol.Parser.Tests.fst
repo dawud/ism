@@ -3417,3 +3417,13 @@ let generated_subset_equivalence_rejection_lemma_smoke_test =
 let boundary_equivalence_rejection_lemma_smoke_test =
   assert_norm (parse_dns_packet_bytes truncated_dns_header == None);
   lemma_boundary_rejects_reference_rejection truncated_dns_header
+
+private let scan_cname_then_a (size:FStar.UInt8.t) (data:list FStar.UInt8.t) : option (list nat) =
+  let next = [0uy; 0uy; 1uy; 0uy; 1uy; 0uy; 0uy; 0uy; 0uy; 0uy; 4uy; 1uy; 2uy; 3uy; 4uy] in
+  DNS.Name.scan_wire_records 2 12
+    (L.append [0uy; 0uy; 5uy; 0uy; 1uy; 0uy; 0uy; 0uy; 0uy; 0uy; size] (L.append data next))
+
+let wire_scan_rdata_boundary_test =
+  assert_norm (scan_cname_then_a 1uy [0xc0uy] == Some [12; 24]);
+  assert_norm (scan_cname_then_a 2uy [1uy; 0x61uy] == Some [12; 25]);
+  assert_norm (scan_cname_then_a 3uy [1uy; 0x61uy; 0uy] == Some [12; 23; 25; 26])

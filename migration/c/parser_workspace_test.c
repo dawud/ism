@@ -98,16 +98,26 @@ static void check_name_depth(struct ism_parser_workspace *workspace)
 
 static void check_txt_boundary(struct ism_parser_workspace *workspace)
 {
-  /* The owner pointer refers to a question with 126 labels. */
-  static const uint8_t fields[] = {0, 0, 1, 0, 1, 0xc0, 12, 0, 16, 0, 1, 0, 0, 0, 60};
-  enum { prefix = 283, last = 9481 };
+  /* The question and the owner each use 255 wire bytes. Both parser profiles must exercise the extra scan. */
+  enum { name_size = 255, owner = 12 + name_size + 4, header = owner + name_size,
+         prefix = header + 10, last = 16484 };
   static uint8_t input[prefix + last + 1];
   memcpy(input, response, 12);
-  input[12] = 3;
-  for (size_t i = 16; i < 266; i += 2) input[i] = 1;
-  memcpy(input + 266, fields, sizeof fields);
+  for (size_t i = 0; i < name_size - 1; i += 2) {
+    input[12 + i] = 1;
+    input[owner + i] = 1;
+  }
+  input[owner - 3] = 1;
+  input[owner - 1] = 1;
+  input[owner + 8] = 3;
+  input[header + 1] = 16;
+  input[header + 3] = 1;
   for (size_t i = 0; i < last; i += 256) input[prefix + i] = 255;
   for (size_t size = last + 1; size >= last; --size) {
+    /* The trial uses bytes 10 and 11 of the owner. */
+    size_t trial = prefix + size - owner - 12;
+    input[owner + 10] = trial >> 8;
+    input[owner + 11] = trial & 255;
     input[prefix - 2] = size >> 8;
     input[prefix - 1] = size & 255;
     input[prefix + last / 256 * 256] = size % 256 - 1;
@@ -115,7 +125,7 @@ static void check_txt_boundary(struct ism_parser_workspace *workspace)
     if (size > last) {
       assert(status == ISM_PARSER_EXHAUSTED && !workspace->packet && !workspace->used);
     } else {
-      assert(status == ISM_PARSER_OK && workspace->used == 2097048);
+      assert(status == ISM_PARSER_OK && workspace->used == 2097128);
       assert(workspace->packet->answers->tag == Prims_Cons);
       const DNS_Protocol_resource_record *answer = &workspace->packet->answers->hd;
       assert(answer->rdata.length == size && memcmp(answer->rdata.data, input + prefix, size) == 0);

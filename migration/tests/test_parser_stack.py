@@ -33,8 +33,17 @@ class ParserStackTests(unittest.TestCase):
             stack.resolve_aliases("parser", frames, edges, {"alias"})
         self.assertEqual(frames["alias"], 0)
 
+    def test_wire_scan_rejects_indirect_byte_split(self):
+        edges = defaultdict(set)
+        edges["DNS_Name_scan_wire_questions"].add("DNS_Name_scan_wire_records")
+        edges["DNS_Name_scan_wire_records"].add("DNS_Name_skip_bytes.part.0")
+        stack.check_wire_scan(edges)
+        edges["DNS_Name_scan_wire_records"].add("parser.c:split_bytes")
+        with self.assertRaisesRegex(ValueError, "temporary byte lists"):
+            stack.check_wire_scan(edges)
+
     def test_split_recursion_counts_wrapper_once(self):
-        name = "DNS_Name_scan_wire_name"
+        name = "DNS_Name_scan_wire_name_until"
         part = name + ".part.0"
         frames = {stack.ENTRY: 320, name: 32, part: 112}
         edges = {stack.ENTRY: {name}, name: {part}, part: {part}}

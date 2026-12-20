@@ -154,7 +154,7 @@ podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
 
 Run the standalone parser comparison with both pinned images and the same checkout.
 The stable command also checks the bounded workspace against the stable parser and tests recovery after allocation failure.
-On the reviewed x86-64 build, 2 MiB covers accepted packets through 9,764 bytes.
+On the reviewed x86-64 build, 2 MiB covers accepted packets through 17,020 bytes.
 Larger packets can fit or return `ISM_PARSER_EXHAUSTED`. See [workspace coverage](docs/PULSE_PARSER_RESOURCES.md#workspace-coverage-on-x86-64-linux).
 
 ```bash

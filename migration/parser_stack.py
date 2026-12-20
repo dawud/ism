@@ -149,8 +149,8 @@ def resolve_aliases(binary, frames, edges, aliases):
         frames[alias] = 0
 
 
-def reachable_functions(edges, aliases):
-    pending = [ENTRY]
+def reachable_functions(edges, aliases, entry=ENTRY):
+    pending = [entry]
     reachable = {}
     while pending:
         node = pending.pop()
@@ -168,6 +168,16 @@ def reachable_functions(edges, aliases):
             else:
                 pending.append(child)
     return reachable
+
+
+def check_wire_scan(edges):
+    # The wire scan must skip bytes without a temporary list.
+    names = reachable_functions(edges, set(), "DNS_Name_scan_wire_questions")
+    helpers = {name.split(".")[0] for name in names}
+    copies = {"split_bytes", "DNS_Name_split_bytes", "DNS_Name_split_bytes_from",
+              "FStar_List_Tot_Base_rev_acc__uint8_t"}
+    if "DNS_Name_skip_bytes" not in helpers or copies & helpers:
+        raise ValueError("Review the wire scan for temporary byte lists")
 
 
 def check_binary(binary, frames, edges, aliases, indirect):
@@ -224,7 +234,7 @@ def assess(frames, edges, questions, records, selected):
         "DNS_Name_dns_name_length": 128,
         "DNS_Name_parse_qname_bounded": 129,
         "DNS_Name_parse_qname_compressed_bounded": 129,
-        "DNS_Name_scan_wire_name": 129,
+        "DNS_Name_scan_wire_name_until": 129,
         "DNS_Name_scan_wire_questions": questions,
         "DNS_Name_scan_wire_records": records,
         QUESTIONS: questions,
@@ -279,6 +289,7 @@ def main():
     parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args()
     frames, edges = read_graph(args.reports, args.release_binary)
+    check_wire_scan(edges)
     wrappers = {name for name in edges["ism_parser_validate"] if name.startswith("DnsprotocolCheck")}
     if len(wrappers) != 19:
         raise ValueError("Expected 19 validator wrappers")

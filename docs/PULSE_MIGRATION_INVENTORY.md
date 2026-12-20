@@ -1571,7 +1571,7 @@ Remaining M4 ports and M5 promotion remain open.
 
 ## M4 parser buffer proof
 
-Both pinned toolchains checked all 280 regressions in `DNS.Protocol.Parser.Tests`.
+Both pinned toolchains checked all 281 regressions in `DNS.Protocol.Parser.Tests`.
 The candidate also checked the Pulse adapter and its two validator clients.
 The stable worker proof checked the exact response packet, including its answer payload.
 
@@ -1592,9 +1592,9 @@ The test allocator owns all temporary nodes and payload bytes until the comparis
 Allocation failure stops the test. The test supplies no production memory limit or stack bound.
 See DR-0045.
 
-The separate workspace comparison checks 25 additional cases, including inputs of 65,535 bytes.
+The separate workspace comparison checks 30 additional cases, including inputs of 65,535 bytes.
 The bounded adapter can return resource exhaustion for packets that both unrestricted parsers accept.
-See DR-0049 and [the parser resource contract](PULSE_PARSER_RESOURCES.md).
+See DR-0049, DR-0050, and [the parser resource contract](PULSE_PARSER_RESOURCES.md).
 
 A separate local run compiled both extracted parsers and the EverParse wrappers with Clang 23 and the pinned headers.
 AddressSanitizer, LeakSanitizer, and UndefinedBehaviorSanitizer reported no errors on the 79 fixtures.

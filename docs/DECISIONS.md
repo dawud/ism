@@ -1581,7 +1581,18 @@ Check the final server binary before deployment. The standalone check cannot est
 
 Keep the 65,535-byte input limit and the 2 MiB workspace per parse.
 The current extraction can exhaust that workspace on a packet that the stable parser accepts.
-For example, a 9,765-byte compressed TXT answer exceeds the limit by 104 bytes.
+Before DR-0050, a 9,765-byte compressed TXT answer exceeded the limit by 104 bytes.
 Do not reject larger packets by length alone. Do not treat resource exhaustion as a DNS format error.
 Require full workspace coverage before claiming the same acceptance as the stable parser.
 See [the allocation formulas and tests](PULSE_PARSER_RESOURCES.md#workspace-coverage-on-x86-64-linux).
+
+## DR-0050 Scan DNS name offsets within the original byte list
+
+Use the record data length to set an exclusive end position for the wire scan.
+Skip the label and payload bytes in the original list. Keep the original scan as an F* proof model.
+Require the same ordered offsets for every message, including malformed input.
+Check the generated call graph for byte splits and measure the workspace after extraction.
+
+The 9,765-byte example now fits. The reviewed x86-64 build covers accepted packets through 17,020 bytes.
+A 17,021-byte TXT answer exceeds 2 MiB by 88 bytes. The remaining copies for validation and packet storage still need work.
+The F* proof covers the offsets. The [native resource limits](PULSE_PARSER_RESOURCES.md) depend on the compiler and target.
