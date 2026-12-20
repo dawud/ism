@@ -211,6 +211,8 @@ C/MsQuic shell. Rust is not on this migration's critical path.
   - [x] Document the workspace restrictions for all supported parser subsets. Test accepted packets that exceed 2 MiB. See DR-0049.
   - [x] Avoid temporary payload copies in the wire scan and prove that the name offsets stay the same. See DR-0050.
   - [x] Reduce allocations for TXT, OPT, and packet data. Check full acceptance coverage within 2 MiB. See DR-0051.
+  - [x] Check the linked Pulse parser and the available callback stack in the x86-64 Linux MsQuic loopback server.
+    Test resource failure, retry, and concurrent access to the single workspace. See DR-0052.
   - [ ] Check the final server binary and the available stack on each deployment target after parser integration.
   - [ ] Port remaining ingress wrappers,
     worker/shell/parser buffers and sequential cache; resolve every remaining

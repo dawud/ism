@@ -23,6 +23,47 @@ class ParserStackTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "library changed"):
                 stack.check_library("parser")
 
+    @patch.dict("os.environ", {}, clear=True)
+    def test_only_server_can_link_reviewed_msquic(self):
+        dynamic = "(NEEDED) Shared library: [libmsquic.so.2]\n(NEEDED) Shared library: [libc.so.6]\nBIND_NOW"
+        imports = (" U _setjmp@GLIBC_2.2.5\n U longjmp@GLIBC_2.2.5\n"
+                   " U MsQuicOpenVersion@msquic\n U MsQuicClose@msquic\n")
+        libraries = "libmsquic.so.2 => /opt/msquic/lib/libmsquic.so.2\nlibc.so.6 => /lib64/libc.so.6\n"
+        outputs = [dynamic, imports, libraries, f"Build ID: {stack.MSQUIC_BUILD_ID}\n",
+                   f"Build ID: {stack.LIBC_BUILD_ID}\n"]
+        with patch("subprocess.check_output", side_effect=outputs):
+            stack.check_library("server", server=True)
+        with patch("subprocess.check_output", return_value=dynamic):
+            with self.assertRaisesRegex(ValueError, "library bindings"):
+                stack.check_library("standalone")
+        for index, value in [(0, dynamic.replace("libc", "extra")), (1, imports.replace("MsQuicClose", "stub")),
+                             (2, libraries.replace("/opt", "/tmp")), (3, "Build ID: 123\n"), (4, "Build ID: 123\n")]:
+            altered = outputs.copy()
+            altered[index] = value
+            with self.subTest(index=index), patch("subprocess.check_output", side_effect=altered):
+                with self.assertRaises(ValueError):
+                    stack.check_library("server", server=True)
+
+    def test_guard_before_the_only_parser_call(self):
+        code = f"""10 <{stack.WORKER}>:
+  10: call 50 <pthread_getattr_np@plt>
+  11: call 60 <pthread_attr_getstack@plt>
+  12: call 70 <pthread_attr_getguardsize@plt>
+  13: mov %rsp,%rdx
+  14: sub %rsi,%rdx
+  15: cmp $0x13fff,%rdx
+  16: jbe 20 <{stack.WORKER}+0x10>
+  17: call 80 <{stack.ENTRY}>
+  20: ret
+"""
+        stack.check_worker_call(code)
+        for old, new in [("pthread_attr_getstack", "other"), ("%rsp", "%rbp"), ("0x13fff", "0xffff"),
+                         ("jbe", "ja"), ("jbe 20", "jbe 17"), ("sub %rsi,%rdx", "push %rbx"),
+                         ("sub %rsi,%rdx", "sub $0x18,%rsp"), ("sub %rsi,%rdx", "call 30 <other>"),
+                         (stack.WORKER, "other"), ("call 80", "jmp 80"), ("ret", f"call 80 <{stack.ENTRY}>")]:
+            with self.subTest(old=old, new=new), self.assertRaises(ValueError):
+                stack.check_worker_call(code.replace(old, new))
+
     def test_alias_requires_same_address(self):
         frames = {"target": 32}
         edges = {"alias": {"target"}}

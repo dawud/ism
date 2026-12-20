@@ -8,6 +8,8 @@ from collections import Counter, defaultdict
 from functools import cache
 from pathlib import Path
 
+from check_runtime_independence import check_symbols
+
 
 ENTRY = "ism_parser_parse"
 PULSE = "DNS_Migration_PulseParser_parse_dns_packet_buffer"
@@ -16,6 +18,9 @@ RECORDS = "DNS_Protocol_ParserModel_parse_resource_records_bytes_at"
 PAYLOAD_SCANS = {"DNS_Protocol_OPT_valid_options_prefix", "DNS_Protocol_ParserModel_valid_txt_prefix"}
 PAYLOAD_COPY = "DNS_Protocol_Payload_bytes_of_prefix"
 STACK_LIMIT = 65536
+STACK_RESERVE = 16384
+WORKER = "ism_parser_worker_prepare"
+MSQUIC_BUILD_ID = "af8aa2a43f3a538d9811dc87ba22762210653213"
 RED_ZONE = 128
 # The library costs include the return address. See docs/PULSE_PARSER_RESOURCES.md.
 LIBC_BUILD_ID = "79bea8ccf296ed42137a854a0cb75020bb783545"
@@ -77,7 +82,7 @@ def check_library_call(unit, callee, location):
     raise ValueError(f"Unexpected library call to {callee} at {location}")
 
 
-def read_graph(reports, binary=None):
+def read_graph(reports, binary=None, server=False):
     frames = {}
     edges = defaultdict(set)
     aliases = set()
@@ -112,22 +117,32 @@ def read_graph(reports, binary=None):
                         raise ValueError("Review the validator error callback")
                 edges[caller].add(callee)
     if binary:
-        check_binary(binary, frames, edges, aliases, indirect)
+        check_binary(binary, frames, edges, aliases, indirect, server)
     return frames, edges
 
 
-def check_library(binary):
+def check_library(binary, server=False):
     if any(os.getenv(key) for key in ("LD_PRELOAD", "LD_AUDIT", "LD_PROFILE")):
         raise ValueError("The release check requires the standard library bindings")
     dynamic = subprocess.check_output(["readelf", "-d", binary], text=True)
     if "BIND_NOW" not in dynamic:
         raise ValueError("The release binary must use eager binding")
-    if re.findall(r"\(NEEDED\).*?\[(.*?)\]", dynamic) != ["libc.so.6"]:
+    needed = ["libmsquic.so.2", "libc.so.6"] if server else ["libc.so.6"]
+    if re.findall(r"\(NEEDED\).*?\[(.*?)\]", dynamic) != needed:
         raise ValueError("Review the release target and its library bindings")
     imports = subprocess.check_output(["nm", "-D", "--undefined-only", binary], text=True)
     if not all(f" U {name}@GLIBC_2.2.5\n" in imports for name in RECOVERY):
         raise ValueError("Review the library bindings for recovery")
+    if server and not all(f" U {name}@msquic\n" in imports for name in ("MsQuicOpenVersion", "MsQuicClose")):
+        raise ValueError("The server requires the reviewed MsQuic entry points.")
     libraries = subprocess.check_output(["ldd", binary], text=True)
+    if server:
+        msquic = re.search(r"libmsquic\.so\.2 => (/\S+)", libraries)
+        if not msquic or msquic[1] != "/opt/msquic/lib/libmsquic.so.2":
+            raise ValueError("Review the MsQuic library path.")
+        notes = subprocess.check_output(["readelf", "-n", msquic[1]], text=True)
+        if f"Build ID: {MSQUIC_BUILD_ID}\n" not in notes:
+            raise ValueError("The MsQuic library changed. Review the callback stack.")
     libc = re.search(r"libc\.so\.6 => (/\S+)", libraries)
     if not libc:
         raise ValueError("The release binary requires the reviewed C library")
@@ -191,11 +206,44 @@ def check_payload_scans(edges):
             raise ValueError(f"Review the allocation calls in the payload validator {scan}")
 
 
-def check_binary(binary, frames, edges, aliases, indirect):
-    check_library(binary)
+def check_worker_call(code):
+    # Check the stack pointer and the conditional branch in the reviewed x86-64 build.
+    calls = re.findall(r"^\s*(\w+):\s+(call|j[a-z]+)\s+\S+ <" + ENTRY + r">", code, re.M)
+    body = re.search(r"^\w+ <" + WORKER + r">:\n(.*?)(?:\n\n|\Z)", code, re.M | re.S)
+    if not body or len(calls) != 1 or calls[0][1] != "call" or f"<{ENTRY}>" not in body[1]:
+        raise ValueError("The server must call the parser once from the worker adapter.")
+    before = body[1].split(f"<{ENTRY}>")[0].rsplit("\n", 1)[0]
+    required = {"pthread_getattr_np", "pthread_attr_getstack", "pthread_attr_getguardsize"}
+    if not required <= set(re.findall(r"call\s+\w+ <(\w+)@plt>", before)):
+        raise ValueError("The worker must check the stack bounds and guard size.")
+    sample = re.search(r"\bmov\s+%rsp,(%\w+)\n", before)
+    if not sample:
+        raise ValueError("Review the stack check before the parser call.")
+    instructions = before[sample.end():]
+    if re.search(r"\b(?:push\w*|pop\w*|call|enter|leave|jmp)\b|,%[er]sp\b", instructions):
+        raise ValueError("Review the stack check before the parser call.")
+    threshold = hex(STACK_LIMIT + STACK_RESERVE - 1)
+    guard = re.search(r"\bcmp\s+\$" + threshold + "," + sample[1]
+                      + r"\n(?:\s*\w+:\s+mov\s+.*\n)?\s*\w+:\s+jbe\s+(\w+)\b", instructions)
+    if not guard:
+        raise ValueError("The worker must reserve 16 KiB in addition to the parser stack.")
+    if int(guard[1], 16) <= int(calls[0][0], 16):
+        raise ValueError("The worker must skip the parser when the stack is too small.")
+
+
+def check_binary(binary, frames, edges, aliases, indirect, server=False):
+    check_library(binary, server)
     resolve_aliases(binary, frames, edges, aliases)
     reachable = reachable_functions(edges, aliases)
     code = subprocess.check_output(["objdump", "-d", "--no-show-raw-insn", binary], text=True)
+    if server:
+        check_worker_call(code)
+        symbols = subprocess.check_output(["nm", "-a", binary], text=True)
+        names = {line.split()[-1] for line in symbols.splitlines() if len(line.split()) >= 2}
+        helpers = PAYLOAD_SCANS | {PAYLOAD_COPY, QUESTIONS, RECORDS, "DNS_Protocol_Payload_bytes_of_payload"}
+        if not helpers | {PULSE, "ism_msquic_stream_smoke_server_stream_callback"} <= names:
+            raise ValueError("The server requires the parser and the MsQuic stream callback.")
+        check_symbols(names - helpers, ingress=True, guarded=True)
     calls = defaultdict(set)
     linked_indirect = Counter()
     seen = set()
@@ -296,10 +344,13 @@ def assess(frames, edges, questions, records, selected):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--release-binary", type=Path)
+    binaries = parser.add_mutually_exclusive_group()
+    binaries.add_argument("--release-binary", type=Path)
+    binaries.add_argument("--server-binary", type=Path)
     parser.add_argument("reports", type=Path, nargs="+")
     args = parser.parse_args()
-    frames, edges = read_graph(args.reports, args.release_binary)
+    binary = args.release_binary or args.server_binary
+    frames, edges = read_graph(args.reports, binary, args.server_binary is not None)
     check_wire_scan(edges)
     check_payload_scans(edges)
     wrappers = {name for name in edges["ism_parser_validate"] if name.startswith("DnsprotocolCheck")}
@@ -315,14 +366,16 @@ def main():
         ("OPT without question", 1, 2, True),
         ("OPT with question", 2, 2, True),
     )
-    if args.release_binary:
+    if args.server_binary:
+        print(f"MsQuic {MSQUIC_BUILD_ID} | {STACK_RESERVE} bytes of platform reserve")
+    if binary:
         print(f"glibc {LIBC_BUILD_ID} | eager binding | shell error hook")
     else:
         print("Project frames exclude external library code.")
     for label, questions, records, selected in cases:
         bounds = assess(frames, edges, questions, records, selected)
         largest = bounds.pop("project") + RED_ZONE
-        if args.release_binary:
+        if binary:
             for name, cost in RECOVERY.items():
                 bounds[name] += cost
                 largest = max(largest, bounds[name])

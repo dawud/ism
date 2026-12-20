@@ -119,3 +119,5 @@ pulse-parser-stack-assess pulse-parser-release-check: everparse-verify
 	$(CC) $(PARSER_STACK_OBJECTS) -pthread -Wl,-z,now -o $(PARSER_STACK_DIR)/workspace-test
 	python3 migration/parser_stack.py $(PARSER_STACK_CHECK) $(PARSER_STACK_OBJECTS:.o=.ci)
 	(ulimit -s 64 && $(PARSER_STACK_DIR)/workspace-test)
+
+include migration/parser_runtime.mk

@@ -173,6 +173,15 @@ Use the same images for the parser stack checks on x86-64 Linux. See [the parser
 The release check uses the Pulse runtime compiler flags at `-O2`, the shared shell hook, and the reviewed glibc build.
 A different library build requires a new review of stack use during recovery.
 
+To check the Pulse parser in the live MsQuic loopback server, use the same checkout for both commands.
+
+1. Run `make candidate-parser-stack-frames candidate-check` in the candidate image.
+2. Run `make pulse-parser-runtime-check` in the stable image.
+
+This optional check links the measured parser into the guarded ingress path.
+It checks the library builds and the available stack on the server thread.
+The worker still sends minimal responses. See [the loopback limits and results](docs/PULSE_PARSER_RESOURCES.md#live-msquic-loopback).
+
 Run the standalone ingress comparison in the pinned stable image:
 
 ```bash

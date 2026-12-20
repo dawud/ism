@@ -2,6 +2,12 @@
 #include "pulse_table_adapter.h"
 #include "ism_pulse_worker.h"
 #include "pulse_response_ranges.h"
+#if defined(ISM_USE_PULSE_PARSER) && ISM_USE_PULSE_PARSER
+#if !defined(ISM_USE_PULSE_GUARDED_INGRESS) || !ISM_USE_PULSE_GUARDED_INGRESS
+#error "The parser requires the guarded ingress path."
+#endif
+#include "parser_worker.h"
+#endif
 
 typedef uint32_t (*worker_builder)(uint8_t *, size_t, uint32_t, uint8_t *, size_t, uint32_t);
 
@@ -31,7 +37,11 @@ static uint32_t prepare(
 uint32_t ism_pulse_shell_worker_prepare(
   ism_shell_connection *conn, uint64_t stream_id, uint8_t *response, uint32_t capacity)
 {
+#if defined(ISM_USE_PULSE_PARSER) && ISM_USE_PULSE_PARSER
+  return prepare(ism_parser_worker_prepare, conn, stream_id, response, capacity);
+#else
   return prepare(ism_pulse_worker_prepare, conn, stream_id, response, capacity);
+#endif
 }
 
 uint32_t ism_pulse_shell_worker_prepare_error(

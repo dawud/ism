@@ -74,8 +74,8 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/protocol/DNS.Protocol.Parser.fst` | verify+extract | The stable adapter reads an exact snapshot and calls the selected EverParse validator. | Stable buffer API and validator calls. |
 | `src/protocol/DNS.Protocol.ParserModel.fst` | verify+extract | Pure packet parsing, subset priority, and exact snapshot specification. | Shared by both toolchains. |
 | `src/protocol/DNS.Protocol.Payload.fst` | verify+extract | The constructor specifies the length and value of each byte. | The standalone C test supplies its implementation. |
-| `migration/DNS.Migration.ParserCall.fst` | candidate-verify+extract | Selects wrapper arguments for the requested subset. | Standalone C bridge. |
-| `migration/DNS.Migration.ParserExtraction.fst` | candidate-verify | The extraction root includes the parser and the call descriptor. | Standalone candidate build. |
+| `migration/DNS.Migration.ParserCall.fst` | candidate-verify+extract | Selects wrapper arguments for the requested subset. | The standalone and loopback tests use the same C bridge. |
+| `migration/DNS.Migration.ParserExtraction.fst` | candidate-verify | The extraction root includes the parser and the call descriptor. | The candidate build supplies both tests. |
 | `migration/DNS.Migration.PulseParser.fst` | candidate-verify+extract | The adapter preserves array ownership and returns the pure parse result after validator acceptance. | Proof with a caller-supplied validator. |
 | `migration/DNS.Migration.PulseParser.Tests.fst` | candidate-verify | Acceptance and rejection clients preserve all input bytes. | Candidate proof clients. |
 | `spec/DNS.Protocol.Parser.EverParseRuntime.fsti` | verify+extract | Trusted external boolean/code API with liveness/bounds but no validator success/failure semantics | M4: replace Low* buffer interface with explicit Pulse/C boundary; keep current trust debt |
@@ -1598,3 +1598,11 @@ See DR-0051 and [the parser resource contract](PULSE_PARSER_RESOURCES.md).
 
 A separate local run compiled both extracted parsers and the EverParse wrappers with Clang 23 and the pinned headers.
 AddressSanitizer, LeakSanitizer, and UndefinedBehaviorSanitizer reported no errors on the 79 fixtures and 54 workspace cases.
+
+## M4 Pulse parser in the guarded MsQuic loopback server
+
+The optional `pulse-parser-runtime-check` target passed on x86-64 Linux. The worker test passed 33,110 comparisons.
+The live server accepted one 33-byte query and the client received the expected response.
+The linked parser bound was 31,160 bytes. The callback had 8,362,432 bytes available after the reserve.
+The C adapter releases the packet before the minimal worker builds the response.
+The full worker and deployment checks remain open. See DR-0052 and [the loopback assessment](PULSE_PARSER_RESOURCES.md#live-msquic-loopback).

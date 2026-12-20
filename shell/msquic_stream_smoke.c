@@ -8,6 +8,21 @@
 #include <string.h>
 #include <time.h>
 
+#if defined(ISM_USE_PULSE_PARSER) && ISM_USE_PULSE_PARSER
+#include "parser_worker.h"
+#include <stdatomic.h>
+
+static atomic_uint parser_calls, parser_length;
+static _Atomic size_t parser_available;
+
+void ism_parser_worker_observe(uint32_t length, size_t available)
+{
+  parser_length = length;
+  parser_available = available;
+  ++parser_calls;
+}
+#endif
+
 typedef struct ism_msquic_stream_smoke_state_s
 {
   pthread_mutex_t lock;
@@ -877,6 +892,17 @@ cleanup:
     MsQuicClose(api);
   }
 
+#if defined(ISM_USE_PULSE_PARSER) && ISM_USE_PULSE_PARSER
+  if (result == 0)
+  {
+    if (parser_calls != 1 || parser_length != sizeof exact_a_query - 2 ||
+        parser_available < ISM_PARSER_STACK_REQUIRED)
+      result = 1;
+    else
+      printf("The Pulse parser accepted %u bytes with %zu bytes of stack available.\n",
+             parser_length, parser_available);
+  }
+#endif
   pthread_mutex_destroy(&state.lock);
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (adapter_initialized && (ism_shell_event_queue_len(&queue) != 0 ||

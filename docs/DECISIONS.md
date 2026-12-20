@@ -1607,3 +1607,13 @@ Require F* agreement with the previous results for each change.
 The standalone parser uses a trusted C implementation of the prefix copy.
 The reviewed x86-64 Linux allocation bound covers accepted packets through the 65,535-byte input limit within 2 MiB.
 Keep exhaustion separate from rejection. Repeat the [resource assessment](PULSE_PARSER_RESOURCES.md) when the extraction, target, or allocator changes.
+
+## DR-0052 Check the Pulse parser in the live MsQuic loopback server
+
+Use the guarded ingress path for this optional check on x86-64 Linux. Keep the existing default build.
+Limit this path to one live 2 MiB workspace per process. Release the packet before the minimal worker builds the response.
+For each call, require 64 KiB for the parser and reserve another 16 KiB after excluding the thread guard.
+If the worker cannot obtain storage or establish the available stack, leave the response unchanged and send nothing.
+
+Check the linked parser and the library builds in the executable that runs the loopback exchange.
+The stack measurement applies to that callback. Repeat the [checks](PULSE_PARSER_RESOURCES.md#live-msquic-loopback) for each deployment executable.

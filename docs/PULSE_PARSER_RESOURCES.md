@@ -394,6 +394,64 @@ Read the `read_range` entry in the resulting `.su` file. Inspect its call target
 Inspect the loops for the byte count, split, reversal, and skip in the same object.
 Measure the node with `sizeof(Prims_list__uint8_t)` from the generated `DNS_Protocol_Payload.h`.
 
+## Live MsQuic loopback
+
+The [optional build](../migration/parser_runtime.mk) checks the parser in the executable that runs both sides of the DoQ exchange.
+Run these commands in order on one checkout.
+
+1. In the candidate image, run `make candidate-parser-stack-frames candidate-check`.
+2. In the stable image, run `make pulse-parser-runtime-check`.
+
+The stable target first checks the standalone release parser and the guarded ingress runtime.
+It links the measured parser, validators, arithmetic helpers, and shell error hook with the checked Pulse archives.
+The new executable uses `ISM_USE_PULSE_PARSER=1`. Its files are in `dist/pulse-parser-runtime-v2026.09.13/`.
+The default build and the independent guarded ingress check keep their existing worker.
+
+### Admission and response
+
+The [worker adapter](../shell/pulse_worker_adapter.c) checks the connection, pending send, stream phase, and embedded buffer before dispatch.
+The [parser worker](../migration/c/parser_worker.c) reserves one slot per process with an atomic flag.
+It allocates 2 MiB on the heap and passes the actual stream buffer capacity and message length to the parser.
+It releases any packet and frees the storage before it clears the flag. The reservation covers only parser storage.
+
+| Parser outcome | Worker action |
+| --- | --- |
+| Acceptance | Run the existing minimal worker with its own question checks and EverParse callback. |
+| Rejection | Request FORMERR only for a complete header with a zero ID. |
+| Invalid arguments, insufficient stack, unknown stack bounds, busy slot, allocation failure, or exhaustion | Return zero without writing a response or starting a send. |
+
+The minimal worker still checks the response capacity. It can return FORMERR for an accepted packet outside its question subset.
+For example, the worker test parses a 65,535-byte OPT packet and checks the 12-byte error response.
+This path uses the parser result for selection. It does not answer from a zone or cache.
+A caller can retry a ready stream after a resource failure. The loopback server has no automatic retry policy.
+
+### Stack at the call site
+
+The adapter obtains the current thread's stack range and guard size from pthread.
+It checks the range for overflow and reads `%rsp` on x86-64 Linux.
+It subtracts the low address and the guard size from the stack pointer. This conservatively excludes the guard even on a separate mapping.
+Admission requires at least 81,920 bytes, including the 64 KiB parser budget and a 16 KiB platform reserve.
+The reserve is a local design choice. The worker needs enough stack for allocation and pthread calls before the measurement.
+The check assumes a continuous thread stack and excludes alternate stacks, asynchronous cancellation, and signal handlers.
+
+The [binary check](../migration/parser_stack.py) repeats the parser call graph comparison on `stream-smoke`.
+It checks for a single direct parser call in the worker and the reviewed stack comparison before that call.
+The linked instructions use the same stack pointer from measurement to the call.
+The check also requires the guarded ingress symbols. It permits the six reviewed `DNS_Protocol` helpers from the parser objects.
+The executable uses eager binding, the reviewed glibc build, and MsQuic v2.5.9 at `/opt/msquic/lib/libmsquic.so.2`.
+The MsQuic build ID is `af8aa2a43f3a538d9811dc87ba22762210653213`. Review changes to either library before accepting a new build.
+
+In the live test, the server parsed one 33-byte query. Its callback had 8,362,432 bytes available after the reserve.
+The largest parser bound remained 31,160 bytes. The client received the expected framed response.
+The available stack is a sample from this run. Each call checks its own stack.
+
+The [worker test](../migration/c/parser_worker_test.c) checks 33,110 combinations of inputs and capacities.
+It also checks refusal on a 64 KiB thread stack, concurrent admission, unavailable stack information, allocation failure, and exhaustion during parsing.
+The test retries the same ready stream and checks send completion. Its linker wrappers apply only to `worker-test`.
+
+The repository supplies a loopback executable. Deployment checks remain open for the final server and each target.
+Repeat the review with the deployed caller, library builds, compiler flags, thread configuration, and platform reserve. See DR-0052.
+
 ## Conditions for runtime integration
 
 - Bound the deepest reachable call chain for each release target with the actual compiler flags.
