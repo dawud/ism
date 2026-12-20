@@ -1580,7 +1580,7 @@ Check the final server binary before deployment. The standalone check cannot est
 ## DR-0049 Preserve the 2 MiB limit and report parser exhaustion separately
 
 Keep the 65,535-byte input limit and the 2 MiB workspace per parse.
-The current extraction can exhaust that workspace on a packet that the stable parser accepts.
+The original extraction could exhaust that workspace on a packet that the stable parser accepts.
 Before DR-0050, a 9,765-byte compressed TXT answer exceeded the limit by 104 bytes.
 Do not reject larger packets by length alone. Do not treat resource exhaustion as a DNS format error.
 Require full workspace coverage before claiming the same acceptance as the stable parser.
@@ -1593,6 +1593,17 @@ Skip the label and payload bytes in the original list. Keep the original scan as
 Require the same ordered offsets for every message, including malformed input.
 Check the generated call graph for byte splits and measure the workspace after extraction.
 
-The 9,765-byte example now fits. The reviewed x86-64 build covers accepted packets through 17,020 bytes.
-A 17,021-byte TXT answer exceeds 2 MiB by 88 bytes. The remaining copies for validation and packet storage still need work.
+This change reduced the cost of the 9,765-byte example. It extended coverage through 17,020 bytes on the reviewed x86-64 build.
+A 17,021-byte TXT answer still exceeded 2 MiB by 88 bytes before DR-0051.
 The F* proof covers the offsets. The [native resource limits](PULSE_PARSER_RESOURCES.md) depend on the compiler and target.
+
+## DR-0051 Check TXT and OPT prefixes and copy record data once
+
+Check each TXT string and OPT option within the declared record length. Keep the option parser for callers that need decoded options.
+Copy only the declared payload into the packet. Keep the rest of the input available for later records.
+Reject impossible lengths for records with names before splitting their payloads.
+Require F* agreement with the previous results for each change.
+
+The standalone parser uses a trusted C implementation of the prefix copy.
+The reviewed x86-64 Linux allocation bound covers accepted packets through the 65,535-byte input limit within 2 MiB.
+Keep exhaustion separate from rejection. Repeat the [resource assessment](PULSE_PARSER_RESOURCES.md) when the extraction, target, or allocator changes.

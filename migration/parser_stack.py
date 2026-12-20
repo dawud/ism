@@ -13,6 +13,8 @@ ENTRY = "ism_parser_parse"
 PULSE = "DNS_Migration_PulseParser_parse_dns_packet_buffer"
 QUESTIONS = "DNS_Protocol_ParserModel_parse_questions_bytes"
 RECORDS = "DNS_Protocol_ParserModel_parse_resource_records_bytes_at"
+PAYLOAD_SCANS = {"DNS_Protocol_OPT_valid_options_prefix", "DNS_Protocol_ParserModel_valid_txt_prefix"}
+PAYLOAD_COPY = "DNS_Protocol_Payload_bytes_of_prefix"
 STACK_LIMIT = 65536
 RED_ZONE = 128
 # The library costs include the return address. See docs/PULSE_PARSER_RESOURCES.md.
@@ -180,6 +182,15 @@ def check_wire_scan(edges):
         raise ValueError("Review the wire scan for temporary byte lists")
 
 
+def check_payload_scans(edges):
+    if not PAYLOAD_SCANS | {PAYLOAD_COPY} <= edges[RECORDS]:
+        raise ValueError("Review the record parser and the payload adapter")
+    for scan in PAYLOAD_SCANS:
+        helpers = {name.split(".")[0] for name in reachable_functions(edges, set(), scan)}
+        if "DNS_Name_skip_bytes" not in helpers or "ism_parser_workspace_alloc" in helpers:
+            raise ValueError(f"Review the allocation calls in the payload validator {scan}")
+
+
 def check_binary(binary, frames, edges, aliases, indirect):
     check_library(binary)
     resolve_aliases(binary, frames, edges, aliases)
@@ -290,6 +301,7 @@ def main():
     args = parser.parse_args()
     frames, edges = read_graph(args.reports, args.release_binary)
     check_wire_scan(edges)
+    check_payload_scans(edges)
     wrappers = {name for name in edges["ism_parser_validate"] if name.startswith("DnsprotocolCheck")}
     if len(wrappers) != 19:
         raise ValueError("Expected 19 validator wrappers")

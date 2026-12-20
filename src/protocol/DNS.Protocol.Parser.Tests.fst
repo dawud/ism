@@ -3427,3 +3427,21 @@ let wire_scan_rdata_boundary_test =
   assert_norm (scan_cname_then_a 1uy [0xc0uy] == Some [12; 24]);
   assert_norm (scan_cname_then_a 2uy [1uy; 0x61uy] == Some [12; 25]);
   assert_norm (scan_cname_then_a 3uy [1uy; 0x61uy; 0uy] == Some [12; 23; 25; 26])
+
+let txt_prefix_boundary_test =
+  assert_norm (valid_txt_rdata_payload 2us [1uy; 65uy; 255uy] == true);
+  assert_norm (valid_txt_rdata_payload 2us [2uy; 65uy; 66uy] == false);
+  assert_norm (valid_txt_strings 1 [0uy; 0uy] == false);
+  assert_norm (valid_txt_strings 2 [0uy; 0uy] == true)
+
+let opt_prefix_boundary_test =
+  assert_norm (valid_opt_options_payload 4us [0uy; 1uy; 0uy; 0uy; 255uy] == true);
+  assert_norm (valid_opt_options_payload 3us [0uy; 1uy; 0uy; 0uy] == false);
+  assert_norm (valid_opt_options_payload 4us [0uy; 1uy; 0uy; 1uy; 65uy] == false);
+  assert_norm (OPT.valid_options_prefix 0 4 [0uy; 1uy; 0uy; 0uy] == false)
+
+let rdata_prefix_boundary_test =
+  assert_norm (parse_rdata_bytes 2us [1uy; 2uy; 3uy] ==
+               Some (OPT.bytes_of_payload 2ul [1uy; 2uy], [3uy]));
+  assert_norm (parse_rdata_bytes 2us [1uy] == None);
+  assert_norm (parse_rdata_bytes 0us [3uy] == Some (FStar.Bytes.empty_bytes, [3uy]))

@@ -42,6 +42,22 @@ class ParserStackTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "temporary byte lists"):
             stack.check_wire_scan(edges)
 
+    def test_payload_scans_reject_allocations_and_missing_copy(self):
+        edges = defaultdict(set)
+        edges[stack.RECORDS].update(stack.PAYLOAD_SCANS)
+        for scan in stack.PAYLOAD_SCANS:
+            edges[scan].add("DNS_Name_skip_bytes.part.0")
+        with self.assertRaisesRegex(ValueError, "payload adapter"):
+            stack.check_payload_scans(edges)
+        edges[stack.RECORDS].add(stack.PAYLOAD_COPY)
+        stack.check_payload_scans(edges)
+        for scan in stack.PAYLOAD_SCANS:
+            edges[scan].add("parser.c:copy")
+            edges["parser.c:copy"].add("ism_parser_workspace_alloc")
+            with self.assertRaisesRegex(ValueError, "payload validator"):
+                stack.check_payload_scans(edges)
+            edges[scan].remove("parser.c:copy")
+
     def test_split_recursion_counts_wrapper_once(self):
         name = "DNS_Name_scan_wire_name_until"
         part = name + ".part.0"

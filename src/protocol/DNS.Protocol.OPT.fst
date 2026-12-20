@@ -206,6 +206,32 @@ let parse_edns_options_bytes (fuel:nat) (input:list FStar.UInt8.t)
   : out:option (list edns_option){out == edns_options_model fuel input} =
   parse_options_from fuel input []
 
+private let lemma_option_step (fuel:nat{fuel > 0}) (a b hi lo:FStar.UInt8.t)
+  (data:list FStar.UInt8.t{FStar.UInt16.v (u16_from_be hi lo) <= L.length data})
+  : Lemma (Some? (edns_options_model fuel (a :: b :: hi :: lo :: data)) ==
+           Some? (edns_options_model (fuel - 1) (snd (L.splitAt (FStar.UInt16.v (u16_from_be hi lo)) data)))) =
+  match edns_options_model (fuel - 1) (snd (L.splitAt (FStar.UInt16.v (u16_from_be hi lo)) data)) with
+  | None -> ()
+  | Some _ -> ()
+
+let rec valid_options_prefix (fuel size:nat) (input:list FStar.UInt8.t{size <= L.length input})
+  : Tot (ok:bool{ok == Some? (edns_options_model fuel (fst (L.splitAt size input)))})
+    (decreases fuel) =
+  if size = 0 then true else
+  let _ = LPP.splitAt_length size input in
+  if fuel = 0 || size < 4 then false else
+  match input with
+  | a :: b :: hi :: lo :: rest ->
+      let n = FStar.UInt16.v (u16_from_be hi lo) in
+      let _ = LPP.splitAt_length (size - 4) rest in
+      let _ = assert (fst (L.splitAt size input) ==
+                      a :: b :: hi :: lo :: fst (L.splitAt (size - 4) rest)) in
+      if n > size - 4 then false else
+      let _ = LPP.splitAt_length n rest in
+      let _ = lemma_option_step fuel a b hi lo (fst (L.splitAt (size - 4) rest)) in
+      let _ = DNS.Name.lemma_skip_window n (size - 4) rest in
+      valid_options_prefix (fuel - 1) (size - 4 - n) (DNS.Name.skip_bytes n rest)
+
 (* --- Security Padding Logic (RFC 7830 / 9250) --- *)
 
 (* Clamp the payload size to prevent resource exhaustion attacks *)

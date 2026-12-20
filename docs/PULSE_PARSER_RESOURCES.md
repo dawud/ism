@@ -2,7 +2,7 @@
 
 The standalone C entry point implements workspace allocation and packet release for the Pulse DNS parser.
 DR-0046 defines the production limits. The standalone parser fits the native stack limit under the reviewed build conditions.
-Some accepted packets exceed the workspace limit. See [workspace coverage](#workspace-coverage-on-x86-64-linux) and DR-0049.
+The workspace covers accepted inputs through 65,535 bytes. See [workspace coverage](#workspace-coverage-on-x86-64-linux) and DR-0051.
 
 ## Limits for one parse
 
@@ -60,22 +60,21 @@ All allocations since entry belong to the workspace. The generated code never re
 This recovery assumes that no intervening function acquires a resource that needs separate cleanup.
 The validator and error hook must return synchronously and preserve caller storage. [Adapter](../migration/c/parser_workspace.c)
 
-On x86-64, the single-answer test now needs 3,080 bytes, including the packet root.
-The test exercised every smaller capacity, then reused the storage with exactly 3,080 bytes.
+On x86-64, the single-answer test needs 2,920 bytes, including the packet root.
+The test exercised every smaller capacity, then reused the storage with exactly 2,920 bytes.
 A second packet remained readable after release and reuse of the first workspace.
 The test also checked exhaustion during the input copy at the maximum legal message length.
 The stable comparison uses the same 79 fixtures and 19 validator calls with the workspace adapter.
 
 ## Workspace coverage on x86-64 Linux
 
-A full 2 MiB workspace covers **every accepted packet through 17,020 bytes** under the reviewed extraction and allocation rules.
+The full 2 MiB workspace covers **every accepted packet through 65,535 bytes** under the reviewed extraction and allocation rules.
 Here, acceptance means that the Pulse parser with the actual EverParse validators returns a packet when storage suffices.
-The calculation assumes that the compiler preserves the reviewed allocation sites and object sizes. F* does not prove this native memory bound.
+The largest conservative bound is **1,340,200 bytes**, leaving at least 756,952 bytes free.
+This calculation assumes that the compiler preserves the reviewed allocation sites and object sizes. F* does not prove this native memory bound.
 
-At **17,021 bytes**, a valid TXT answer needs 2,097,240 bytes. The stable parser accepts it.
-The bounded adapter returns `ISM_PARSER_EXHAUSTED` and publishes no packet.
-The parser still attempts inputs through 65,535 bytes. Many larger packets fit.
-Do not use 17,020 as a rejection threshold. A malformed input can also exhaust the workspace before the parser determines validity.
+The bound applies to successful parses. It does not establish a bound for every malformed input.
+Keep the separate exhaustion result for insufficient capacity. A caller can supply a smaller workspace.
 
 ### Allocation rules
 
@@ -92,8 +91,8 @@ Round each size up to that alignment except for the final 56-byte packet root.
 | Scan a two-byte pointer and append its offset | 48 |
 | Question list node, including an empty node | 32 |
 | Resource record list node, including an empty node | 64 |
-| EDNS option list node, including an empty node | 48 |
-| Store a positive payload of length `p` in the packet | `S(p) + A(p)` |
+| Check TXT strings or OPT options | 0 |
+| Store a payload of length `p` in the packet | `A(p)` |
 
 `A(p)` rounds the payload up to a multiple of 16, with `A(0) = 0`.
 A name allocates one split per label and one name node per label plus an empty node.
@@ -112,7 +111,7 @@ If the question count is zero, a record parser would see the same uncompressed n
 If the count exceeds one, the parser cannot complete another question. Thus acceptance requires one question and no records.
 The other selectors require exact section counts.
 
-The following conservative sum gives **1,272,632 bytes** at `n = 1100`.
+The following conservative sum gives **1,189,032 bytes** at `n = 1100`.
 
 - The snapshot uses `16 × (n + 1)` bytes. Each decoded name needs at most `D(255,127) = 12,224` bytes.
 - Allow 70 name decodes. The five compressed data selectors, general answer selector, and validator dispatch each inspect at most six names.
@@ -131,9 +130,10 @@ The following conservative sum gives **1,272,632 bytes** at `n = 1100`.
 - Reserve 8,192 bytes for short prefix splits and pointer lists.
   The five compressed data selectors can inspect the general fields and then inspect the question again.
   Allow 16 prefix splits of up to 12 bytes, plus 32 temporary pointer nodes of 16 bytes each.
-- Reserve `110 × n + 1024` bytes for payloads, lists, and the packet root.
-  The largest variable cost includes two payload splits, option splits, both option lists, and aligned copies of the data.
-  The OPT formula gives at most 101 bytes per payload byte plus fixed overhead.
+- Reserve `34 × n + 1024` bytes for payloads, lists, and the packet root.
+  A record with names in its data can require one split for validation. A split costs 32 bytes per payload byte plus 32 bytes.
+  Packet storage costs one byte per payload byte plus at most 15 bytes of padding per record.
+  Allow two records, two question nodes, five record nodes, and the packet root.
 
 ### Exact conditions for larger accepted packets
 
@@ -146,9 +146,9 @@ They apply to the [current selector order](../src/protocol/DNS.Protocol.ParserMo
 **Single answer.** Let `p` be the payload length and `Q` the decoded question cost.
 An answer with no owner pointer consumes 26 bytes plus the two wire names and its payload.
 A compressed owner consumes two bytes. Its target must be an earlier question boundary in this packet class.
-Start with `16 × (n + 1) + 376 + S(p) + A(p)`.
+Start with `16 × (n + 1) + 376 + A(p)`.
 The 376 bytes cover two question nodes, four record nodes, and the packet root.
-For TXT, add `S(p) + 32 × p`. Each string split charges its two empty nodes to the string length byte.
+TXT and opaque answers have the same storage cost. The number of TXT strings does not affect the allocation count.
 
 - **Compressed owner.** Let `T` be the decoded cost of the target suffix of the question.
   Let `Bq` be the cost to scan the question. Add `2 × (S(4) + 48) + 3 × (Q + T + Bq + 48 + 32)`.
@@ -162,59 +162,51 @@ For TXT, add `S(p) + 32 × p`. Each string split charges its two empty nodes to 
   If that length equals the bytes after this pair, add another `W`.
   In that case also add 32 for a root owner or 64 for a first label of length one.
 
-**OPT.** Let `p` include all option headers and let `k` range over the individual option data lengths.
-Start with `16 × (n + 1) + 344 + 3 × 32 + 48 + 32 + 2 × S(p) + A(p) + 96 + 32 × p + sum(A(k))`.
-The parser decodes the root three times. It splits the payload for option validation and packet storage.
-Each option uses `S(k)` and two 48-byte nodes. Together these cost `32 × (k + 4)`, including the four header bytes.
-The two empty option nodes cost 96 bytes. Each `A(k)` is at most `4 × (k + 4)`.
+**OPT.** Let `p` include all option headers. Start with `16 × (n + 1) + 344 + 3 × 32 + 48 + 32 + A(p)`.
+The parser decodes the root three times. It stores the complete option payload once.
 If the packet includes a question, add `32 + 3 × Q + 2 × S(4) + Bq`.
 
-### Largest length with guaranteed coverage
+### Coverage through the input limit
 
-At 17,020 bytes, the upper bounds for answers with a compressed owner and OPT packets are 2,010,056 and 2,033,176 bytes.
-These bounds allow maximum names and a payload as large as the entire packet.
+The calculation sets `n = 65,535` and allows a payload as large as the entire message.
+It allows each decoded name to use 12,224 bytes and each question or owner scan to use 4,112 bytes.
+The uncompressed case allows both owner scans and the largest extra charge of 64 bytes.
+For OPT, the bound includes the question. Each term increases or stays constant as the corresponding length or count increases.
 
-For an uncompressed owner, TXT covers the opaque case. At a fixed message length, longer names increase the upper bound.
-Each additional wire byte costs at least eight decodes of 32 bytes each at a fixed label count.
-Removing one payload byte saves at most 112 bytes, including alignment. More labels also increase the cost.
-For fixed names, demand increases with the payload length. Thus we can calculate the upper bounds at 17,020 bytes.
+| Accepted class | Upper bound in bytes |
+| --- | ---: |
+| Any accepted message through 1,100 bytes | 1,189,032 |
+| Larger answer with an uncompressed owner | 1,340,200 |
+| Larger answer with a compressed owner | 1,200,824 |
+| Larger OPT packet | 1,155,768 |
 
-Without the extra owner scan, two 255-byte names with 127 labels each give a maximum of 2,089,128 bytes.
-An owner with 127 labels must have only one-byte labels. Its byte 10 is always 1.
-The tentative length can then be at most 511, which limits the message to `16 + 255 + 12 + 511 = 794` bytes.
-Thus the extra scan requires at most 126 owner labels for messages above 1,100 bytes.
-
-The largest sum is **2,097,128 bytes**. Both names use 255 wire bytes. The question has 127 one-byte labels.
+The largest test uses two 255-byte names. The question has 127 one-byte labels.
 The owner starts with four one-byte labels, then a three-byte label and 121 one-byte labels.
 Bytes 10 and 11 of the owner hold the tentative length inside the three-byte label. This causes the extra scan.
-One more TXT byte exceeds the limit by 88 bytes. Both compiler profiles exercise this boundary under the 64 KiB stack limit.
+Both compiler profiles exercise the 65,535-byte packet under the 64 KiB stack limit.
 
 ### Reproduce the workspace checks
 
 Run `make candidate-parser-extract` in the candidate image. Then run `make pulse-parser-everparse-check` in the stable image.
-The comparison covers 79 existing fixtures and 30 additional workspace cases.
+The comparison covers 79 existing fixtures and 54 additional workspace cases.
 The test allocator counts the aligned demand of the unrestricted Pulse extraction, including the final root on success.
 It excludes its own tracking metadata. The test compares packet fields and validator calls with the stable parser.
-It allows the bounded parser to stop before the validator if the allocator reports exhaustion.
-It checks exact capacity and one byte less when the demand fits. It also checks the input, workspace guard, and empty output on failure.
+Every test packet must fit the full workspace. The test also checks exact capacity and one byte less.
+It checks the input, workspace guard, and empty output on failure.
+A smaller workspace can exhaust storage before the validator runs.
 
 | Input | Message bytes | Required bytes | Result with 2 MiB |
 | --- | ---: | ---: | --- |
-| TXT with 127 labels in each name | 17,020 | 2,089,128 | Success |
-| TXT with two 255-byte names and an extra scan | 17,020 | 2,097,128 | Success |
-| Same label lengths and one more TXT byte | 17,021 | 2,097,240 | Exhaustion |
-| Compressed TXT with 126 labels | 9,765 | 1,162,504 | Success |
-| Opaque answer with root names | 25,728 | 1,262,184 | Success |
-| Same answer with an extra scan | 25,728 | 1,262,344 | Success |
-| Maximum opaque answer with root names | 65,535 | 3,212,728 | Exhaustion |
-| Maximum OPT with one option | 65,535 | 7,469,448 | Exhaustion |
-| Maximum compressed TXT with 126 labels | 65,535 | 7,464,520 | Exhaustion |
-| Malformed TXT | 16,414 | 1,312,336 | Rejection |
-| Malformed TXT | 32,798 | 2,623,056 | Exhaustion |
+| TXT that exceeded 2 MiB before DR-0051 | 17,021 | 514,616 | Success |
+| TXT with 127 labels in each name | 65,535 | 1,331,352 | Success |
+| TXT with an extra scan and 64,999 empty strings | 65,535 | 1,339,352 | Success |
+| Compressed TXT with 126 labels | 65,535 | 1,200,264 | Success |
+| Opaque answer with root names | 65,535 | 1,116,472 | Success |
+| OPT with one option or 16,378 empty options | 65,535 | 1,114,616 | Success |
+| Oversized CNAME with a compressed owner | 65,535 | 1,055,768 | Rejection |
+| Truncated final TXT string | 65,535 | 1,241,320 | Rejection |
+| Truncated final OPT option | 65,535 | 1,048,632 | Rejection |
 | All zero bytes | 65,535 | 1,048,576 | Rejection |
-
-The two opaque answers differ only in the first payload byte. The extra scan now costs 160 bytes.
-Both answers fit. A single size cutoff would exclude some packets that fit.
 Check the allocation formulas after changes to the selector order, generated layouts, allocator, or payload checks.
 
 ## Evidence from the current extraction
@@ -237,7 +229,7 @@ With the full workspace, the parser rejected a 65,535-byte all-zero input under 
 F* proves that `DNS.Name.split_bytes` returns the same prefix and suffix as `L.splitAt` for every count and input.
 The split collects the prefix in reverse order. A second loop restores byte order.
 Both standalone parsers extract these traversals as loops. The candidate split and reversal use fixed frames of 48 and 32 bytes respectively.
-The workspace holds both copies of the prefix until release. The test parsed an 8 KiB opaque record and checked every payload byte.
+The workspace holds both copies of each split prefix until release. Name decoding still uses this operation.
 
 The [wire scan](../src/protocol/DNS.Name.fst) uses an end position and skips bytes in the original list.
 F* proves that a scan of a bounded prefix gives the same offsets as a scan of a separate prefix list.
@@ -246,20 +238,31 @@ This proof covers the names in record data, including both SOA names and the che
 F* also proves equality of the complete ordered offset lists for every input. The original scan remains a proof model only.
 The regression test checks that an incomplete pointer or label cannot use the next record to complete a name.
 
-F* proves that the EDNS traversal returns the same ordered options or rejection as the original parser for every input and fuel value.
-Both standalone parsers extract the traversal and its final reversal as loops. The original parser serves as a proof model only.
-GCC reported fixed candidate frames of 96 bytes for the traversal and 64 bytes for the reversal.
-Both lists occupy the workspace until release. The workspace test accepted an OPT record with 1,024 options under a 64 KiB process stack limit.
-It checked every returned payload byte.
+F* proves that the [TXT scan](../src/protocol/DNS.Protocol.ParserModel.fst) gives the same result as the original string validator.
+The [OPT scan](../src/protocol/DNS.Protocol.OPT.fst) succeeds exactly when the original option parser returns an option list.
+Both scans use the declared prefix and preserve the original fuel limits. The standalone parser does not build the option list.
+Both compiler profiles use fixed frames of 48 bytes for TXT and 64 bytes for OPT.
+The call graph check rejects a path from either scan to the workspace allocator.
 
-The comparison gate also tests the copy directly with a 256 KiB process stack limit.
+The record parser checks the declared length before it calls the [payload adapter](../migration/c/parser_support.c).
+F* proves that the new parser returns the same payload and remaining input as the original split.
+The [F* definition](../src/protocol/DNS.Protocol.Payload.fst) specifies a prefix of the list.
+The trusted C implementation copies exactly that prefix into contiguous storage. It can leave later records in the source list.
+The two-answer test overwrites the original input and checks both returned payloads.
+
+A compressed name can consume at most 256 wire bytes. A final pointer can occupy two bytes in place of a one-byte root.
+F* proves this limit and the resulting limits of 258 bytes for MX, 262 for SRV, and 532 for SOA.
+The parser rejects impossible lengths before it splits data for name validation. F* proves agreement with the previous shape checks.
+Tests cover the maximum valid length, one byte more, and oversized payloads for NS, CNAME, PTR, MX, SRV, and SOA.
+
+The comparison gate also tests the input copy directly with a 256 KiB process stack limit.
 It checks an empty range at the end, an interior range, and all 65,535 bytes.
 It compares each list element and the entire input allocation, including both guard bytes.
 
 ## Stack bound for the standalone workspace parser
 
 The standalone parser fits the 64 KiB limit under the build and library conditions below.
-The largest upper bound at `-O2` is **30,776 bytes** from entry at `ism_parser_parse`. This leaves **34,760 bytes**.
+The largest upper bound at `-O2` is **31,160 bytes** from entry at `ism_parser_parse`. This leaves **34,376 bytes**.
 The calculation includes validator rejection, both error callbacks, and recovery from workspace exhaustion.
 It combines a manual review of the recursion limits and library code with GCC frame reports.
 F* does not prove the native stack bound. The release check covers the parser module on x86-64 Linux.
@@ -267,11 +270,11 @@ F* does not prove the native stack bound. The release check covers the parser mo
 | Packet class | Maximum question frames | Maximum record frames | Project bytes at `-O1` | Release bound at `-O2` (bytes) |
 | --- | ---: | ---: | ---: | ---: |
 | No matching subset | 2 | 2 | 23,960 | 23,984 |
-| Question only | 52 | 24 | 29,816 | 30,776 |
-| One answer, including every supported compression variant | 2 | 2 | 24,184 | 24,240 |
-| Two A answers | 2 | 3 | 24,440 | 24,512 |
-| OPT without a question | 1 | 2 | 24,184 | 24,240 |
-| OPT with a question | 2 | 2 | 24,184 | 24,240 |
+| Question only | 52 | 24 | 29,816 | 31,160 |
+| One answer, including every supported compression variant | 2 | 2 | 24,184 | 24,272 |
+| Two A answers | 2 | 3 | 24,440 | 24,560 |
+| OPT without a question | 1 | 2 | 24,184 | 24,272 |
+| OPT with a question | 2 | 2 | 24,184 | 24,272 |
 
 Each depth includes the last call, even if it rejects the input.
 The question and record columns bound both wire scans and section parsers. Only the scans apply when no subset matches.
@@ -288,7 +291,7 @@ The one-answer class includes uncompressed answers, compressed owners, and compr
 | `scan_wire_questions` | 80 | 80 | Question column above |
 | `scan_wire_records` | 192 | 192 | Record column above |
 | `parse_questions_bytes` | 112 | 128 | Question column above |
-| `parse_resource_records_bytes_at` | 256 | 272 | Record column above |
+| `parse_resource_records_bytes_at` | 256 | 288 | Record column above |
 | `FStar_List_Tot_Base_append__krml_checked_int_t` | 48 | 48 | 257 |
 
 Each size covers one recursive frame. At `-O2`, GCC splits some functions into a wrapper and a recursive part.
@@ -330,7 +333,7 @@ It checks the callback arguments in the C source. The review assumes that the co
 
 At `-O2`, the largest sum includes 24 record parser frames, 52 question scans, 24 record scans, and 129 name scans.
 The other 904 bytes cover the adapter, Pulse entry point, record data check, wrappers, and allocator.
-The calculation is `24 × 272 + 52 × 80 + 24 × 192 + 129 × 112 + 904 + 128 = 30,776` bytes.
+The calculation is `24 × 288 + 52 × 80 + 24 × 192 + 129 × 112 + 904 + 128 = 31,160` bytes.
 This sum allows the individual depth limits to coincide. Actual stack use can be lower.
 
 At `-O1`, the largest sum includes 24 record frames, 129 compressed name frames, and 128 name length frames.
@@ -355,7 +358,7 @@ The release check adds the following costs from the library disassembly to the c
   The bound is `320 + 8 = 328` bytes.
 - `longjmp` uses 32 bytes including its return address. `_longjmp_unwind` restores its frame before it jumps to `__pthread_cleanup_upto`.
   That routine uses another 48 bytes including its return address. The later `__longjmp` restores the saved stack pointer.
-  The bound is `30,648 + 32 + 48 = 30,728` bytes. Neither path increases the largest bound.
+  The bound is `31,032 + 32 + 48 = 31,112` bytes. Neither path increases the largest bound.
 
 No function between the recovery point and the allocator registers a cleanup handler. The library therefore calls no handler during recovery.
 The workspace test registers a caller cleanup handler before parser entry. It checks exhaustion and rejection of an OPT record with a nonroot owner.
@@ -366,8 +369,7 @@ These assumptions exclude the diagnostic calls to `__assert_fail`, `fprintf`, `p
 
 - The generated match failures require an invalid constructor or an invalid validator kind. On exhaustion, the allocator jumps directly to the recovery point.
 - The flags calculation uses nonnegative values and positive divisors. The largest checked product is `255 × 256`.
-- The record and option parsers supply lists of exactly the declared length to the payload adapter.
-  [Record parser](../src/protocol/DNS.Protocol.ParserModel.fst) and [option parser](../src/protocol/DNS.Protocol.OPT.fst)
+- The [record parser](../src/protocol/DNS.Protocol.ParserModel.fst) supplies at least the declared number of list elements to the prefix adapter.
 
 The standalone calculation excludes the caller, the comparison executable, and its tracing wrappers.
 The release check rejects unexpected library calls, callback targets, and changes to the reviewed recovery bindings.

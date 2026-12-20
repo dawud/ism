@@ -4,15 +4,27 @@
 
 FStar_Bytes_bytes FStar_Bytes_empty_bytes = {0, NULL};
 
-FStar_Bytes_bytes DNS_Protocol_Payload_bytes_of_payload(uint32_t len, Prims_list__uint8_t *data)
+static FStar_Bytes_bytes copy_payload(uint32_t len, Prims_list__uint8_t *data, bool exact)
 {
   char *result = len ? KRML_HOST_MALLOC(len) : NULL;
   for (uint32_t i = 0; i < len; ++i, data = data->tl) {
     assert(data && data->tag == Prims_Cons);
     ((uint8_t *)result)[i] = data->hd;
   }
-  assert(data && data->tag == Prims_Nil);
+  if (exact)
+    assert(data && data->tag == Prims_Nil);
   return (FStar_Bytes_bytes){len, result};
+}
+
+FStar_Bytes_bytes DNS_Protocol_Payload_bytes_of_payload(uint32_t len, Prims_list__uint8_t *data)
+{
+  return copy_payload(len, data, true);
+}
+
+FStar_Bytes_bytes DNS_Protocol_Payload_bytes_of_prefix(uint32_t len, Prims_list__uint8_t *data)
+{
+  /* The adapter copies the declared prefix. Another record can follow it. */
+  return copy_payload(len, data, false);
 }
 
 krml_checked_int_t FStar_Int_mul(krml_checked_int_t width, krml_checked_int_t a, krml_checked_int_t b)

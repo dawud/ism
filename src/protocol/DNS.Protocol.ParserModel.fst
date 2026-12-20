@@ -210,12 +210,12 @@ let rec parse_questions_bytes fuel count input =
         | None -> None
         | Some (qs, tail) -> Some (q :: qs, tail)
 
-val parse_rdata_bytes :
+private noextract val parse_rdata_bytes_model :
   rdlen:FStar.UInt16.t ->
   input:list FStar.UInt8.t ->
   Tot (option (FStar.Bytes.bytes & list FStar.UInt8.t))
 
-let parse_rdata_bytes rdlen input =
+let parse_rdata_bytes_model rdlen input =
   let len = FStar.UInt16.v rdlen in
   if len = 0 then Some (FStar.Bytes.empty_bytes, input)
   else if DNS.Name.byte_length input < len then
@@ -227,6 +227,16 @@ let parse_rdata_bytes rdlen input =
     let len32 = FStar.UInt32.uint_to_t len in
     assert (FStar.UInt32.v len32 == len);
     Some (OPT.bytes_of_payload len32 rdata, tail)
+
+let parse_rdata_bytes (rdlen:FStar.UInt16.t) (input:list FStar.UInt8.t)
+  : out:option (FStar.Bytes.bytes & list FStar.UInt8.t){out == parse_rdata_bytes_model rdlen input} =
+  let len = FStar.UInt16.v rdlen in
+  if len = 0 then Some (FStar.Bytes.empty_bytes, input)
+  else if DNS.Name.byte_length input < len then None
+  else
+    let _ = LPP.splitAt_length len input in
+    let bytes = OPT.bytes_of_prefix (FStar.UInt32.uint_to_t len) input in
+    Some (bytes, DNS.Name.skip_bytes len input)
 
 val valid_rdata_length :
   rtype:qtype ->
@@ -257,12 +267,12 @@ let valid_rr_position_and_shape additional_section name rtype ttl =
       edns_version_from_ttl ttl = 0uy
   | _ -> true
 
-val valid_opt_options_payload :
+private noextract val valid_opt_options_model :
   rdlen:FStar.UInt16.t ->
   input:list FStar.UInt8.t ->
   Tot bool
 
-let valid_opt_options_payload rdlen input =
+let valid_opt_options_model rdlen input =
   let len = FStar.UInt16.v rdlen in
   if DNS.Name.byte_length input < len then
     false
@@ -271,6 +281,12 @@ let valid_opt_options_payload rdlen input =
     match OPT.parse_edns_options_bytes len payload with
     | Some _ -> true
     | None -> false
+
+let valid_opt_options_payload (rdlen:FStar.UInt16.t) (input:list FStar.UInt8.t)
+  : ok:bool{ok == valid_opt_options_model rdlen input} =
+  let len = FStar.UInt16.v rdlen in
+  if DNS.Name.byte_length input < len then false
+  else OPT.valid_options_prefix len len input
 
 val valid_name_rdata_payload :
   rdlen:FStar.UInt16.t ->
@@ -292,7 +308,7 @@ val valid_name_rdata_payload_at :
   rdata_offset:nat ->
   rdlen:FStar.UInt16.t ->
   input:list FStar.UInt8.t ->
-  Tot bool
+  Tot (ok:bool{ok ==> FStar.UInt16.v rdlen <= 256})
 
 let valid_name_rdata_payload_at original rdata_offset rdlen input =
   let len = FStar.UInt16.v rdlen in
@@ -300,6 +316,7 @@ let valid_name_rdata_payload_at original rdata_offset rdlen input =
     false
   else
     let (payload, _) = DNS.Name.split_bytes len input in
+    LPP.splitAt_length len input;
     match DNS.Name.parse_qname_compressed 128 original rdata_offset payload with
     | Some (_, tail) -> DNS.Name.byte_length tail = 0
     | None -> false
@@ -327,7 +344,7 @@ val valid_mx_rdata_payload_at :
   rdata_offset:nat ->
   rdlen:FStar.UInt16.t ->
   input:list FStar.UInt8.t ->
-  Tot bool
+  Tot (ok:bool{ok ==> FStar.UInt16.v rdlen <= 258})
 
 let valid_mx_rdata_payload_at original rdata_offset rdlen input =
   let len = FStar.UInt16.v rdlen in
@@ -335,6 +352,7 @@ let valid_mx_rdata_payload_at original rdata_offset rdlen input =
     false
   else
     let (payload, _) = DNS.Name.split_bytes len input in
+    LPP.splitAt_length len input;
     match payload with
     | _pref_hi :: _pref_lo :: exchange ->
         match DNS.Name.parse_qname_compressed 128 original (rdata_offset + 2) exchange with
@@ -367,7 +385,7 @@ val valid_soa_rdata_payload_at :
   rdata_offset:nat ->
   rdlen:FStar.UInt16.t ->
   input:list FStar.UInt8.t ->
-  Tot bool
+  Tot (ok:bool{ok ==> FStar.UInt16.v rdlen <= 532})
 
 let valid_soa_rdata_payload_at original rdata_offset rdlen input =
   let len = FStar.UInt16.v rdlen in
@@ -375,6 +393,7 @@ let valid_soa_rdata_payload_at original rdata_offset rdlen input =
     false
   else
     let (payload, _) = DNS.Name.split_bytes len input in
+    LPP.splitAt_length len input;
     match DNS.Name.parse_qname_compressed 128 original rdata_offset payload with
     | Some (_, after_mname) ->
         let mname_consumed =
@@ -389,12 +408,12 @@ let valid_soa_rdata_payload_at original rdata_offset rdlen input =
         end
     | None -> false
 
-val valid_txt_strings :
+private noextract val txt_strings_model :
   fuel:nat ->
   input:list FStar.UInt8.t ->
   Tot bool (decreases fuel)
 
-let rec valid_txt_strings fuel input =
+let rec txt_strings_model fuel input =
   if DNS.Name.byte_length input = 0 then
     true
   else if fuel = 0 then
@@ -407,21 +426,47 @@ let rec valid_txt_strings fuel input =
           false
         else
           let (_, tail) = DNS.Name.split_bytes slen rest in
-          valid_txt_strings (fuel - 1) tail
+          txt_strings_model (fuel - 1) tail
     | [] -> true
 
-val valid_txt_rdata_payload :
+private noextract val valid_txt_rdata_model :
   rdlen:FStar.UInt16.t ->
   input:list FStar.UInt8.t ->
   Tot bool
 
-let valid_txt_rdata_payload rdlen input =
+let valid_txt_rdata_model rdlen input =
   let len = FStar.UInt16.v rdlen in
   if len = 0 || DNS.Name.byte_length input < len then
     false
   else
     let (payload, _) = DNS.Name.split_bytes len input in
-    valid_txt_strings len payload
+    txt_strings_model len payload
+
+private let rec valid_txt_prefix (fuel size:nat) (input:list FStar.UInt8.t{size <= L.length input})
+  : Tot (ok:bool{ok == txt_strings_model fuel (fst (L.splitAt size input))})
+    (decreases fuel) =
+  if size = 0 then true else
+  let _ = LPP.splitAt_length size input in
+  if fuel = 0 then false else
+  match input with
+  | b :: rest ->
+      let n = FStar.UInt8.v b in
+      let _ = LPP.splitAt_length (size - 1) rest in
+      if n > size - 1 then false else
+      let _ = LPP.splitAt_length n rest in
+      let _ = DNS.Name.lemma_skip_window n (size - 1) rest in
+      valid_txt_prefix (fuel - 1) (size - 1 - n) (DNS.Name.skip_bytes n rest)
+
+let valid_txt_strings (fuel:nat) (input:list FStar.UInt8.t)
+  : ok:bool{ok == txt_strings_model fuel input} =
+  LPP.splitAt_length_total input;
+  valid_txt_prefix fuel (DNS.Name.byte_length input) input
+
+let valid_txt_rdata_payload (rdlen:FStar.UInt16.t) (input:list FStar.UInt8.t)
+  : ok:bool{ok == valid_txt_rdata_model rdlen input} =
+  let len = FStar.UInt16.v rdlen in
+  if len = 0 || DNS.Name.byte_length input < len then false
+  else valid_txt_prefix len len input
 
 val valid_srv_rdata_payload :
   rdlen:FStar.UInt16.t ->
@@ -450,7 +495,7 @@ val valid_srv_rdata_payload_at :
   rdata_offset:nat ->
   rdlen:FStar.UInt16.t ->
   input:list FStar.UInt8.t ->
-  Tot bool
+  Tot (ok:bool{ok ==> FStar.UInt16.v rdlen <= 262})
 
 let valid_srv_rdata_payload_at original rdata_offset rdlen input =
   let len = FStar.UInt16.v rdlen in
@@ -458,6 +503,7 @@ let valid_srv_rdata_payload_at original rdata_offset rdlen input =
     false
   else
     let (payload, _) = DNS.Name.split_bytes len input in
+    LPP.splitAt_length len input;
     match payload with
     | _priority_hi :: _priority_lo ::
       _weight_hi :: _weight_lo ::
@@ -487,15 +533,24 @@ let valid_rdata_shape rtype rdlen input =
   | SRV -> valid_srv_rdata_payload rdlen input
   | _ -> true
 
-val valid_rdata_shape_at :
+private let fits_name_payload (rtype:qtype) (rdlen:FStar.UInt16.t) : bool =
+  let n = FStar.UInt16.v rdlen in
+  match rtype with
+  | NS | CNAME | PTR -> n <= 256
+  | MX -> n <= 258
+  | SOA -> n <= 532
+  | SRV -> n <= 262
+  | _ -> true
+
+private val check_rdata_shape_at :
   original:list FStar.UInt8.t ->
   rdata_offset:nat ->
   rtype:qtype ->
   rdlen:FStar.UInt16.t ->
   input:list FStar.UInt8.t ->
-  Tot bool
+  Tot (ok:bool{ok ==> fits_name_payload rtype rdlen})
 
-let valid_rdata_shape_at original rdata_offset rtype rdlen input =
+let check_rdata_shape_at original rdata_offset rtype rdlen input =
   match rtype with
   | NS -> valid_name_rdata_payload_at original rdata_offset rdlen input
   | CNAME -> valid_name_rdata_payload_at original rdata_offset rdlen input
@@ -504,6 +559,12 @@ let valid_rdata_shape_at original rdata_offset rtype rdlen input =
   | SOA -> valid_soa_rdata_payload_at original rdata_offset rdlen input
   | SRV -> valid_srv_rdata_payload_at original rdata_offset rdlen input
   | _ -> valid_rdata_shape rtype rdlen input
+
+let valid_rdata_shape_at (original:list FStar.UInt8.t) (rdata_offset:nat) (rtype:qtype)
+  (rdlen:FStar.UInt16.t) (input:list FStar.UInt8.t)
+  : ok:bool{ok == check_rdata_shape_at original rdata_offset rtype rdlen input} =
+  if fits_name_payload rtype rdlen then check_rdata_shape_at original rdata_offset rtype rdlen input
+  else false
 
 val parse_resource_record_bytes :
   additional_section:bool ->

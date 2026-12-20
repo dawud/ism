@@ -168,11 +168,20 @@ private noextract let rec scan_wire_name_model (fuel:nat) (pos:nat) (input:list 
         | None -> None
 
 (* The model uses a separate payload list. The executable scan keeps the end position and the original tail. *)
-private let rec skip_bytes (n:nat) (input:list FStar.UInt8.t{n <= L.length input})
+let rec skip_bytes (n:nat) (input:list FStar.UInt8.t{n <= L.length input})
   : Tot (tail:list FStar.UInt8.t{tail == snd (L.splitAt n input)}) (decreases n) =
   if n = 0 then input else
   match input with
   | _ :: rest -> skip_bytes (n - 1) rest
+
+let rec lemma_skip_window (n:nat) (size:nat{n <= size})
+  (input:list FStar.UInt8.t{size <= L.length input})
+  : Lemma (ensures (fst (L.splitAt (size - n) (skip_bytes n input)) ==
+                     snd (L.splitAt n (fst (L.splitAt size input)))))
+    (decreases n) =
+  if n = 0 then () else
+  match input with
+  | _ :: rest -> lemma_skip_window (n - 1) (size - 1) rest
 
 private let rec scan_wire_name_until (fuel pos limit:nat)
   (input:list FStar.UInt8.t{limit <= pos + L.length input})
@@ -488,15 +497,39 @@ let rec parse_qname_compressed_bounded fuel remaining original known_offsets poi
             | Some (tl, final_input) -> Some (l :: tl, final_input)
             | None -> None
 
+private let rec lemma_compressed_wire_length (fuel:nat) (remaining:nat{remaining > 0})
+  (original:list FStar.UInt8.t) (known:list nat) (limit:nat) (input:list FStar.UInt8.t)
+  : Lemma (ensures (match parse_qname_compressed_bounded fuel remaining original known limit input with
+      | None -> True
+      | Some (_, rest) -> L.length input <= remaining + 1 + L.length rest))
+    (decreases fuel) =
+  if fuel = 0 then () else
+  match input with
+  | [] -> ()
+  | b :: rest ->
+      if b = 0uy then ()
+      else if is_pointer b then (match rest with | [] -> () | _ :: _ -> ())
+      else
+        let len = FStar.UInt8.v b in
+        if len < 1 || len > 63 || L.length rest < len || len + 1 >= remaining then () else
+        let (_, tail) = take_label len rest in
+        LPP.splitAt_length len rest;
+        lemma_compressed_wire_length (fuel - 1) (remaining - (len + 1)) original known limit tail
+
 val parse_qname_compressed :
   fuel:nat ->
   original:list FStar.UInt8.t ->
   pointer_limit:nat ->
   input:list FStar.UInt8.t ->
-  Tot (option (qname & list FStar.UInt8.t)) (decreases fuel)
+  Tot (out:option (qname & list FStar.UInt8.t){
+    match out with
+    | None -> True
+    | Some (_, rest) -> L.length input <= 256 + L.length rest}) (decreases fuel)
 
 let parse_qname_compressed fuel original pointer_limit input =
-  match parse_qname_compressed_bounded fuel 255 original (message_name_offsets original) pointer_limit input with
+  let known = message_name_offsets original in
+  lemma_compressed_wire_length fuel 255 original known pointer_limit input;
+  match parse_qname_compressed_bounded fuel 255 original known pointer_limit input with
   | Some (name, rest) -> Some (name, rest)
   | None -> None
 

@@ -14,7 +14,6 @@ _Static_assert(_Alignof(max_align_t) == 16 &&
                sizeof(Prims_list__uint8_t) == 16 && sizeof(Prims_list__krml_checked_int_t) == 16 &&
                sizeof(DNS_Name_qname_gc) == 24 && sizeof(Prims_list__DNS_Protocol_question) == 32 &&
                sizeof(Prims_list__DNS_Protocol_resource_record) == 56 &&
-               sizeof(Prims_list__DNS_Protocol_OPT_edns_option) == 40 &&
                sizeof(DNS_Protocol_dns_packet) == 56, "Review the generated parser layout");
 
 static const uint8_t response[] = {
@@ -32,9 +31,28 @@ static void check_packet(const struct ism_parser_workspace *workspace)
   assert(memcmp(answer->rdata.data, response + sizeof response - 4, 4) == 0);
 }
 
+static void check_two_records(struct ism_parser_workspace *workspace)
+{
+  /* The first payload ends before the second record. Both copies must outlive the input. */
+  enum { start = 17, record = sizeof response - start };
+  uint8_t input[sizeof response + record];
+  memcpy(input, response, sizeof response);
+  input[7] = 2;
+  memcpy(input + sizeof response, response + start, record);
+  const uint8_t data[] = {5, 6, 7, 8};
+  memcpy(input + sizeof input - sizeof data, data, sizeof data);
+  assert(ism_parser_parse(workspace, input, sizeof input, sizeof input) == ISM_PARSER_OK);
+  memset(input, 0, sizeof input);
+  check_packet(workspace);
+  const Prims_list__DNS_Protocol_resource_record *second = workspace->packet->answers->tl;
+  assert(second->tag == Prims_Cons && second->tl->tag == Prims_Nil);
+  assert(second->hd.rdata.length == sizeof data && memcmp(second->hd.rdata.data, data, sizeof data) == 0);
+  ism_parser_release(workspace);
+}
+
 static void check_opaque_payload(struct ism_parser_workspace *workspace)
 {
-  enum { payload_size = 8192, header_size = sizeof response - 4 };
+  enum { header_size = sizeof response - 4, payload_size = ISM_SHELL_STREAM_BUFFER_SIZE - header_size };
   static uint8_t input[header_size + payload_size];
   memcpy(input, response, header_size);
   input[18] = 0xff;
@@ -54,20 +72,22 @@ static void check_opaque_payload(struct ism_parser_workspace *workspace)
 
 static void check_edns_options(struct ism_parser_workspace *workspace)
 {
-  enum { count = 1024, payload_size = 5 * count, header_size = 23 };
+  enum { header_size = 23, payload_size = ISM_SHELL_STREAM_BUFFER_SIZE - header_size, count = payload_size / 4 };
   static uint8_t input[header_size + payload_size] = {
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1,
     0, 0, 41, 4, 208, 0, 0, 0, 0, payload_size >> 8, payload_size & 0xff
   };
   for (size_t i = 0; i < count; ++i) {
-    uint8_t *option = input + header_size + 5 * i;
-    option[0] = 0xfd;
-    option[1] = 0xe8;
-    option[3] = 1;
-    option[4] = (uint8_t)i;
+    input[header_size + 4 * i] = 0xfd;
+    input[header_size + 4 * i + 1] = 0xe8;
   }
+  /* The last option extends beyond the declared payload. */
+  input[sizeof input - 1] = 1;
+  assert(ism_parser_parse(workspace, input, sizeof input, sizeof input) == ISM_PARSER_REJECTED);
+  assert(!workspace->packet && !workspace->used);
+  input[sizeof input - 1] = 0;
   assert(ism_parser_parse(workspace, input, sizeof input, sizeof input) == ISM_PARSER_OK);
-  assert(workspace->packet->additionals->tag == Prims_Cons);
+  assert(workspace->used == 1114616 && workspace->packet->additionals->tag == Prims_Cons);
   const DNS_Protocol_resource_record *opt = &workspace->packet->additionals->hd;
   assert(opt->rdata.length == payload_size);
   assert(memcmp(opt->rdata.data, input + header_size, payload_size) == 0);
@@ -100,8 +120,8 @@ static void check_txt_boundary(struct ism_parser_workspace *workspace)
 {
   /* The question and the owner each use 255 wire bytes. Both parser profiles must exercise the extra scan. */
   enum { name_size = 255, owner = 12 + name_size + 4, header = owner + name_size,
-         prefix = header + 10, last = 16484 };
-  static uint8_t input[prefix + last + 1];
+         prefix = header + 10, size = ISM_SHELL_STREAM_BUFFER_SIZE - prefix };
+  static uint8_t input[prefix + size];
   memcpy(input, response, 12);
   for (size_t i = 0; i < name_size - 1; i += 2) {
     input[12 + i] = 1;
@@ -112,26 +132,29 @@ static void check_txt_boundary(struct ism_parser_workspace *workspace)
   input[owner + 8] = 3;
   input[header + 1] = 16;
   input[header + 3] = 1;
-  for (size_t i = 0; i < last; i += 256) input[prefix + i] = 255;
-  for (size_t size = last + 1; size >= last; --size) {
-    /* The trial uses bytes 10 and 11 of the owner. */
-    size_t trial = prefix + size - owner - 12;
-    input[owner + 10] = trial >> 8;
-    input[owner + 11] = trial & 255;
-    input[prefix - 2] = size >> 8;
-    input[prefix - 1] = size & 255;
-    input[prefix + last / 256 * 256] = size % 256 - 1;
-    enum ism_parser_result status = ism_parser_parse(workspace, input, sizeof input, prefix + size);
-    if (size > last) {
-      assert(status == ISM_PARSER_EXHAUSTED && !workspace->packet && !workspace->used);
-    } else {
-      assert(status == ISM_PARSER_OK && workspace->used == 2097128);
-      assert(workspace->packet->answers->tag == Prims_Cons);
-      const DNS_Protocol_resource_record *answer = &workspace->packet->answers->hd;
-      assert(answer->rdata.length == size && memcmp(answer->rdata.data, input + prefix, size) == 0);
-      ism_parser_release(workspace);
-    }
-  }
+  /* The trial uses bytes 10 and 11 of the owner. */
+  size_t trial = sizeof input - owner - 12;
+  input[owner + 10] = trial >> 8;
+  input[owner + 11] = trial & 255;
+  input[prefix - 2] = size >> 8;
+  input[prefix - 1] = size & 255;
+
+  /* A sequence of empty strings exercises the maximum number of TXT iterations. */
+  input[sizeof input - 1] = 255;
+  assert(ism_parser_parse(workspace, input, sizeof input, sizeof input) == ISM_PARSER_REJECTED);
+  assert(!workspace->packet && !workspace->used);
+  input[sizeof input - 1] = 0;
+  size_t capacity = workspace->capacity;
+  workspace->capacity = 1339352 - 1;
+  assert(ism_parser_parse(workspace, input, sizeof input, sizeof input) == ISM_PARSER_EXHAUSTED);
+  assert(!workspace->packet && !workspace->used);
+  workspace->capacity++;
+  assert(ism_parser_parse(workspace, input, sizeof input, sizeof input) == ISM_PARSER_OK);
+  assert(workspace->used == workspace->capacity && workspace->packet->answers->tag == Prims_Cons);
+  const DNS_Protocol_resource_record *answer = &workspace->packet->answers->hd;
+  assert(answer->rdata.length == size && memcmp(answer->rdata.data, input + prefix, size) == 0);
+  ism_parser_release(workspace);
+  workspace->capacity = capacity;
 }
 
 static void caller_cleanup(void *context)
@@ -228,6 +251,7 @@ int main(void)
   assert(!first.packet && !first.used);
   check_error_paths(&first);
   check_name_depth(&first);
+  check_two_records(&first);
   check_txt_boundary(&first);
   check_opaque_payload(&first);
   check_edns_options(&first);
