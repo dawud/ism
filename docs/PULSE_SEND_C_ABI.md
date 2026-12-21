@@ -71,6 +71,8 @@ busy/missing/exhausted into REJECTED.
 Invalid descriptors and outcomes preserve state and outputs.
 Successful operations preserve response bytes.
 Only guarded ingress can change message bytes through this API.
+The send interface rejects `ISM_PULSE_TABLE_DISPATCH_CLOSE` in both idle and pending states.
+A pending reset uses the guarded close operation. Only `finish` can remove the reserved context.
 
 The **entire supplied response capacity**, not just the sent prefix, remains
 live and immutable until an accepted truthful completion/drop. This corresponds

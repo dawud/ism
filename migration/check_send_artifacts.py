@@ -24,6 +24,7 @@ SOURCES = (
     "migration/DNS.Migration.PulseSend.Reservation.Tests.fst",
     "migration/DNS.Migration.PulseSend.Identity.Tests.fst",
     "migration/DNS.Migration.PulseSend.Ingress.Tests.fst",
+    "migration/DNS.Migration.PulseSend.Close.Tests.fst",
     "migration/c/ism_pulse_stream.h", "migration/c/ism_pulse_table.h",
     "migration/c/pulse_phase_decode.h", "migration/c/pulse_phase_encode.h",
     "migration/c/pulse_response_ranges.h", "migration/c/ism_pulse_ingress.h",

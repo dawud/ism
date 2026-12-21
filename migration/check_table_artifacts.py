@@ -11,7 +11,12 @@ SOURCES = (
     *shared.SHELL_TYPE_SOURCES,
     "Makefile", "migration/candidate.mk", "migration/toolchain.lock",
     "migration/check_toolchain.py", "migration/check_stream_artifacts.py",
-    "migration/check_table_artifacts.py",
+    "migration/check_table_artifacts.py", "migration/tests/test_checks.py",
+    "src/transport/DNS.QUIC.Multiplexer.fst", "src/transport/DNS.QUIC.MsQuicSendCompletion.fst",
+    "src/concurrency/DNS.ShellScheduler.fst", "src/concurrency/DNS.ShellBoundary.fst",
+    "src/concurrency/DNS.ShellResponseBoundary.fst",
+    "shell/ism_shell.c", "shell/pulse_table_adapter.c", "shell/pulse_table_adapter.h",
+    "migration/c/pulse_table_differential.c",
     "src/transport/DNS.QUIC.StreamModel.fst", "src/transport/DNS.QUIC.TableModel.fst",
     "src/transport/DNS.QUIC.TableModel.Tests.fst",
     "migration/DNS.Migration.PulseStream.fst",
@@ -32,11 +37,14 @@ def check_archive(directory):
     if sorted(members) != ["DNS_Migration_PulseMultiplexer.o", "ism_pulse_table.o"]:
         raise ValueError("Unexpected Pulse table archive members")
     allowed = {"DNS_Migration_PulseMultiplexer_" + name
-               for name in ("find_stream", "allocate_stream", "close_stream")}
+               for name in ("find_stream", "allocate_stream", "close_stream", "dispatch_close")}
     allowed |= {"memcpy", "memmove", "memset", "__stack_chk_fail"}
-    unexpected = shared.undefined_symbols(archive) - allowed
+    references = shared.undefined_symbols(archive)
+    unexpected = references - allowed
     if unexpected:
         raise ValueError("Unexpected Pulse table runtime dependencies: " + str(sorted(unexpected)))
+    if "DNS_Migration_PulseMultiplexer_dispatch_close" not in references:
+        raise ValueError("The table adapter must call the extracted close dispatcher.")
 
 
 def check_selection(shell_symbols, adapter_symbols):

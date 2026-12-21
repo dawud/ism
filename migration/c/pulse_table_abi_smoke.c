@@ -30,9 +30,13 @@ static void rejected(uint32_t op)
 
 int main(void)
 {
+  CHECK(ISM_PULSE_TABLE_ABI_VERSION == 2U);
   CHECK(ism_pulse_table_abi_version() == ISM_PULSE_TABLE_ABI_VERSION);
   CHECK(ism_pulse_table_apply(NULL, ISM_PULSE_TABLE_FIND, 0) == ISM_PULSE_TABLE_INVALID);
-  init(); rejected(99);
+  init(); rejected(4); rejected(99);
+  init(); wire.count = 5; rejected(ISM_PULSE_TABLE_DISPATCH_CLOSE);
+  init(); wire.order[3] = 0; rejected(ISM_PULSE_TABLE_DISPATCH_CLOSE);
+  init(); wire.slots[2].message = bytes[0]; rejected(ISM_PULSE_TABLE_DISPATCH_CLOSE);
   init(); wire.capacity = UINT32_MAX; rejected(ISM_PULSE_TABLE_ALLOCATE);
   init(); wire.count = 5; rejected(ISM_PULSE_TABLE_CLOSE);
   init(); wire.order[3] = 0; rejected(ISM_PULSE_TABLE_ALLOCATE);
@@ -72,6 +76,18 @@ int main(void)
   memcpy(&saved, &wire, sizeof wire);
   CHECK(ism_pulse_table_apply(&wire, ISM_PULSE_TABLE_ALLOCATE, 99) == 4);
   CHECK(ism_pulse_table_apply(&wire, ISM_PULSE_TABLE_CLOSE, 42) == 0);
+  CHECK(ism_pulse_table_apply(&wire, ISM_PULSE_TABLE_DISPATCH_CLOSE, 42) == 1);
+  CHECK(memcmp(&wire, &saved, sizeof wire) == 0);
+  wire.slots[1].id = 99;
+  memcpy(&saved, &wire, sizeof wire);
+  CHECK(ism_pulse_table_apply(&wire, ISM_PULSE_TABLE_DISPATCH_CLOSE, 99) == 1);
+  saved.count = 1; saved.order[0] = 1; saved.order[1] = 0;
+  CHECK(memcmp(&wire, &saved, sizeof wire) == 0);
+  CHECK(ism_pulse_table_apply(&wire, ISM_PULSE_TABLE_DISPATCH_CLOSE, 99) == 1);
+  saved.count = 0;
+  CHECK(memcmp(&wire, &saved, sizeof wire) == 0);
+  CHECK(ism_pulse_table_apply(&wire, ISM_PULSE_TABLE_DISPATCH_CLOSE, 99) == 1);
+  CHECK(ism_pulse_table_apply(&wire, ISM_PULSE_TABLE_CLOSE, 99) == 0);
   CHECK(memcmp(&wire, &saved, sizeof wire) == 0);
   init(); wire.capacity = 0;
   CHECK(ism_pulse_table_apply(&wire, ISM_PULSE_TABLE_ALLOCATE, 0) == 0);

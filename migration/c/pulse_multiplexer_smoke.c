@@ -78,7 +78,7 @@ static void check_state(void)
   ++cases;
 }
 
-/* 0 = lookup, 1 = reserve a preallocated slot, 2 = close. */
+/* Operation 2 reports removal. Operation 3 reports shell success. */
 static void step(unsigned op, uint64_t id)
 {
   unsigned found = 0;
@@ -97,14 +97,18 @@ static void step(unsigned op, uint64_t id)
     CHECK(DNS_Migration_PulseMultiplexer_allocate_stream(&f.conn, id) == result);
     break;
   }
-  case 2: {
+  case 2: case 3: {
     int closed = found < f.count;
     if (closed) {
       unsigned removed = f.order[found];
       f.order[found] = f.order[--f.count];
       f.order[f.count] = removed;
     }
-    CHECK(DNS_Migration_PulseMultiplexer_close_stream(&f.conn, id) == closed);
+    if (op == 2) {
+      CHECK(DNS_Migration_PulseMultiplexer_close_stream(&f.conn, id) == closed);
+    } else {
+      CHECK(DNS_Migration_PulseMultiplexer_dispatch_close(&f.conn, id) == 1U);
+    }
     break;
   }
   default: CHECK(0);
@@ -131,7 +135,7 @@ int main(void)
             for (unsigned count = 0; count <= cap; ++count)
               for (int duplicate = 0; duplicate <= 1; ++duplicate)
                 for (unsigned id = 0; id < sizeof(ids) / sizeof(ids[0]); ++id)
-                  for (unsigned op = 0; op < 3; ++op) {
+                  for (unsigned op = 0; op < 4; ++op) {
                     initialize(order, cap, count, duplicate);
                     step(op, ids[id]);
                   }

@@ -286,3 +286,19 @@ ensures exists* (count:U32.t) (order:S.seq slot).
     false
   }
 }
+
+fn dispatch_close (conn_ptr:R.ref connection_context) (id:U64.t)
+  (#conn:G.erased connection_context) (#slots #pool:G.erased (S.seq slot))
+  (#state:G.erased snapshot)
+requires R.pts_to conn_ptr conn ** A.pts_to conn.cc_active slots ** contexts pool state
+requires pure (table_ok conn slots pool)
+returns code:FStar.UInt8.t
+ensures exists* (count:U32.t) (order:S.seq slot).
+  R.pts_to conn_ptr ({conn with cc_num = count}) ** A.pts_to conn.cc_active order ** contexts pool state **
+  pure (code == 1uy /\ table_ok ({conn with cc_num = count}) order pool /\
+    T.close_result slots (U32.v conn.cc_num)
+      (fun p -> ((G.reveal state) p).P.sc_id == id) order (U32.v count))
+{
+  let _ = close_stream conn_ptr id;
+  1uy
+}

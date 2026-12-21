@@ -3,11 +3,12 @@
 
 #include "ism_pulse_stream.h"
 
-#define ISM_PULSE_TABLE_ABI_VERSION 1U
+#define ISM_PULSE_TABLE_ABI_VERSION 2U
 #define ISM_PULSE_TABLE_SLOTS 4U
 #define ISM_PULSE_TABLE_FIND 0U
 #define ISM_PULSE_TABLE_ALLOCATE 1U
 #define ISM_PULSE_TABLE_CLOSE 2U
+#define ISM_PULSE_TABLE_DISPATCH_CLOSE 3U
 #define ISM_PULSE_TABLE_INVALID UINT32_MAX
 
 /* Fixed physical identities; order[] is their mutable active/available
@@ -43,6 +44,8 @@ uint32_t ism_pulse_table_abi_version(void);
  * retained pointer or ownership transfer. Checks cannot establish liveness.
  * FIND: first matching index, count on miss. ALLOCATE: old count on success,
  * capacity on duplicate/full rejection. CLOSE: 1 if removed, 0 if absent.
+ * DISPATCH_CLOSE returns 1 for a valid table, even on a miss.
+ * Only a match changes the count and order. The pending send interface excludes this operation.
  * INVALID means an unsupported operation or invalid descriptor, with no writes.
  * Failure/miss changes nothing. Allocation updates only selected ID/phase and
  * count; close updates only permutation/count; message bytes never change. */

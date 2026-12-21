@@ -77,7 +77,8 @@ val dispatch_shell_event :
            modifies (loc_union (loc_buffer ctx_ptr) (loc_buffer ctx.sc_buf)) h0 h1) /\
           live h1 ctx_ptr
       | ProcessingReady _conn _response_buffer _response_capacity _stream_id -> True
-      | ResponseSendFinished _conn _descriptor _outcome -> True))
+      | ResponseSendFinished conn descriptor _outcome ->
+          close_result h0 conn descriptor.EGRESS.mssd_stream_id h1))
 
 let dispatch_shell_event auth stream_borrow completion_borrow event =
   match event with
@@ -266,7 +267,7 @@ val dispatch_response_send_finished_for_stream_event :
        (FStar.UInt32.v c.cc_num > 0 ==>
         active_streams_live h0 c.cc_active c.cc_capacity /\
         loc_disjoint (loc_buffer conn) (loc_buffer c.cc_active)))))
-    (ensures (fun _h0 _ _h1 -> True))
+    (ensures (fun h0 code h1 -> code == 1uy /\ close_result h0 conn stream_id h1))
 
 let dispatch_response_send_finished_for_stream_event
   conn

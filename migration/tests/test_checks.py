@@ -483,7 +483,8 @@ class MakeTests(unittest.TestCase):
                       "migration/DNS.Migration.PulseSend.Tests.fst "
                       "migration/DNS.Migration.PulseSend.Reservation.Tests.fst "
                       "migration/DNS.Migration.PulseSend.Identity.Tests.fst "
-                      "migration/DNS.Migration.PulseSend.Ingress.Tests.fst", loop)
+                      "migration/DNS.Migration.PulseSend.Ingress.Tests.fst "
+                      "migration/DNS.Migration.PulseSend.Close.Tests.fst", loop)
         proofs = self.dry_run("candidate-send-verify", "FSTAR_HOME=/candidate")
         self.assertIn("--cache_dir obj/candidate-v2026.09.13/send", proofs)
         for dependency in ("multiplexer", "response", "stream", "ingress"):
@@ -530,6 +531,7 @@ class MakeTests(unittest.TestCase):
         extraction = next(line for line in commands.splitlines() if "--codegen krml --extract" in line)
         self.assertIn("DNS.Migration.PulseIngress", extraction)
         self.assertNotIn("DNS.Migration.PulseSend.Ingress.Tests", extraction)
+        self.assertNotIn("DNS.Migration.PulseSend.Close.Tests", extraction)
         source = (ROOT / "migration/DNS.Migration.PulseSend.fsti").read_text()
         for helper in ("ingress_target", "guarded_ingress_result"):
             self.assertRegex(source, r"noextract\s+let " + helper)
@@ -810,6 +812,11 @@ class TableHandoffTests(unittest.TestCase):
         with patch("check_table_artifacts.subprocess.check_output", return_value=members), \
              patch("check_stream_artifacts.undefined_symbols", return_value={"Pulse_Lib_Reference_op_Bang"}):
             with self.assertRaisesRegex(ValueError, "runtime dependencies"):
+                table_checks.check_archive(self.output)
+        with patch("check_table_artifacts.subprocess.check_output", return_value=members), \
+             patch("check_stream_artifacts.undefined_symbols",
+                   return_value={"DNS_Migration_PulseMultiplexer_close_stream"}):
+            with self.assertRaisesRegex(ValueError, "close dispatcher"):
                 table_checks.check_archive(self.output)
 
 

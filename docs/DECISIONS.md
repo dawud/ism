@@ -1631,3 +1631,17 @@ Both paths return code 3 without changing message bytes. The raw fragment operat
 
 Require ingress ABI version 2 for the combined and guarded lanes. Keep stream ABI version 1 and send ABI version 3.
 C still converts phase records, selects the guard, and controls pending state. These operations remain trusted.
+
+## DR-0054 Use one close contract for reset and send completion
+
+Use `DNS.QUIC.TableModel.close_result` for the stable multiplexer and the Pulse shell dispatcher.
+Search only the active slots. If an ID matches, swap the first match with the last active slot.
+Decrease the count by one. If the ID is absent, keep the count and order unchanged.
+The shell returns 1 in both cases. A completed send and a dropped send have the same effect.
+
+Require table ABI version 2 in each lane that selects the Pulse table.
+Keep the raw close operation for callers that need the removal flag.
+Use `DISPATCH_CLOSE` for reset and completion by ID when no send is pending.
+Keep send ABI version 3. A pending send requires the reserved context and the original ID and generation.
+C still selects the operation, maps the table, and updates the shell flags.
+See the [table ABI](PULSE_TABLE_C_ABI.md) and [send ABI](PULSE_SEND_C_ABI.md).

@@ -355,7 +355,7 @@ val dispatch_response_send_finished_via_scheduler :
        (FStar.UInt32.v c.MUX.cc_num > 0 ==>
         MUX.active_streams_live h0 c.MUX.cc_active c.MUX.cc_capacity /\
         loc_disjoint (loc_buffer conn) (loc_buffer c.MUX.cc_active)))))
-    (ensures (fun _h0 _ _h1 -> True))
+    (ensures (fun h0 code h1 -> code == 1uy /\ MUX.close_result h0 conn stream_id h1))
 
 let dispatch_response_send_finished_via_scheduler
   conn
@@ -382,7 +382,7 @@ val dispatch_stream_reset_via_scheduler :
        (FStar.UInt32.v c.MUX.cc_num > 0 ==>
         MUX.active_streams_live h0 c.MUX.cc_active c.MUX.cc_capacity /\
         loc_disjoint (loc_buffer conn) (loc_buffer c.MUX.cc_active)))))
-    (ensures (fun _h0 _ _h1 -> True))
+    (ensures (fun h0 code h1 -> code == 1uy /\ MUX.close_result h0 conn stream_id h1))
 
 let dispatch_stream_reset_via_scheduler conn stream_id =
   MUX.close_stream conn stream_id;

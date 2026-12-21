@@ -1,4 +1,5 @@
 #include "pulse_stream_adapter.h"
+#include "ism_pulse_table.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,6 +17,22 @@ uint8_t legacy_ism_shell_on_authenticated_stream_fin(ism_shell_connection *, uin
 static ism_shell_connection old, candidate, saved;
 static uint8_t response[1];
 static unsigned comparisons;
+static unsigned dispatches;
+static bool old_abi;
+
+uint32_t __real_ism_pulse_table_abi_version(void);
+uint32_t __wrap_ism_pulse_table_abi_version(void)
+{
+  return old_abi ? 1U : __real_ism_pulse_table_abi_version();
+}
+
+uint32_t __real_ism_pulse_table_apply(ism_pulse_table *, uint32_t, uint64_t);
+uint32_t __wrap_ism_pulse_table_apply(ism_pulse_table *wire, uint32_t operation, uint64_t id)
+{
+  CHECK(operation != ISM_PULSE_TABLE_CLOSE);
+  if (operation == ISM_PULSE_TABLE_DISPATCH_CLOSE) ++dispatches;
+  return __real_ism_pulse_table_apply(wire, operation, id);
+}
 
 static unsigned physical(ism_shell_connection *c, ism_stream_context *p)
 {
@@ -65,6 +82,8 @@ static void initialize(unsigned *order, unsigned capacity, unsigned count, bool 
 
 static void step(unsigned op, uint64_t id)
 {
+  unsigned before = dispatches;
+  response[0] = 0xa5U;
   switch (op) {
   case 0:
     CHECK(physical(&old, legacy_ism_shell_find_stream(&old, id)) ==
@@ -83,6 +102,8 @@ static void step(unsigned op, uint64_t id)
           ism_shell_dispatch_response_send_finished(&candidate, id, response, 1, op == 6)); break;
   default: CHECK(0);
   }
+  CHECK(dispatches == before + (op >= 2));
+  CHECK(response[0] == 0xa5U);
   compare();
 }
 
@@ -132,6 +153,7 @@ int main(void)
   }
   /* Corrupt descriptors are outside the baseline contract. Check only the new
    * adapter, and require failure before it mutates any shell storage. */
+  ism_shell_connection_init(&candidate); old_abi = true; rejected_shell(); old_abi = false;
   ism_shell_connection_init(&candidate); candidate.ctx.cc_num = 5; rejected_shell();
   ism_shell_connection_init(&candidate); candidate.ctx.cc_capacity = 5; rejected_shell();
   ism_shell_connection_init(&candidate); candidate.ctx.cc_active = NULL; rejected_shell();

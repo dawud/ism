@@ -63,12 +63,12 @@ uint8_t ism_pulse_table_close(ism_shell_connection *conn, uint64_t id)
 {
   ism_pulse_table wire;
   if (!ism_pulse_table_snapshot(conn, &wire)) return 0U;
-  uint32_t result = ism_pulse_table_apply(&wire, ISM_PULSE_TABLE_CLOSE, id);
-  if (result == ISM_PULSE_TABLE_INVALID) return 0U;
-  if (result == 1U) {
+  uint32_t result = ism_pulse_table_apply(&wire, ISM_PULSE_TABLE_DISPATCH_CLOSE, id);
+  if (result != 1U) return 0U;
+  if (wire.count != conn->ctx.cc_num) {
     for (uint32_t i = 0; i < ISM_SHELL_MAX_STREAMS; ++i)
       conn->active[i] = &conn->streams[wire.order[i]].ctx;
     conn->ctx.cc_num = wire.count;
   }
-  return 1U; /* Legacy reset/completion also return 1 on a missing stream. */
+  return (uint8_t)result;
 }

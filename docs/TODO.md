@@ -215,6 +215,8 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Test resource failure, retry, and concurrent access to the single workspace. See DR-0052.
   - [ ] Check the final server binary and the available stack on each deployment target after parser integration.
   - [x] Port shell data, FIN, and combined fragment results to Pulse. Prove agreement with the stable shell codes. See DR-0053.
+  - [x] Prove which stream closes on reset and send completion. Use Pulse for the shell result when no send is pending.
+    Test direct and scheduled completion, dropped sends, duplicate IDs, and missing IDs. See DR-0054.
   - [ ] Port the remaining scheduler operations, worker, shell, and parser buffers, and sequential cache.
     Review all remaining entries in the migration inventory.
 - [ ] **M5: Stable promotion.** Pass full verification, EverParse, extraction,

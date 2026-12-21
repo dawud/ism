@@ -148,7 +148,8 @@ CANDIDATE_SEND_FILES = migration/DNS.Migration.PulseSend.fsti \
                        migration/DNS.Migration.PulseSend.Tests.fst \
                        migration/DNS.Migration.PulseSend.Reservation.Tests.fst \
                        migration/DNS.Migration.PulseSend.Identity.Tests.fst \
-                       migration/DNS.Migration.PulseSend.Ingress.Tests.fst
+                       migration/DNS.Migration.PulseSend.Ingress.Tests.fst \
+                       migration/DNS.Migration.PulseSend.Close.Tests.fst
 .PHONY: candidate-send-verify
 candidate-send-verify: candidate-multiplexer-verify candidate-response-verify candidate-ingress-verify
 	@mkdir -p $(CANDIDATE_OBJ_DIR)/send
@@ -590,6 +591,7 @@ ifeq ($(PULSE_TABLE_ENABLED),1)
 	$(CC) $(C_SMOKE_CFLAGS) $(if $(filter 1,$(PULSE_SEND_ENABLED)),$(PULSE_SHELL_FLAGS)) -I migration/c -I shell \
 	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
 	  migration/c/pulse_table_differential.c migration/c/legacy_shell_oracle.c \
+	  -Wl,--wrap=ism_pulse_table_apply,--wrap=ism_pulse_table_abi_version \
 	  shell/link_krml_compat_stubs.c shell/link_everparse_smoke.c \
 	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o $(PULSE_SHELL_OBJECTS) \
 	  -o $(PULSE_INTEGRATION_DIR)/table-differential && $(PULSE_INTEGRATION_DIR)/table-differential

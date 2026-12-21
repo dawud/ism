@@ -220,9 +220,10 @@ podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
 This checks both archives and actual table selection, compares against an
 independent compilation of the baseline shell, and runs the same C/MsQuic gates.
 Outputs use `dist/pulse-table-integration-v2026.09.13/` and the matching `obj/`
-directory. The fixed four-slot ABI preserves embedded context identity and
-message storage. Its two C adapters remain trusted; see the
-[ownership and lifetime review](docs/PULSE_TABLE_C_ABI.md).
+directory. Table ABI version 2 preserves the four embedded contexts and their message storage.
+When no send is pending, Pulse returns 1 for reset or completion even if the stream ID is absent.
+A pending send still requires its original notification for completion.
+The two C adapters remain trusted. See the [ownership and lifetime review](docs/PULSE_TABLE_C_ABI.md).
 
 To additionally select Pulse response framing, run the separate response-enabled
 lane in the stable image:

@@ -89,6 +89,7 @@ static void interleaving(unsigned first_outcome, unsigned second_outcome, uint64
   ism_pulse_send_descriptor unchanged = d;
   CHECK(ism_pulse_send_inspect(s, &view) == ISM_PULSE_SEND_REJECTED);
   CHECK(ism_pulse_send_table_apply(s, ISM_PULSE_TABLE_CLOSE, 99) == ISM_PULSE_SEND_INVALID);
+  CHECK(ism_pulse_send_table_apply(s, ISM_PULSE_TABLE_DISPATCH_CLOSE, 99) == ISM_PULSE_SEND_INVALID);
   CHECK(ism_pulse_send_begin(s, response, sizeof response, 14, 77, 1, &d) == ISM_PULSE_SEND_REJECTED);
   CHECK(memcmp(&d, &unchanged, sizeof d) == 0);
   CHECK(ism_pulse_send_begin(s, response, sizeof response, 14, 0, 1, &d) == ISM_PULSE_SEND_ACCEPTED);
@@ -97,6 +98,7 @@ static void interleaving(unsigned first_outcome, unsigned second_outcome, uint64
   CHECK(ism_pulse_send_destroy(s) == ISM_PULSE_SEND_REJECTED);
   CHECK(ism_pulse_send_load_table(s, &initial) == ISM_PULSE_SEND_REJECTED);
   CHECK(ism_pulse_send_begin(s, response, sizeof response, 0, 0, 0, &view) == ISM_PULSE_SEND_REJECTED);
+  CHECK(ism_pulse_send_table_apply(s, ISM_PULSE_TABLE_DISPATCH_CLOSE, 99) == ISM_PULSE_SEND_INVALID);
   CHECK(ism_pulse_send_table_apply(s, ISM_PULSE_TABLE_CLOSE, 0) == 0);
   CHECK(ism_pulse_send_table_apply(s, ISM_PULSE_TABLE_CLOSE, 99) == 1);
   CHECK(ism_pulse_send_table_apply(s, ISM_PULSE_TABLE_FIND, 0) == 0);

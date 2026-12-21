@@ -114,6 +114,22 @@ let rec find_stream_from active capacity count id idx =
         end
     end
 
+noextract
+let matches_id (h:FStar.Monotonic.HyperStack.mem) (id:FStar.UInt64.t)
+  (p:buffer stream_context) : prop =
+  live h p /\ LowStar.Buffer.length p >= 1 /\ (S.index (as_seq h p) 0).sc_id == id
+
+let extend_miss (h:FStar.Monotonic.HyperStack.mem) (active:buffer (buffer stream_context))
+  (id:FStar.UInt64.t) (start limit:nat)
+  : Lemma
+    (requires (live h active /\ start < limit /\ limit <= LowStar.Buffer.length active /\
+      ~ (matches_id h id (S.index (as_seq h active) start))))
+    (ensures (forall (stop:nat). start < stop /\ stop <= limit /\
+      (forall (j:nat). start < j /\ j < stop ==>
+        ~ (matches_id h id (S.index (as_seq h active) j))) ==>
+      (forall (j:nat). start <= j /\ j < stop ==>
+        ~ (matches_id h id (S.index (as_seq h active) j))))) = ()
+
 val close_stream_from :
   active:buffer (buffer stream_context) ->
   capacity:FStar.UInt32.t ->
@@ -131,9 +147,13 @@ val close_stream_from :
       (if closed then
         (exists (removed:nat). FStar.UInt32.v idx <= removed /\
           removed < FStar.UInt32.v count /\
-          (S.index (as_seq h0 (S.index (as_seq h0 active) removed)) 0).sc_id == id /\
+          matches_id h0 id (S.index (as_seq h0 active) removed) /\
+          (forall (j:nat). FStar.UInt32.v idx <= j /\ j < removed ==>
+            ~ (matches_id h0 id (S.index (as_seq h0 active) j))) /\
           as_seq h1 active == SP.swap (as_seq h0 active) removed (FStar.UInt32.v count - 1))
-       else modifies_none h0 h1)))
+       else modifies_none h0 h1 /\
+         (forall (j:nat). FStar.UInt32.v idx <= j /\ j < FStar.UInt32.v count ==>
+            ~ (matches_id h0 id (S.index (as_seq h0 active) j))))))
     (decreases (FStar.UInt32.v count - FStar.UInt32.v idx))
 
 let rec close_stream_from active capacity count id idx =
@@ -166,6 +186,8 @@ let rec close_stream_from active capacity count id idx =
           assert (FStar.UInt32.v idx + 1 < 4294967296);
           let next_idx = FStar.UInt32.add idx 1ul in
           assert (FStar.UInt32.v next_idx = FStar.UInt32.v idx + 1);
+          let h0 = FStar.HyperStack.ST.get () in
+          extend_miss h0 active id (FStar.UInt32.v idx) (FStar.UInt32.v count);
           close_stream_from active capacity count id next_idx
         end
     end
@@ -250,6 +272,23 @@ let allocate_stream conn_ptr id =
   else
     None
 
+noextract
+let close_result (h0:FStar.Monotonic.HyperStack.mem) (conn:buffer connection_context)
+  (id:FStar.UInt64.t) (h1:FStar.Monotonic.HyperStack.mem) : prop =
+  live h0 conn /\ LowStar.Buffer.length conn >= 1 /\ live h1 conn /\
+  (let c = S.index (as_seq h0 conn) 0 in
+   let after = S.index (as_seq h1 conn) 0 in
+   let count = FStar.UInt32.v c.cc_num in
+   let next = FStar.UInt32.v after.cc_num in
+   after.cc_active == c.cc_active /\ after.cc_capacity == c.cc_capacity /\
+   (next == count ==> modifies_none h0 h1) /\
+   (if count = 0 then next == 0 else
+      live h0 c.cc_active /\ live h1 c.cc_active /\
+      modifies (loc_union (loc_buffer conn) (loc_buffer c.cc_active)) h0 h1 /\
+      (distinct_slots (as_seq h0 c.cc_active) ==> distinct_slots (as_seq h1 c.cc_active)) /\
+      TM.close_result (as_seq h0 c.cc_active) count (matches_id h0 id)
+        (as_seq h1 c.cc_active) next))
+
 (* Cleanup a finished stream *)
 val close_stream : 
     conn:buffer connection_context -> 
@@ -263,26 +302,38 @@ val close_stream :
          (FStar.UInt32.v c.cc_num > 0 ==>
           active_streams_live h0 c.cc_active c.cc_capacity /\
           loc_disjoint (loc_buffer conn) (loc_buffer c.cc_active)))))
-      (ensures (fun h0 _ h1 ->
-        let c = S.index (as_seq h0 conn) 0 in
-        live h1 conn /\
-        (if FStar.UInt32.v c.cc_num = 0 then modifies_none h0 h1 else
-          live h1 c.cc_active /\
-          modifies (loc_union (loc_buffer conn) (loc_buffer c.cc_active)) h0 h1 /\
-          (let c1 = S.index (as_seq h1 conn) 0 in
-           c1.cc_active == c.cc_active /\ c1.cc_capacity == c.cc_capacity /\
-           (c1.cc_num == c.cc_num \/ FStar.UInt32.v c1.cc_num + 1 == FStar.UInt32.v c.cc_num) /\
-           (distinct_slots (as_seq h0 c.cc_active) ==> distinct_slots (as_seq h1 c.cc_active))))))
+      (ensures (fun h0 _ h1 -> close_result h0 conn id h1))
 
+#push-options "--split_queries always --z3rlimit 30"
 let close_stream conn_ptr id =
+  let h0 = FStar.HyperStack.ST.get () in
   let conn = LowStar.Buffer.index conn_ptr 0ul in
   if FStar.UInt32.eq conn.cc_num 0ul then
-    ()
+    begin
+      assert (close_result h0 conn_ptr id h0);
+      ()
+    end
   else
     let next_count = FStar.UInt32.sub conn.cc_num 1ul in
     assert (FStar.UInt32.v next_count = FStar.UInt32.v conn.cc_num - 1);
     let closed = close_stream_from conn.cc_active conn.cc_capacity conn.cc_num id 0ul in
+    let h = FStar.HyperStack.ST.get () in
     if closed then
-      LowStar.Buffer.upd conn_ptr 0ul { conn with cc_num = next_count }
+      begin
+        assert (TM.close_result (as_seq h0 conn.cc_active) (FStar.UInt32.v conn.cc_num)
+          (matches_id h0 id)
+          (as_seq h conn.cc_active) (FStar.UInt32.v next_count));
+        LowStar.Buffer.upd conn_ptr 0ul { conn with cc_num = next_count };
+        let h1 = FStar.HyperStack.ST.get () in
+        assert (as_seq h1 conn.cc_active == as_seq h conn.cc_active);
+        assert (modifies (loc_union (loc_buffer conn_ptr) (loc_buffer conn.cc_active)) h0 h1);
+        assert (S.index (as_seq h1 conn_ptr) 0 == {conn with cc_num = next_count});
+        ()
+      end
     else
-      ()
+      begin
+        assert (as_seq h conn.cc_active == as_seq h0 conn.cc_active);
+        assert (close_result h0 conn_ptr id h);
+        ()
+      end
+#pop-options

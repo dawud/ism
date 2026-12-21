@@ -6,18 +6,17 @@ also selects the existing Pulse ingress/FIN path. Default stable builds and
 the separate M3 `pulse-integration-check` retain the original table lifecycle.
 The public shell/context layout and stable pins do not change. See DR-0022.
 
-This is table lifecycle integration, not the remaining egress, worker, scheduler
-or parser proof migration. The Low* response-worker wrappers still perform
-their internal read-only table lookups against the coherent stable table.
-Send-buffer lifetime, authentication and callback serialization remain trusted
-runtime responsibilities. No old proof root or interface is retired.
+DR-0054 extends the table proof to shell reset and completion by ID.
+The stable worker still reads the stable table in lanes that use that worker.
+The runtime remains responsible for response storage, authentication, and callback order.
 
 ## Representation and operations
 
-`migration/c/ism_pulse_table.h` defines a native Linux x86_64 ABI, version 1,
-with four physical slot identities. This deliberate bound matches
-`ISM_SHELL_MAX_STREAMS`; changing it requires a reviewed ABI/layout update.
-It is not a network encoding or a general variable-capacity API.
+`migration/c/ism_pulse_table.h` defines table ABI version 2 for Linux x86_64.
+The four physical slots match `ISM_SHELL_MAX_STREAMS`. Review the ABI and layout before you change this limit.
+Version 2 adds operation 3. The layout and the results for operations 0 through 2 stay the same.
+The `abi` field in `table-manifest.json` identifies the manifest format. It stays at 1.
+The shell calls `ism_pulse_table_abi_version` to identify the table ABI.
 
 Each slot contains a uint64 ID, the neutral M3 phase, message pointer and size_t
 capacity. Slot size is 40 bytes (message offset 24, capacity offset 32). A table
@@ -29,7 +28,8 @@ assert the layout, and artifact checks require matching C targets.
 | --- | --- |
 | FIND | First matching active index; count on miss; no mutation |
 | ALLOCATE | Old count on success; capacity on duplicate/full rejection; success resets only the selected physical slot's ID/phase and increments count |
-| CLOSE | 1 when removed, 0 when absent; success swaps first match with last active slot and decrements count; contexts unchanged |
+| CLOSE | Return 1 after removal or 0 if the ID is absent. Swap the first match with the last active slot and decrease the count by one. |
+| DISPATCH_CLOSE | Apply the same table change as CLOSE. Return 1 for a valid table even if the ID is absent. |
 | Invalid descriptor or operation | UINT32_MAX; no mutation |
 
 All indices 0–3 occur exactly once in the complete permutation, including the
@@ -83,13 +83,16 @@ Writeback is deliberately limited:
   This rejection behavior is tested separately, not compared to invalid baseline
   calls outside their preconditions.
 
-The old completion implementation ignores the completed/dropped distinction for
-table cleanup and does not access response bytes: both outcomes close by ID and
-return 1. The selected C dispatch preserves that behavior, while runtime response
-storage and callback lifetimes remain unchanged. This does not prove that the
-response buffer has been released at the right time or add a completion token.
-Sequential caller ownership and the full response-descriptor contract remain
-requirements pending the next egress/completion proof slice.
+The stable and Pulse proofs use `DNS.QUIC.TableModel.close_result` for the active prefix.
+Only the first match can move to the available slots. A miss leaves the table unchanged.
+The shell still resets inactive contexts when it updates flags after a reset. This step occurs outside the proof.
+The stable contract permits an empty connection without a live table. Pulse always requires ownership of the table and contexts.
+
+Reset, direct completion, and scheduled completion use `DISPATCH_CLOSE` when no send is pending.
+Both send outcomes use the same operation. The Pulse dispatcher takes no response pointer.
+The caller remains responsible for the lifetime of the response.
+During a pending send, the shell rejects completion by ID alone. Reset uses the guarded close operation.
+The [send interface](PULSE_SEND_C_ABI.md) requires the original notification to release the reserved context.
 
 ## Gates, resource scope and rollback
 
@@ -113,7 +116,10 @@ returned physical context identities, full permutations/counts, phases, active
 flags, buffer identity and every message byte. They include all four-slot
 permutations/capacities/prefixes, duplicate IDs, idempotent open, reset/completion,
 close/reuse and ingress/FIN composition. The old path is not called on deliberately
-malformed descriptors. Tests support the review; they do not verify the adapters.
+malformed descriptors.
+The test records each dispatch and compares the response byte before and after completion.
+It also simulates version 1 and requires rejection without a change to shell storage.
+The adapters remain outside the proof.
 
 The snapshot is 184 bytes; generated contexts/pointer arrays and validation
 bookkeeping are bounded by four slots. No 65535-byte message copy is added by

@@ -186,7 +186,7 @@ val complete_response_send_for_stream :
        (FStar.UInt32.v c.MUX.cc_num > 0 ==>
         MUX.active_streams_live h0 c.MUX.cc_active c.MUX.cc_capacity /\
         loc_disjoint (loc_buffer conn) (loc_buffer c.MUX.cc_active)))))
-    (ensures (fun _h0 _ _h1 -> True))
+    (ensures (fun h0 code h1 -> code == 1uy /\ MUX.close_result h0 conn stream_id h1))
 
 let complete_response_send_for_stream conn response_buffer response_len stream_id outcome_code =
   let descriptor = {

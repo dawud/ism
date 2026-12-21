@@ -23,3 +23,18 @@ let closing_last_slot_is_identity () : Lemma (SP.swap slots 2 2 == slots) =
 
 let duplicates_are_not_owned_slots () : Lemma (
   ~ (T.distinct (S.cons 10 (S.cons 10 S.empty)))) = ()
+
+let matches_first_two (p:int) : prop = p == 10 \/ p == 20
+
+let close_requires_first_match () : Lemma (
+  T.close_result slots 3 matches_first_two (SP.swap slots 0 2) 2 /\
+  ~ (T.close_result slots 3 matches_first_two (SP.swap slots 1 2) 2) /\
+  ~ (T.close_result slots 3 matches_first_two slots 3)) =
+  assert (S.index (SP.swap slots 0 2) 0 == 30);
+  assert (S.index (SP.swap slots 1 2) 0 == 10)
+
+let close_ignores_available_slots () : Lemma (
+  T.close_result slots 0 matches_first_two slots 0 /\
+  T.close_result slots 2 (fun p -> p == 30) slots 2 /\
+  ~ (T.close_result slots 2 (fun p -> p == 30) slots 1) /\
+  ~ (T.close_result slots 4 (fun _ -> False) slots 4)) = ()

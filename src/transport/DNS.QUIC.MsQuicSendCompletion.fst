@@ -39,7 +39,7 @@ val complete_response_send :
        (FStar.UInt32.v c.cc_num > 0 ==>
         active_streams_live h0 c.cc_active c.cc_capacity /\
         loc_disjoint (loc_buffer conn) (loc_buffer c.cc_active)))))
-    (ensures (fun h0 _ h1 -> True))
+    (ensures (fun h0 _ h1 -> close_result h0 conn descriptor.EGRESS.mssd_stream_id h1))
 
 let complete_response_send _borrow conn descriptor _outcome =
   close_stream conn descriptor.EGRESS.mssd_stream_id
