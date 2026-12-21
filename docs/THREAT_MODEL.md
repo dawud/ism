@@ -149,7 +149,11 @@ It supplies no ownership resource.
 The pending compatibility guard rejects inconsistent empty FIN without changing either phase copy.
 The idle path retains its earlier Done transition.
 The error and byte effects agree, but those inconsistent states do not have full phase equivalence.
-The mapping, compatibility policy, descriptor checks, and all external transport obligations remain trusted.
+DR-0053 moves the code for each phase and the empty FIN predicate into the shared F* model.
+The stable proofs establish agreement with the shell codes. The Pulse proofs cover the dispatch results and byte effects.
+The trusted C headers `pulse_phase_decode.h` and `pulse_phase_encode.h` convert neutral and generated phase records.
+C still selects the guard and decides whether to preserve the pending phase or store Done.
+Descriptor validation and external transport obligations remain trusted.
 New tests use linker wrappers and a fake send callback only in test fixtures.
 No production mock, F* admission, or assumption changes.
 

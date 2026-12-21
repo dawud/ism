@@ -2,7 +2,7 @@
 
 DR-0040 adds a sixth opt-in lane through `pulse-ingress-integration-check`.
 It extends the worker lane with `ISM_USE_PULSE_INGRESS=1`.
-The default lane, five earlier lanes, and toolchain pins remain unchanged.
+The default lane still uses Low*. The first five Pulse lanes use separate data and FIN calls. The toolchain pins remain unchanged.
 
 ## Selected path
 
@@ -21,7 +21,7 @@ That ABI calls the extracted combined wrapper.
 The selected shell data and FIN entry points also use the combined adapter.
 The phase-conversion helper remains shared with the table adapter.
 The new lane links the ingress archive instead of the separate stream archive.
-The earlier lanes retain their separate data and FIN implementation.
+DR-0053 gives both archives the same F* rule for shell result codes.
 
 ## Ownership and pending sends
 
@@ -65,9 +65,11 @@ The existing send path handles that submission failure and releases its reservat
 One compatibility check is necessary for an inconsistent body state.
 Separate FIN rejects ReadingMessage even when its current count equals its expected count.
 The raw combined wrapper first processes empty data, which can advance that state.
-The selected C adapter therefore rejects empty FIN when those body counters are equal.
-This preserves the earlier FIN result without changing the F* model or standalone ABI.
-It adds trusted C policy, not a new proof claim.
+The C adapter calls the guard from ingress ABI version 2 before an empty FIN.
+If the counters are equal, the idle adapter sets Done and returns code 3.
+The shared model proves agreement with separate FIN for every representable phase and both DNS ID bytes.
+The guard never rejects a valid phase. Pulse proves that empty FIN preserves all message bytes.
+The C adapter still controls when to apply the guard and how to store the phase. See DR-0053.
 
 ## Required checks
 

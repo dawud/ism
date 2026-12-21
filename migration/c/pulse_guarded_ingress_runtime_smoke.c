@@ -18,7 +18,13 @@ typedef struct {
 static fixture f, saved;
 static uint8_t query[19], oracle[ISM_PULSE_MESSAGE_CAPACITY], original_input[64];
 static unsigned guarded_calls, input_checks, sends, comparisons;
-static bool bad_abi, reject_input;
+static bool bad_abi, bad_ingress_abi, reject_input;
+
+uint32_t __real_ism_pulse_ingress_abi_version(void);
+uint32_t __wrap_ism_pulse_ingress_abi_version(void)
+{
+  return bad_ingress_abi ? 1U : __real_ism_pulse_ingress_abi_version();
+}
 
 uint32_t __real_ism_pulse_send_abi_version(void);
 uint32_t __wrap_ism_pulse_send_abi_version(void)
@@ -71,7 +77,7 @@ static void initialize(ism_pulse_phase phase)
   memset(query, 0, sizeof query);
   query[1] = 17; query[4] = 1; query[7] = 1; query[16] = query[18] = 1;
   guarded_calls = input_checks = sends = 0;
-  bad_abi = reject_input = false;
+  bad_abi = bad_ingress_abi = reject_input = false;
   ism_msquic_adapter_init(&f.adapter, f.response, sizeof f.response, f.send, sizeof f.send, send_response, NULL);
   ism_shell_event_queue_init(&f.queue, f.events, 2);
   ism_msquic_runtime_stream_init(&f.runtime, &f.adapter, &f.queue, 8, f.input, sizeof f.input);
@@ -210,7 +216,7 @@ static void close_reopen(void)
 
 static void rejection_checks(void)
 {
-  for (unsigned bad = 0; bad < 9; ++bad) {
+  for (unsigned bad = 0; bad < 10; ++bad) {
     initialize((ism_pulse_phase){.tag = ISM_PULSE_LENGTH}); begin();
     switch (bad) {
       case 0: f.runtime.stream_id = 4; break;
@@ -222,15 +228,18 @@ static void rejection_checks(void)
       case 6: f.runtime.ingress_buffer = f.response; break;
       case 7: f.runtime.ingress_buffer = (uint8_t *)&f.adapter; break;
       case 8: CHECK(ism_shell_event_queue_enqueue_ready_response(&f.queue, 8)); break;
+      case 9: bad_ingress_abi = true; break;
     }
     saved = f;
     ism_pulse_table before = snapshot();
+    if (bad_ingress_abi)
+      CHECK(ism_shell_on_authenticated_stream_fragment(&f.adapter.connection, 8, NULL, 0, 0, true) == 3);
     ism_msquic_runtime_buffer buffer = {query, sizeof query};
     CHECK(!ism_msquic_runtime_on_receive(&f.runtime, &buffer, 1));
     CHECK(memcmp(&saved, &f, sizeof f) == 0 && guarded_calls == 0);
     ism_pulse_table after = snapshot();
     CHECK(memcmp(&before, &after, sizeof before) == 0);
-    bad_abi = reject_input = false;
+    bad_abi = bad_ingress_abi = reject_input = false;
     if (bad == 5) f.adapter.connection.streams[0].ctx.sc_phase.tag = ISM_STREAM_LENGTH;
     complete(false); dispose(); ++comparisons;
   }

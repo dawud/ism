@@ -6,6 +6,7 @@ open LowStar.Modifies
 open FStar.UInt32
 open FStar.UInt64
 open DNS.QUIC.StreamMapping
+module MODEL = DNS.QUIC.StreamModel
 
 (* Trusted shell token: the MsQuic callback delivered these bytes after QUIC/TLS
    authentication, transport policy, and stream ownership checks. *)
@@ -38,6 +39,23 @@ let authenticated_stream_fragment_live h ctx_ptr fragment =
    disjoint fragment.msif_data ctx.sc_buf /\
    loc_disjoint (loc_buffer ctx_ptr) (loc_buffer ctx.sc_buf))
 
+noextract
+let data_phase (initial:stream_phase) (input:FStar.Seq.seq FStar.UInt8.t)
+  (len:FStar.UInt32.t{FStar.UInt32.v len <= FStar.Seq.length input}) : stream_phase =
+  fragment_phase initial len
+    (if FStar.UInt32.v len > 0 then FStar.Seq.index input 0 else 0uy)
+    (if FStar.UInt32.v len > 1 then FStar.Seq.index input 1 else 0uy)
+
+noextract
+let data_bytes (initial:stream_phase) (before input after:FStar.Seq.seq FStar.UInt8.t)
+  (len:FStar.UInt32.t{FStar.UInt32.v len <= FStar.Seq.length input}) : prop =
+  let first = if FStar.UInt32.v len > 0 then FStar.Seq.index input 0 else 0uy in
+  let second = if FStar.UInt32.v len > 1 then FStar.Seq.index input 1 else 0uy in
+  let plan = MODEL.fragment_copy_plan (to_model initial) len first second in
+  MODEL.copied_bytes before input after
+    (FStar.UInt32.v plan.MODEL.source_offset) (FStar.UInt32.v plan.MODEL.destination_offset)
+    (FStar.UInt32.v plan.MODEL.count)
+
 (* MsQuic-facing ingress boundary. The shell owns TLS, QUIC transport, stream
    callbacks, and lifetime checks; the verified core owns DoQ length framing. *)
 val handle_authenticated_stream_fragment :
@@ -48,10 +66,18 @@ val handle_authenticated_stream_fragment :
   ST stream_phase
     (requires (fun h0 ->
       authenticated_stream_fragment_live h0 ctx_ptr fragment))
-    (ensures (fun h0 _ h1 ->
+    (ensures (fun h0 phase h1 ->
+      live h1 ctx_ptr /\
       (let ctx = FStar.Seq.index (LowStar.Buffer.as_seq h0 ctx_ptr) 0 in
-       modifies (loc_union (loc_buffer ctx_ptr) (loc_buffer ctx.sc_buf)) h0 h1) /\
-      live h1 ctx_ptr))
+       modifies (loc_union (loc_buffer ctx_ptr) (loc_buffer ctx.sc_buf)) h0 h1 /\
+       FStar.Seq.index (as_seq h1 ctx_ptr) 0 == { ctx with sc_phase = phase } /\
+       data_bytes ctx.sc_phase (as_seq h0 ctx.sc_buf) (as_seq h0 fragment.msif_data)
+         (as_seq h1 ctx.sc_buf) fragment.msif_len /\
+       (let body = data_phase ctx.sc_phase (as_seq h0 fragment.msif_data) fragment.msif_len in
+        phase == (if fragment.msif_fin then
+          finish_doq_phase body (FStar.Seq.index (as_seq h1 ctx.sc_buf) 0)
+                                (FStar.Seq.index (as_seq h1 ctx.sc_buf) 1)
+          else body)))))
 
 let handle_authenticated_stream_fragment _auth _borrow ctx_ptr fragment =
   let phase = handle_stream_data ctx_ptr fragment.msif_data fragment.msif_len in

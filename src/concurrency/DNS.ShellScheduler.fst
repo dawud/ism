@@ -121,10 +121,13 @@ val dispatch_authenticated_stream_data_event :
         INGRESS.msif_len = len;
         INGRESS.msif_fin = false;
       }))
-    (ensures (fun h0 _ h1 ->
+    (ensures (fun h0 phase h1 ->
+      live h1 ctx_ptr /\
       (let ctx = FStar.Seq.index (LowStar.Buffer.as_seq h0 ctx_ptr) 0 in
-       modifies (loc_union (loc_buffer ctx_ptr) (loc_buffer ctx.sc_buf)) h0 h1) /\
-      live h1 ctx_ptr))
+       modifies (loc_union (loc_buffer ctx_ptr) (loc_buffer ctx.sc_buf)) h0 h1 /\
+       FStar.Seq.index (as_seq h1 ctx_ptr) 0 == { ctx with sc_phase = phase } /\
+       INGRESS.data_bytes ctx.sc_phase (as_seq h0 ctx.sc_buf) (as_seq h0 data) (as_seq h1 ctx.sc_buf) len /\
+       phase == INGRESS.data_phase ctx.sc_phase (as_seq h0 data) len)))
 
 let dispatch_authenticated_stream_data_event ctx_ptr stream_id data len =
   let fragment = {

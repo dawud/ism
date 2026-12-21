@@ -52,6 +52,19 @@ ensures exists* out.
   ()
 }
 
+noextract
+let data_result (initial:M.stream_phase) (len:U32.t)
+  (before input after:S.seq U8.t) (phase:M.stream_phase) : prop =
+  if U32.v len <= S.length input then (
+  let first = if U32.v len > 0 then S.index input 0 else 0uy in
+  let second = if U32.v len > 1 then S.index input 1 else 0uy in
+  let plan = M.fragment_copy_plan initial len first second in
+  phase == M.fragment_phase initial len first second /\
+  (M.valid_phase initial ==> M.valid_phase phase) /\
+  M.copied_bytes before input after
+    (U32.v plan.source_offset) (U32.v plan.destination_offset) (U32.v plan.count))
+  else False
+
 fn handle_stream_data (ctx_ptr:R.ref stream_context) (data:A.array U8.t) (len:U32.t)
   (#ctx:G.erased stream_context) (#input #before:G.erased (S.seq U8.t))
 requires R.pts_to ctx_ptr ctx ** A.pts_to ctx.sc_buf before ** A.pts_to data input
@@ -60,14 +73,7 @@ returns phase:M.stream_phase
 ensures exists* after.
   R.pts_to ctx_ptr ({ctx with sc_phase = phase}) **
   A.pts_to ctx.sc_buf after ** A.pts_to data input **
-  pure (
-    let first = if U32.v len > 0 then S.index input 0 else 0uy in
-    let second = if U32.v len > 1 then S.index input 1 else 0uy in
-    let plan = M.fragment_copy_plan ctx.sc_phase len first second in
-    phase == M.fragment_phase ctx.sc_phase len first second /\
-    (M.valid_phase ctx.sc_phase ==> M.valid_phase phase) /\
-    M.copied_bytes before input after
-      (U32.v plan.source_offset) (U32.v plan.destination_offset) (U32.v plan.count))
+  pure (data_result ctx.sc_phase len before input after phase)
 {
   let state = !ctx_ptr;
   let first = if (U32.gt len 0ul) { data.(0sz) } else { 0uy };
@@ -106,4 +112,35 @@ ensures R.pts_to ctx_ptr ({ctx with sc_phase = phase}) ** A.pts_to ctx.sc_buf by
   };
   ctx_ptr := {state with sc_phase = phase};
   phase
+}
+
+(* The caller supplies a matching stream ID. Both shell data entry points use this operation. *)
+fn dispatch_authenticated_stream_data (ctx_ptr:R.ref stream_context) (id:U64.t)
+  (data:A.array U8.t) (len:U32.t)
+  (#ctx:G.erased stream_context) (#input #before:G.erased (S.seq U8.t))
+requires R.pts_to ctx_ptr ctx ** A.pts_to ctx.sc_buf before ** A.pts_to data input
+requires pure (ctx.sc_id == id /\ 65535 <= S.length before /\ U32.v len <= S.length input)
+returns code:U8.t
+ensures exists* phase after.
+  R.pts_to ctx_ptr ({ctx with sc_phase = phase}) **
+  A.pts_to ctx.sc_buf after ** A.pts_to data input **
+  pure (data_result ctx.sc_phase len before input after phase /\ code == M.shell_phase_code phase)
+{
+  let phase = handle_stream_data ctx_ptr data len;
+  M.shell_phase_code phase
+}
+
+fn dispatch_authenticated_stream_fin (ctx_ptr:R.ref stream_context)
+  (#ctx:G.erased stream_context)
+  (#bytes:G.erased (b:S.seq U8.t{2 <= S.length b}))
+requires R.pts_to ctx_ptr ctx ** A.pts_to ctx.sc_buf bytes
+requires pure (2 <= S.length bytes)
+returns code:U8.t
+ensures exists* phase.
+  R.pts_to ctx_ptr ({ctx with sc_phase = phase}) ** A.pts_to ctx.sc_buf bytes **
+  pure (phase == M.finish_doq_phase ctx.sc_phase (S.index bytes 0) (S.index bytes 1) /\
+        (M.valid_phase ctx.sc_phase ==> M.valid_phase phase) /\ code == M.shell_phase_code phase)
+{
+  let phase = handle_stream_fin ctx_ptr;
+  M.shell_phase_code phase
 }

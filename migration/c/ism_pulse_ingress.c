@@ -1,6 +1,7 @@
 #include "ism_pulse_ingress.h"
 #include "DNS_Migration_PulseIngress.h"
 #include "pulse_phase_decode.h"
+#include "pulse_phase_encode.h"
 
 _Static_assert(sizeof(size_t) >= sizeof(uint32_t), "Ingress requires 32-bit size_t.");
 _Static_assert(sizeof(uintptr_t) == sizeof(size_t), "Unexpected address width.");
@@ -20,39 +21,18 @@ static ism_pulse_result rejected(void)
   return (ism_pulse_result){ .phase = { .tag = ISM_PULSE_DONE }, .code = ISM_PULSE_CODE_DONE };
 }
 
-static ism_pulse_result encode(DNS_QUIC_StreamModel_stream_phase in)
+uint8_t ism_pulse_ingress_phase_code(ism_pulse_phase phase)
 {
-  ism_pulse_result out = rejected();
-  switch (in.tag) {
-    case DNS_QUIC_StreamModel_ReadingLength:
-      out.phase.tag = ISM_PULSE_LENGTH;
-      out.code = 0U;
-      break;
-    case DNS_QUIC_StreamModel_ReadingLengthHigh:
-      out.phase.tag = ISM_PULSE_LENGTH_HIGH;
-      out.phase.high = in.case_ReadingLengthHigh;
-      out.code = 0U;
-      break;
-    case DNS_QUIC_StreamModel_ReadingMessage:
-      out.phase.tag = ISM_PULSE_BODY;
-      out.phase.expected = in.case_ReadingMessage.expected;
-      out.phase.current = in.case_ReadingMessage.current;
-      out.code = 1U;
-      break;
-    case DNS_QUIC_StreamModel_AwaitingFin:
-      out.phase.tag = ISM_PULSE_AWAITING_FIN;
-      out.phase.expected = in.case_AwaitingFin;
-      out.code = 4U;
-      break;
-    case DNS_QUIC_StreamModel_Processing:
-      out.phase.tag = ISM_PULSE_PROCESSING;
-      out.phase.expected = in.case_Processing;
-      out.code = 2U;
-      break;
-    default:
-      break;
-  }
-  return out;
+  DNS_QUIC_StreamModel_stream_phase decoded;
+  if (!ism_pulse_decode_phase(phase, &decoded)) return ISM_PULSE_CODE_DONE;
+  return DNS_Migration_PulseIngress_shell_phase_code(decoded);
+}
+
+uint8_t ism_pulse_ingress_reject_empty_fin(ism_pulse_phase phase)
+{
+  DNS_QUIC_StreamModel_stream_phase decoded;
+  if (!ism_pulse_decode_phase(phase, &decoded)) return 1U;
+  return DNS_Migration_PulseIngress_reject_empty_fin(decoded) ? 1U : 0U;
 }
 
 static bool range_ok(const void *p, size_t n)
@@ -88,5 +68,6 @@ ism_pulse_result ism_pulse_ingress_fragment(
   DNS_Migration_PulseIngress_authenticated_stream_fragment fragment = {
     .msif_stream_id = fragment_id, .msif_data = input, .msif_len = len, .msif_fin = fin != 0U
   };
-  return encode(DNS_Migration_PulseIngress_handle_authenticated_stream_fragment(&context, fragment));
+  uint8_t code = DNS_Migration_PulseIngress_dispatch_authenticated_stream_fragment(&context, fragment);
+  return (ism_pulse_result){ .phase = ism_pulse_encode_phase(context.sc_phase), .code = code };
 }

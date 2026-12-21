@@ -59,6 +59,7 @@ endif
 ifeq ($(PULSE_GUARDED_INGRESS_ENABLED),1)
 	$(CC) $(PULSE_RUNTIME_OBJ_DIR)/pulse_guarded_ingress_runtime_smoke.o $(PULSE_RUNTIME_OBJECTS) $(PULSE_RUNTIME_ARCHIVES) \
 	  -Wl,--wrap=ism_pulse_send_ingress,--wrap=ism_pulse_send_check_input,--wrap=ism_pulse_send_abi_version \
+	  -Wl,--wrap=ism_pulse_ingress_abi_version \
 	  -o $(PULSE_RUNTIME_DIR)/guarded-ingress-runtime-smoke
 	$(PULSE_RUNTIME_DIR)/guarded-ingress-runtime-smoke
 endif

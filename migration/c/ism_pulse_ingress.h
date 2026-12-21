@@ -4,9 +4,14 @@
 #include "ism_pulse_stream.h"
 
 /* This native C interface uses neutral phase and result records from stream ABI version 1. */
-#define ISM_PULSE_INGRESS_ABI_VERSION 1U
+#define ISM_PULSE_INGRESS_ABI_VERSION 2U
 
 uint32_t ism_pulse_ingress_abi_version(void);
+
+/* Both functions read the phase without changing it.
+   If decoding fails, the code is 3 and the guard rejects empty FIN. */
+uint8_t ism_pulse_ingress_phase_code(ism_pulse_phase phase);
+uint8_t ism_pulse_ingress_reject_empty_fin(ism_pulse_phase phase);
 
 /* The caller owns live, separate message and input storage for this synchronous call.
    Capacities must describe the complete accessible arrays. The adapter retains no pointer.

@@ -3,6 +3,8 @@ module DNS.ShellBoundary
 open FStar.HyperStack.ST
 open LowStar.Buffer
 open LowStar.Modifies
+module INGRESS = DNS.QUIC.MsQuicIngress
+module MODEL = DNS.QUIC.StreamModel
 module MUX = DNS.QUIC.Multiplexer
 module SCHED = DNS.ShellScheduler
 module STREAM = DNS.QUIC.StreamMapping
@@ -20,6 +22,20 @@ let shell_phase_code phase =
   | STREAM.Done -> 3uy
   | STREAM.AwaitingFin _ -> 4uy
 
+let lemma_shell_phase_code_matches_model (phase:STREAM.stream_phase)
+  : Lemma (shell_phase_code phase == MODEL.shell_phase_code (STREAM.to_model phase)) = ()
+
+let lemma_shell_fin_matches_model (phase:STREAM.stream_phase) (hi lo:FStar.UInt8.t)
+  : Lemma (
+      let initial = STREAM.to_model phase in
+      shell_phase_code (STREAM.finish_doq_phase phase hi lo) ==
+        MODEL.shell_phase_code
+          (if MODEL.reject_empty_fin initial then MODEL.Done
+           else MODEL.finish_doq_phase (MODEL.fragment_phase initial 0ul 0uy 0uy) hi lo)) =
+  STREAM.lemma_fin_matches_model phase hi lo;
+  lemma_shell_phase_code_matches_model (STREAM.finish_doq_phase phase hi lo);
+  MODEL.lemma_shell_fin_matches_separate (STREAM.to_model phase) hi lo
+
 val dispatch_authenticated_stream_fin :
   ctx_ptr:buffer STREAM.stream_context ->
   ST FStar.UInt8.t
@@ -29,9 +45,11 @@ val dispatch_authenticated_stream_fin :
     (ensures (fun h0 code h1 ->
       modifies (loc_buffer ctx_ptr) h0 h1 /\ live h1 ctx_ptr /\
       (let ctx = FStar.Seq.index (as_seq h0 ctx_ptr) 0 in
-       code == shell_phase_code (STREAM.finish_doq_phase ctx.STREAM.sc_phase
+       let phase = STREAM.finish_doq_phase ctx.STREAM.sc_phase
          (FStar.Seq.index (as_seq h0 ctx.STREAM.sc_buf) 0)
-         (FStar.Seq.index (as_seq h0 ctx.STREAM.sc_buf) 1)))))
+         (FStar.Seq.index (as_seq h0 ctx.STREAM.sc_buf) 1) in
+       FStar.Seq.index (as_seq h1 ctx_ptr) 0 == { ctx with STREAM.sc_phase = phase } /\
+       code == shell_phase_code phase /\ code == MODEL.shell_phase_code (STREAM.to_model phase))))
 let dispatch_authenticated_stream_fin ctx_ptr =
   shell_phase_code (STREAM.handle_stream_fin ctx_ptr)
 
@@ -55,10 +73,15 @@ val dispatch_authenticated_stream_data :
        LowStar.Buffer.length ctx.STREAM.sc_buf >= 65535 /\
        disjoint data ctx.STREAM.sc_buf /\
        loc_disjoint (loc_buffer ctx_ptr) (loc_buffer ctx.STREAM.sc_buf))))
-    (ensures (fun h0 _ h1 ->
-      (let ctx = FStar.Seq.index (LowStar.Buffer.as_seq h0 ctx_ptr) 0 in
-       modifies (loc_union (loc_buffer ctx_ptr) (loc_buffer ctx.STREAM.sc_buf)) h0 h1) /\
-      live h1 ctx_ptr))
+    (ensures (fun h0 code h1 ->
+      live h1 ctx_ptr /\
+      (let ctx = FStar.Seq.index (as_seq h0 ctx_ptr) 0 in
+       let phase = INGRESS.data_phase ctx.STREAM.sc_phase (as_seq h0 data) len in
+       INGRESS.data_bytes ctx.STREAM.sc_phase (as_seq h0 ctx.STREAM.sc_buf) (as_seq h0 data)
+         (as_seq h1 ctx.STREAM.sc_buf) len /\
+       modifies (loc_union (loc_buffer ctx_ptr) (loc_buffer ctx.STREAM.sc_buf)) h0 h1 /\
+       FStar.Seq.index (as_seq h1 ctx_ptr) 0 == { ctx with STREAM.sc_phase = phase } /\
+       code == shell_phase_code phase /\ code == MODEL.shell_phase_code (STREAM.to_model phase))))
 
 let dispatch_authenticated_stream_data ctx_ptr stream_id data len =
   let _ = stream_id in
@@ -197,10 +220,15 @@ val dispatch_authenticated_stream_data_via_scheduler :
        LowStar.Buffer.length ctx.STREAM.sc_buf >= 65535 /\
        disjoint data ctx.STREAM.sc_buf /\
        loc_disjoint (loc_buffer ctx_ptr) (loc_buffer ctx.STREAM.sc_buf))))
-    (ensures (fun h0 _ h1 ->
-      (let ctx = FStar.Seq.index (LowStar.Buffer.as_seq h0 ctx_ptr) 0 in
-       modifies (loc_union (loc_buffer ctx_ptr) (loc_buffer ctx.STREAM.sc_buf)) h0 h1) /\
-      live h1 ctx_ptr))
+    (ensures (fun h0 code h1 ->
+      live h1 ctx_ptr /\
+      (let ctx = FStar.Seq.index (as_seq h0 ctx_ptr) 0 in
+       let phase = INGRESS.data_phase ctx.STREAM.sc_phase (as_seq h0 data) len in
+       INGRESS.data_bytes ctx.STREAM.sc_phase (as_seq h0 ctx.STREAM.sc_buf) (as_seq h0 data)
+         (as_seq h1 ctx.STREAM.sc_buf) len /\
+       modifies (loc_union (loc_buffer ctx_ptr) (loc_buffer ctx.STREAM.sc_buf)) h0 h1 /\
+       FStar.Seq.index (as_seq h1 ctx_ptr) 0 == { ctx with STREAM.sc_phase = phase } /\
+       code == shell_phase_code phase /\ code == MODEL.shell_phase_code (STREAM.to_model phase))))
 
 let dispatch_authenticated_stream_data_via_scheduler ctx_ptr stream_id data len =
   let phase =

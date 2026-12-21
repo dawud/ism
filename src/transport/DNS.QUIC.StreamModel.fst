@@ -20,6 +20,15 @@ type stream_phase =
   | AwaitingFin of (expected:U32.t{U32.v expected <= 65535})
   | Processing of (expected:U32.t{U32.v expected <= 65535})
 
+(* The shell exposes one code for both length states. *)
+let shell_phase_code (phase:stream_phase) : Tot U8.t =
+  match phase with
+  | ReadingLength | ReadingLengthHigh _ -> 0uy
+  | ReadingMessage _ _ -> 1uy
+  | Processing _ -> 2uy
+  | AwaitingFin _ -> 4uy
+  | _ -> 3uy
+
 let valid_phase (phase:stream_phase) : bool =
   match phase with
   | ReadingMessage expected current ->
@@ -104,6 +113,23 @@ let lemma_fin_requires_complete_message (phase:stream_phase)
 let finish_doq_phase (phase:stream_phase) (id_hi id_lo:U8.t) : Tot stream_phase =
   if U8.eq id_hi 0uy && U8.eq id_lo 0uy then finish_stream_phase phase else Done
 
+(* Separate FIN rejects a body phase with equal counters.
+   An empty fragment can advance that phase before FIN. *)
+let reject_empty_fin (phase:stream_phase) : Tot bool =
+  match phase with
+  | ReadingMessage expected current -> U32.eq expected current
+  | _ -> false
+
+let lemma_shell_fin_matches_separate (phase:stream_phase) (hi lo:U8.t)
+  : Lemma (
+      (valid_phase phase ==> not (reject_empty_fin phase)) /\
+      (if reject_empty_fin phase then Done
+       else finish_doq_phase (fragment_phase phase 0ul 0uy 0uy) hi lo) ==
+        finish_doq_phase phase hi lo) =
+  match phase with
+  | ReadingMessage _ _ -> ()
+  | _ -> ()
+
 let lemma_fragment_preserves_valid_phase
   (phase:stream_phase{valid_phase phase}) (len:U32.t) (first second:U8.t)
   : Lemma (valid_phase (fragment_phase phase len first second)) = ()
@@ -147,6 +173,9 @@ let fragment_copy_plan (phase:stream_phase) (len:U32.t) (first second:U8.t)
           count = bounded_copy_len len (remaining_message expected current) }
       else empty
   | _ -> empty
+
+let lemma_empty_fragment_copies_nothing (phase:stream_phase)
+  : Lemma ((fragment_copy_plan phase 0ul 0uy 0uy).count == 0ul) = ()
 
 (* Byte-level footprint shared by the buffer implementations. *)
 noextract

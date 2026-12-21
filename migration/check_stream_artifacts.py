@@ -30,7 +30,9 @@ SOURCES = (
     "migration/DNS.Migration.PulseStream.Tests.fst",
     "migration/c/ism_pulse_stream.h",
     "migration/c/ism_pulse_stream.c",
-    "migration/c/pulse_phase_decode.h",
+    "migration/c/pulse_phase_decode.h", "migration/c/pulse_phase_encode.h",
+    "src/concurrency/DNS.ShellBoundary.fst", "src/transport/DNS.QUIC.StreamMapping.fst",
+    "src/concurrency/DNS.ShellScheduler.fst", "src/transport/DNS.QUIC.MsQuicIngress.fst",
     "migration/c/pulse_stream_smoke.c",
     "migration/candidate.mk",
     "migration/check_stream_artifacts.py",
@@ -67,12 +69,14 @@ def check_archive(directory):
     members = subprocess.check_output(["ar", "t", str(archive)], text=True).splitlines()
     if sorted(members) != ["DNS_Migration_PulseStream.o", "ism_pulse_stream.o"]:
         raise ValueError("Unexpected Pulse archive members")
-    allowed = {"DNS_Migration_PulseStream_handle_stream_data",
-               "DNS_Migration_PulseStream_handle_stream_fin",
-               "memcpy", "memmove", "memset", "__stack_chk_fail"}
-    unexpected = undefined_symbols(archive) - allowed
+    wrappers = {"DNS_Migration_PulseStream_dispatch_authenticated_stream_data",
+                "DNS_Migration_PulseStream_dispatch_authenticated_stream_fin"}
+    symbols = undefined_symbols(archive)
+    unexpected = symbols - wrappers - {"memcpy", "memmove", "memset", "__stack_chk_fail"}
     if unexpected:
         raise ValueError("Unexpected Pulse runtime dependencies: " + str(sorted(unexpected)))
+    if not wrappers <= symbols:
+        raise ValueError("The adapter must call the extracted shell wrappers.")
 
 
 def target(cc):

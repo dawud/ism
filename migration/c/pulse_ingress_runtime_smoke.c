@@ -23,7 +23,7 @@ static bool bad_abi, fail_send;
 uint32_t __real_ism_pulse_ingress_abi_version(void);
 uint32_t __wrap_ism_pulse_ingress_abi_version(void)
 {
-  return bad_abi ? 0 : __real_ism_pulse_ingress_abi_version();
+  return bad_abi ? 1U : __real_ism_pulse_ingress_abi_version();
 }
 
 ism_pulse_result __real_ism_pulse_ingress_fragment(ism_pulse_phase, uint64_t, uint64_t,

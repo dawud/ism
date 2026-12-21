@@ -3,6 +3,21 @@ module DNS.QUIC.StreamModel.Tests
 module M = DNS.QUIC.StreamModel
 
 (* The same regressions are checked by both pinned compilers. *)
+let shell_codes =
+  assert_norm (M.shell_phase_code M.ReadingLength == 0uy);
+  assert_norm (M.shell_phase_code (M.ReadingLengthHigh 255uy) == 0uy);
+  assert_norm (M.shell_phase_code (M.ReadingMessage 65535ul 4294967295ul) == 1uy);
+  assert_norm (M.shell_phase_code (M.Processing 0ul) == 2uy);
+  assert_norm (M.shell_phase_code M.Done == 3uy);
+  assert_norm (M.shell_phase_code (M.AwaitingFin 65535ul) == 4uy)
+
+let empty_fin_compatibility =
+  let inconsistent = M.ReadingMessage 12ul 12ul in
+  assert_norm (M.reject_empty_fin inconsistent);
+  assert_norm (not (M.reject_empty_fin (M.ReadingMessage 12ul 11ul)));
+  assert_norm (M.finish_doq_phase inconsistent 0uy 0uy == M.Done);
+  assert_norm (M.finish_doq_phase (M.fragment_phase inconsistent 0ul 0uy 0uy) 0uy 0uy == M.Processing 12ul)
+
 let empty_prefix_is_idle =
   assert_norm (M.fragment_phase M.ReadingLength 0ul 99uy 99uy == M.ReadingLength)
 let split_prefix =

@@ -26,9 +26,35 @@ ensures exists* after.
 {
   let fragment = { I.msif_stream_id = id; I.msif_data = data; I.msif_len = len; I.msif_fin = fin };
   rewrite A.pts_to data input as A.pts_to fragment.I.msif_data input;
-  let phase = I.handle_authenticated_stream_fragment ctx_ptr fragment;
+  let code = I.dispatch_authenticated_stream_fragment ctx_ptr fragment;
   rewrite A.pts_to fragment.I.msif_data input as A.pts_to data input;
-  phase
+  let state = !ctx_ptr;
+  assert (pure (code == M.shell_phase_code state.P.sc_phase));
+  state.P.sc_phase
+}
+
+fn dispatch_empty_fin (ctx_ptr:R.ref P.stream_context) (id:U64.t)
+  (data:A.array U8.t)
+  (#ctx:G.erased P.stream_context) (#before #input:G.erased (S.seq U8.t))
+requires R.pts_to ctx_ptr ctx ** A.pts_to ctx.P.sc_buf before ** A.pts_to data input
+requires pure (ctx.P.sc_id == id /\ 65535 <= S.length before)
+returns code:U8.t
+ensures exists* final_state after.
+  R.pts_to ctx_ptr final_state ** A.pts_to ctx.P.sc_buf after ** A.pts_to data input **
+  pure (2 <= S.length before /\ final_state.P.sc_id == id /\ final_state.P.sc_buf == ctx.P.sc_buf /\
+    code == M.shell_phase_code (M.finish_doq_phase ctx.P.sc_phase (S.index before 0) (S.index before 1)) /\
+    S.length after == S.length before /\
+    (forall (i:nat). i < S.length after ==> S.index after i == S.index before i))
+{
+  let state = !ctx_ptr;
+  M.lemma_shell_fin_matches_separate state.P.sc_phase (S.index before 0) (S.index before 1);
+  M.lemma_empty_fragment_copies_nothing state.P.sc_phase;
+  if (I.reject_empty_fin state.P.sc_phase) {
+    I.shell_phase_code M.Done
+  } else {
+    let phase = deliver ctx_ptr id data 0ul true;
+    I.shell_phase_code phase
+  }
 }
 
 fn split_prefix_and_combined_fin ()
@@ -45,15 +71,17 @@ ensures emp
   let p0 = deliver context 7uL high 1ul false;
   assert (pure (p0 == M.ReadingLengthHigh 0uy));
   let p1 = deliver context 7uL rest 13ul true;
+  assert (pure (p1 == M.Processing 12ul));
   let hi = message.(0sz);
   let lo = message.(1sz);
+  assert (pure (hi == 0uy /\ lo == 0uy));
   let last = message.(11sz);
   let tail = message.(12sz);
+  assert (pure (last == 0xa5uy /\ tail == 0xffuy));
   let source = rest.(12sz);
   let other = !unrelated;
   let state = !context;
-  assert (pure (p1 == M.Processing 12ul /\ hi == 0uy /\ lo == 0uy /\
-    last == 0xa5uy /\ tail == 0xffuy /\ source == 0xa5uy /\ other == 42ul /\
+  assert (pure (source == 0xa5uy /\ other == 42ul /\
     state.P.sc_id == 7uL /\ state.P.sc_buf == message));
   ()
 }

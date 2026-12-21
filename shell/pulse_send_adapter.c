@@ -2,6 +2,9 @@
 #include "pulse_table_adapter.h"
 #include "pulse_stream_adapter.h"
 #include "pulse_response_ranges.h"
+#if defined(ISM_USE_PULSE_GUARDED_INGRESS) && ISM_USE_PULSE_GUARDED_INGRESS
+#include "ism_pulse_ingress.h"
+#endif
 
 bool ism_pulse_shell_send_locked(const ism_shell_connection *conn, uint64_t id)
 {
@@ -97,6 +100,7 @@ bool ism_pulse_shell_send_check_input(ism_shell_connection *conn, uint8_t *input
 {
   ism_pulse_table wire;
   return ism_pulse_send_abi_version() == ISM_PULSE_SEND_ABI_VERSION &&
+    ism_pulse_ingress_abi_version() == ISM_PULSE_INGRESS_ABI_VERSION &&
     correspondence(conn, &wire) &&
     ism_response_disjoint(conn, sizeof *conn, input, capacity) &&
     ism_pulse_send_check_input(conn->send_session, input, capacity) == ISM_PULSE_SEND_ACCEPTED;
@@ -107,25 +111,19 @@ uint8_t ism_pulse_shell_send_ingress(ism_shell_connection *conn, uint64_t id,
 {
   ism_pulse_table wire;
   if (ism_pulse_shell_send_locked(conn, id) || len > capacity ||
+      ism_pulse_ingress_abi_version() != ISM_PULSE_INGRESS_ABI_VERSION ||
       ism_pulse_send_abi_version() != ISM_PULSE_SEND_ABI_VERSION || !correspondence(conn, &wire) ||
       (len != 0 && !ism_pulse_shell_send_check_input(conn, input, capacity))) return 3U;
   ism_stream_context *target = ism_pulse_shell_send_open(conn, id);
   if (target == NULL) return 3U;
   /* Preserve both state copies when the compatibility guard rejects an inconsistent empty FIN. */
-  if (fin && len == 0 && target->sc_phase.tag == ISM_STREAM_BODY &&
-      target->sc_phase.case_ReadingMessage.fst == target->sc_phase.case_ReadingMessage.snd) return 3U;
+  if (fin && len == 0 && ism_pulse_ingress_reject_empty_fin(ism_pulse_phase_to_wire(target->sc_phase)))
+    return ISM_PULSE_CODE_DONE;
   ism_pulse_phase phase;
   if (ism_pulse_send_ingress(conn->send_session, id, input, capacity, len, fin, &phase) != ISM_PULSE_SEND_ACCEPTED)
     return 3U;
   target->sc_phase = ism_pulse_phase_from_wire(phase);
-  switch (phase.tag) {
-    case ISM_PULSE_LENGTH:
-    case ISM_PULSE_LENGTH_HIGH: return 0U;
-    case ISM_PULSE_BODY: return 1U;
-    case ISM_PULSE_AWAITING_FIN: return 4U;
-    case ISM_PULSE_PROCESSING: return 2U;
-    default: return 3U;
-  }
+  return ism_pulse_ingress_phase_code(phase);
 }
 #endif
 

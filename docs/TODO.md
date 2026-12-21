@@ -214,9 +214,9 @@ C/MsQuic shell. Rust is not on this migration's critical path.
   - [x] Check the linked Pulse parser and the available callback stack in the x86-64 Linux MsQuic loopback server.
     Test resource failure, retry, and concurrent access to the single workspace. See DR-0052.
   - [ ] Check the final server binary and the available stack on each deployment target after parser integration.
-  - [ ] Port remaining ingress wrappers,
-    worker/shell/parser buffers and sequential cache; resolve every remaining
-    inventory disposition.
+  - [x] Port shell data, FIN, and combined fragment results to Pulse. Prove agreement with the stable shell codes. See DR-0053.
+  - [ ] Port the remaining scheduler operations, worker, shell, and parser buffers, and sequential cache.
+    Review all remaining entries in the migration inventory.
 - [ ] **M5: Stable promotion.** Pass full verification, EverParse, extraction,
   C compile/link, and all MsQuic smoke gates on a clean candidate build. Review
   contract/TCB/warning/resource changes, update stable build pins and docs

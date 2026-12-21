@@ -7,10 +7,19 @@ See [the integration review](PULSE_INGRESS_INTEGRATION.md) for the selected runt
 
 ## Interface and representation
 
-`migration/c/ism_pulse_ingress.h` declares `ism_pulse_ingress_fragment` and ABI version 1.
+DR-0053 requires ingress ABI version 2. The header `migration/c/ism_pulse_ingress.h` declares `ism_pulse_ingress_fragment`.
 The function accepts a neutral phase, context ID, fragment ID, message array, input array, capacities, fragment length, and FIN.
 It returns the neutral phase and shell result code by value.
-It reuses the phase/result records from stream ABI version 1 without changing that interface.
+It reuses the phase and result records from stream ABI version 1.
+The Pulse wrapper `dispatch_authenticated_stream_fragment` returns the shared model code for the updated phase.
+
+Version 2 adds two functions that read a neutral phase by value.
+
+- `ism_pulse_ingress_phase_code` returns the shell code. A decoding failure returns code 3.
+- `ism_pulse_ingress_reject_empty_fin` returns 1 for a body phase with equal counters or a decoding failure. Otherwise it returns 0.
+
+The shell applies the guard only to empty FIN. The raw fragment function still processes data first.
+Rebuild the combined and guarded lanes with the version 2 archive.
 
 The reviewed target is native Linux x86_64.
 Capacities use `size_t`, IDs use `uint64_t`, and fragment length uses `uint32_t`.
@@ -116,5 +125,5 @@ make pulse-ingress-differential-check
 
 Candidate files use `dist/<candidate-lane>/pulse-ingress/`.
 Stable comparison files use `dist/pulse-ingress-differential-v2026.09.13/`.
-The standalone interface and toolchain pins remain unchanged.
+The toolchain pins remain unchanged.
 Remaining M4 ports and M5 promotion remain open.

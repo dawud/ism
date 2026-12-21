@@ -714,6 +714,18 @@ class HandoffTests(unittest.TestCase):
     def test_all_pulse_entry_points_pass(self):
         check_selection({"ism_pulse_ingress_data", "ism_pulse_ingress_fin", "memset"})
 
+    def test_stream_archive_requires_dispatch_wrappers(self):
+        members = "DNS_Migration_PulseStream.o\nism_pulse_stream.o\n"
+        wrappers = {"DNS_Migration_PulseStream_dispatch_authenticated_stream_data",
+                    "DNS_Migration_PulseStream_dispatch_authenticated_stream_fin"}
+        with patch("check_stream_artifacts.subprocess.check_output", return_value=members):
+            for missing in wrappers:
+                with patch("check_stream_artifacts.undefined_symbols", return_value=wrappers - {missing}):
+                    with self.assertRaisesRegex(ValueError, "shell wrappers"):
+                        check_archive(self.output)
+            with patch("check_stream_artifacts.undefined_symbols", return_value=wrappers):
+                check_archive(self.output)
+
     def test_unexpected_archive_member_fails(self):
         with patch("check_stream_artifacts.subprocess.check_output", return_value="mock_runtime.o\n"):
             with self.assertRaisesRegex(ValueError, "archive members"):
@@ -1038,11 +1050,14 @@ class SendHandoffTests(unittest.TestCase):
         send_checks.check_selection(*selected)
         guarded = [group.copy() for group in selected]
         guarded[0].add("ism_pulse_shell_send_ingress")
-        guarded[1] |= {"ism_pulse_send_ingress", "ism_pulse_send_check_input"}
+        guarded[1] |= {"ism_pulse_send_ingress", "ism_pulse_send_check_input", "ism_pulse_ingress_abi_version",
+                       "ism_pulse_ingress_phase_code", "ism_pulse_ingress_reject_empty_fin"}
         guarded[3].add("ism_pulse_shell_send_check_input")
         send_checks.check_selection(*guarded, guarded=True)
         for index, name in ((0, "ism_pulse_shell_send_ingress"), (1, "ism_pulse_send_ingress"),
-                            (1, "ism_pulse_send_check_input"), (3, "ism_pulse_shell_send_check_input")):
+                            (1, "ism_pulse_send_check_input"), (1, "ism_pulse_ingress_abi_version"),
+                            (1, "ism_pulse_ingress_phase_code"), (1, "ism_pulse_ingress_reject_empty_fin"),
+                            (3, "ism_pulse_shell_send_check_input")):
             wrong = [group.copy() for group in guarded]
             wrong[index].remove(name)
             with self.assertRaisesRegex(ValueError, "incomplete"):
@@ -1293,14 +1308,18 @@ class IngressHandoffTests(unittest.TestCase):
         members = "DNS_Migration_PulseIngress.o\nism_pulse_ingress.o\n"
         exports = "\n".join("0000 T " + name for name in ingress_checks.EXPORTS)
         with patch("check_ingress_artifacts.subprocess.check_output", side_effect=[members, exports]), \
-                patch("check_stream_artifacts.undefined_symbols", return_value={
-                    "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment", "memcpy"}):
+                patch("check_stream_artifacts.undefined_symbols", return_value=ingress_checks.WRAPPERS | {"memcpy"}):
             ingress_checks.check_archive(self.output)
+        for missing in ingress_checks.WRAPPERS:
+            with patch("check_ingress_artifacts.subprocess.check_output", side_effect=[members, exports]), \
+                    patch("check_stream_artifacts.undefined_symbols", return_value=ingress_checks.WRAPPERS - {missing}):
+                with self.assertRaisesRegex(ValueError, "ingress wrappers"):
+                    ingress_checks.check_archive(self.output)
 
     def test_combined_selection_requires_each_call_boundary(self):
         selected = [
             {"ism_pulse_ingress_combined", "ism_pulse_shell_send_locked"},
-            {"ism_pulse_ingress_fragment", "ism_pulse_ingress_abi_version"},
+            {"ism_pulse_ingress_fragment", "ism_pulse_ingress_abi_version", "ism_pulse_ingress_reject_empty_fin"},
             {"ism_shell_event_queue_enqueue_authenticated_stream_fragment"},
             {"ism_shell_on_authenticated_stream_fragment", "ism_msquic_adapter_prepare_ready_response"},
         ]
@@ -1326,6 +1345,9 @@ class RuntimeIndependenceTests(unittest.TestCase):
     def test_guarded_runtime_requires_both_adapters_and_input_check(self):
         required = (runtime_checks.REQUIRED - {"ism_pulse_stream_data"}) | {
             "ism_pulse_ingress_fragment", "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment",
+            "DNS_Migration_PulseIngress_dispatch_authenticated_stream_fragment",
+            "DNS_Migration_PulseIngress_reject_empty_fin", "ism_pulse_ingress_reject_empty_fin",
+            "ism_pulse_ingress_phase_code", "DNS_Migration_PulseIngress_shell_phase_code",
             "ism_pulse_shell_send_ingress", "ism_pulse_shell_send_check_input",
             "ism_pulse_send_ingress", "ism_pulse_send_check_input", "DNS_Migration_PulseSend_ingress_while_pending"}
         runtime_checks.check_symbols(required, guarded=True)
@@ -1335,13 +1357,16 @@ class RuntimeIndependenceTests(unittest.TestCase):
 
     def test_combined_runtime_requires_wrapper_without_separate_stream(self):
         required = (runtime_checks.REQUIRED - {"ism_pulse_stream_data"}) | {
-            "ism_pulse_ingress_fragment", "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment"}
+            "ism_pulse_ingress_fragment", "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment",
+            "DNS_Migration_PulseIngress_dispatch_authenticated_stream_fragment",
+            "DNS_Migration_PulseIngress_reject_empty_fin", "ism_pulse_ingress_reject_empty_fin"}
         runtime_checks.check_symbols(required, ingress=True)
         for name in required:
             with self.assertRaisesRegex(ValueError, "missing"):
                 runtime_checks.check_symbols(required - {name}, ingress=True)
         for name in ("ism_pulse_stream_data", "ism_pulse_stream_fin",
-                     "DNS_Migration_PulseStream_handle_stream_data"):
+                     "DNS_Migration_PulseStream_handle_stream_data",
+                     "DNS_Migration_PulseStream_dispatch_authenticated_stream_data"):
             with self.assertRaisesRegex(ValueError, "separate stream"):
                 runtime_checks.check_symbols(required | {name}, ingress=True)
 
@@ -1361,10 +1386,12 @@ class RuntimeIndependenceTests(unittest.TestCase):
                 runtime_checks.check_dependencies(content)
 
     def test_runtime_requires_actual_boundaries(self):
-        runtime_checks.check_symbols(runtime_checks.REQUIRED)
-        for missing in runtime_checks.REQUIRED:
+        required = runtime_checks.REQUIRED | {"DNS_Migration_PulseStream_dispatch_authenticated_stream_data",
+                                              "DNS_Migration_PulseStream_dispatch_authenticated_stream_fin"}
+        runtime_checks.check_symbols(required)
+        for missing in required:
             with self.assertRaisesRegex(ValueError, "missing"):
-                runtime_checks.check_symbols(runtime_checks.REQUIRED - {missing})
+                runtime_checks.check_symbols(required - {missing})
 
     def test_linked_legacy_objects_fail(self):
         for prefix in runtime_checks.FORBIDDEN:

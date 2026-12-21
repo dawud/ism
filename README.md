@@ -62,6 +62,8 @@ The proof preserves the pending response, reserved context, send identity, and e
 DR-0042 adds checked extraction and send ABI version 2 for this operation.
 DR-0043 selects guarded ingress in a seventh opt-in lane.
 Send ABI version 3 adds an input check before receive copies.
+DR-0053 moves shell result codes and the empty FIN guard into the shared F* model.
+The combined and guarded lanes require [ingress ABI version 2](docs/PULSE_INGRESS_C_ABI.md).
 The C adapters and live/session mapping remain trusted.
 See [the guarded ingress integration review](docs/PULSE_GUARDED_INGRESS_INTEGRATION.md) for the pending-state compatibility exception.
 

@@ -1,6 +1,7 @@
 #include "ism_pulse_send.h"
 #include "DNS_Migration_PulseSend.h"
 #include "pulse_phase_decode.h"
+#include "pulse_phase_encode.h"
 #include "pulse_response_ranges.h"
 #include <stdlib.h>
 
@@ -187,36 +188,6 @@ uint32_t ism_pulse_send_check_input(ism_pulse_send_session *s, uint8_t *input, s
   return separate_from_session(s, input, capacity) ? ISM_PULSE_SEND_ACCEPTED : ISM_PULSE_SEND_INVALID;
 }
 
-static ism_pulse_phase encode_phase(DNS_QUIC_StreamModel_stream_phase phase)
-{
-  ism_pulse_phase out = {.tag = ISM_PULSE_DONE};
-  switch (phase.tag) {
-    case DNS_QUIC_StreamModel_ReadingLength:
-      out.tag = ISM_PULSE_LENGTH;
-      break;
-    case DNS_QUIC_StreamModel_ReadingLengthHigh:
-      out.tag = ISM_PULSE_LENGTH_HIGH;
-      out.high = phase.case_ReadingLengthHigh;
-      break;
-    case DNS_QUIC_StreamModel_ReadingMessage:
-      out.tag = ISM_PULSE_BODY;
-      out.expected = phase.case_ReadingMessage.expected;
-      out.current = phase.case_ReadingMessage.current;
-      break;
-    case DNS_QUIC_StreamModel_AwaitingFin:
-      out.tag = ISM_PULSE_AWAITING_FIN;
-      out.expected = phase.case_AwaitingFin;
-      break;
-    case DNS_QUIC_StreamModel_Processing:
-      out.tag = ISM_PULSE_PROCESSING;
-      out.expected = phase.case_Processing;
-      break;
-    default:
-      break;
-  }
-  return out;
-}
-
 uint32_t ism_pulse_send_ingress(ism_pulse_send_session *s, uint64_t id,
                               uint8_t *input, size_t input_capacity, uint32_t len,
                               uint8_t fin, ism_pulse_phase *out)
@@ -243,7 +214,7 @@ uint32_t ism_pulse_send_ingress(ism_pulse_send_session *s, uint64_t id,
     DNS_Migration_PulseSend_ingress_while_pending(s->control, &s->conn, target, target->sc_buf, fragment);
   if (result.tag == FStar_Pervasives_Native_None) return ISM_PULSE_SEND_REJECTED;
   uint32_t physical = (uint32_t)(target - s->contexts);
-  s->metadata.slots[physical].phase = encode_phase(result.v);
+  s->metadata.slots[physical].phase = ism_pulse_encode_phase(result.v);
   *out = s->metadata.slots[physical].phase;
   return ISM_PULSE_SEND_ACCEPTED;
 }

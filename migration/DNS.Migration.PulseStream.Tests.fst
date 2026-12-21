@@ -9,6 +9,40 @@ module U64 = FStar.UInt64
 
 (* These call the real imperative operations over locally owned arrays and a
    context reference. Stack syntax supplies ownership; no raw alloc assumptions. *)
+fn dispatch_body_and_fin ()
+requires emp
+ensures emp
+{
+  let mut message = [| 0uy; 65535sz |];
+  let mut rest = [| 0xa5uy; 1sz |];
+  let mut context = { P.sc_id = 7uL; P.sc_phase = M.ReadingMessage 12ul 11ul; P.sc_buf = message };
+  let waiting = P.dispatch_authenticated_stream_data context 7uL rest 1ul;
+  let full = !context;
+  assert (pure (full.P.sc_phase == M.AwaitingFin 12ul));
+  assert (pure (waiting == 4uy));
+  let ready = P.dispatch_authenticated_stream_fin context;
+  let final_state = !context;
+  assert (pure (final_state.P.sc_phase == M.Processing 12ul /\ ready == 2uy));
+  let source = rest.(0sz);
+  let last = message.(11sz);
+  let tail = message.(12sz);
+  assert (pure (final_state.P.sc_id == 7uL /\ final_state.P.sc_buf == message));
+  assert (pure (source == 0xa5uy /\ last == source /\ tail == 0uy));
+  ()
+}
+
+[@@expect_failure [19]]
+fn dispatch_wrong_id ()
+requires emp
+ensures emp
+{
+  let mut message = [| 0uy; 65535sz |];
+  let mut input = [| 0uy; 1sz |];
+  let mut context = { P.sc_id = 7uL; P.sc_phase = M.ReadingLength; P.sc_buf = message };
+  let _ = P.dispatch_authenticated_stream_data context 8uL input 1ul;
+  ()
+}
+
 fn split_prefix_bytes_and_fin ()
 requires emp
 ensures emp

@@ -1,6 +1,7 @@
 #include "ism_pulse_stream.h"
 #include "DNS_Migration_PulseStream.h"
 #include "pulse_phase_decode.h"
+#include "pulse_phase_encode.h"
 
 #include <stdbool.h>
 
@@ -20,41 +21,6 @@ uint32_t ism_pulse_stream_abi_version(void)
 static ism_pulse_result rejected(void)
 {
   return (ism_pulse_result){ .phase = { .tag = ISM_PULSE_DONE }, .code = ISM_PULSE_CODE_DONE };
-}
-
-static ism_pulse_result encode(DNS_QUIC_StreamModel_stream_phase in)
-{
-  ism_pulse_result out = rejected();
-  switch (in.tag) {
-    case DNS_QUIC_StreamModel_ReadingLength:
-      out.phase.tag = ISM_PULSE_LENGTH;
-      out.code = 0U;
-      break;
-    case DNS_QUIC_StreamModel_ReadingLengthHigh:
-      out.phase.tag = ISM_PULSE_LENGTH_HIGH;
-      out.phase.high = in.case_ReadingLengthHigh;
-      out.code = 0U;
-      break;
-    case DNS_QUIC_StreamModel_ReadingMessage:
-      out.phase.tag = ISM_PULSE_BODY;
-      out.phase.expected = in.case_ReadingMessage.expected;
-      out.phase.current = in.case_ReadingMessage.current;
-      out.code = 1U;
-      break;
-    case DNS_QUIC_StreamModel_AwaitingFin:
-      out.phase.tag = ISM_PULSE_AWAITING_FIN;
-      out.phase.expected = in.case_AwaitingFin;
-      out.code = 4U;
-      break;
-    case DNS_QUIC_StreamModel_Processing:
-      out.phase.tag = ISM_PULSE_PROCESSING;
-      out.phase.expected = in.case_Processing;
-      out.code = 2U;
-      break;
-    default:
-      break;
-  }
-  return out;
 }
 
 static bool range_ok(const void *p, size_t n)
@@ -89,7 +55,8 @@ ism_pulse_result ism_pulse_stream_data(
   DNS_Migration_PulseStream_stream_context context = {
     .sc_id = stream_id, .sc_phase = decoded, .sc_buf = message
   };
-  return encode(DNS_Migration_PulseStream_handle_stream_data(&context, input, len));
+  uint8_t code = DNS_Migration_PulseStream_dispatch_authenticated_stream_data(&context, stream_id, input, len);
+  return (ism_pulse_result){ .phase = ism_pulse_encode_phase(context.sc_phase), .code = code };
 }
 
 ism_pulse_result ism_pulse_stream_fin(
@@ -102,5 +69,6 @@ ism_pulse_result ism_pulse_stream_fin(
   DNS_Migration_PulseStream_stream_context context = {
     .sc_id = stream_id, .sc_phase = decoded, .sc_buf = message
   };
-  return encode(DNS_Migration_PulseStream_handle_stream_fin(&context));
+  uint8_t code = DNS_Migration_PulseStream_dispatch_authenticated_stream_fin(&context);
+  return (ism_pulse_result){ .phase = ism_pulse_encode_phase(context.sc_phase), .code = code };
 }

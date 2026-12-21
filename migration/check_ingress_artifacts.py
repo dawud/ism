@@ -12,7 +12,9 @@ SOURCES = (
     "migration/toolchain.lock", "migration/check_toolchain.py",
     "migration/check_stream_artifacts.py", "migration/check_ingress_artifacts.py",
     "src/transport/DNS.QUIC.StreamModel.fst", "src/transport/DNS.QUIC.StreamModel.Tests.fst",
-    "src/transport/DNS.QUIC.MsQuicIngress.fst",
+    "src/transport/DNS.QUIC.MsQuicIngress.fst", "src/transport/DNS.QUIC.StreamMapping.fst",
+    "src/concurrency/DNS.ShellBoundary.fst", "src/concurrency/DNS.ShellScheduler.fst",
+    "migration/c/pulse_phase_encode.h",
     "migration/DNS.Migration.PulseStream.fst", "migration/DNS.Migration.PulseStream.Tests.fst",
     "migration/DNS.Migration.PulseIngress.fst", "migration/DNS.Migration.PulseIngress.Tests.fst",
     "migration/c/ism_pulse_stream.h", "migration/c/pulse_phase_decode.h",
@@ -28,8 +30,11 @@ SOURCES = (
 PRODUCTS = ("DNS_Migration_PulseIngress.c", "DNS_Migration_PulseIngress.h",
             "DNS_Migration_PulseIngress.o", "ism_pulse_ingress.o", "libism_pulse_ingress.a")
 MANIFEST = "ingress-manifest.json"
-EXPORTS = {"DNS_Migration_PulseIngress_handle_authenticated_stream_fragment",
-           "ism_pulse_ingress_fragment", "ism_pulse_ingress_abi_version"}
+WRAPPERS = {"DNS_Migration_PulseIngress_dispatch_authenticated_stream_fragment",
+            "DNS_Migration_PulseIngress_shell_phase_code", "DNS_Migration_PulseIngress_reject_empty_fin"}
+EXPORTS = WRAPPERS | {"DNS_Migration_PulseIngress_handle_authenticated_stream_fragment",
+                      "ism_pulse_ingress_fragment", "ism_pulse_ingress_abi_version",
+                      "ism_pulse_ingress_phase_code", "ism_pulse_ingress_reject_empty_fin"}
 
 
 def check_archive(directory):
@@ -37,15 +42,16 @@ def check_archive(directory):
     members = subprocess.check_output(["ar", "t", str(archive)], text=True).splitlines()
     if sorted(members) != ["DNS_Migration_PulseIngress.o", "ism_pulse_ingress.o"]:
         raise ValueError("Unexpected ingress archive members.")
-    allowed = {"DNS_Migration_PulseIngress_handle_authenticated_stream_fragment",
-               "memcpy", "memmove", "memset", "__stack_chk_fail"}
-    unexpected = shared.undefined_symbols(archive) - allowed
+    symbols = shared.undefined_symbols(archive)
+    unexpected = symbols - WRAPPERS - {"memcpy", "memmove", "memset", "__stack_chk_fail"}
     if unexpected:
         raise ValueError("Unexpected ingress runtime dependencies: " + str(sorted(unexpected)))
     output = subprocess.check_output(["nm", "-g", "--defined-only", str(archive)], text=True)
     exported = {line.split()[-1] for line in output.splitlines() if len(line.split()) == 3}
     if exported != EXPORTS:
         raise ValueError("Unexpected ingress exports.")
+    if not WRAPPERS <= symbols:
+        raise ValueError("The adapter must call the extracted ingress wrappers.")
 
 
 def options():
@@ -55,7 +61,8 @@ def options():
 def check_selection(shell, adapter, runtime, queue):
     requirements = (
         (shell, {"ism_pulse_ingress_combined", "ism_pulse_shell_send_locked"}),
-        (adapter, {"ism_pulse_ingress_fragment", "ism_pulse_ingress_abi_version"}),
+        (adapter, {"ism_pulse_ingress_fragment", "ism_pulse_ingress_abi_version",
+                   "ism_pulse_ingress_reject_empty_fin"}),
         (runtime, {"ism_shell_event_queue_enqueue_authenticated_stream_fragment"}),
         (queue, {"ism_shell_on_authenticated_stream_fragment", "ism_msquic_adapter_prepare_ready_response"}),
     )

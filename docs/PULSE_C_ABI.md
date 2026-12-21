@@ -31,8 +31,9 @@ The actual selected receive path is:
 ```text
 MsQuic callback → copy into runtime-owned ingress_buffer → queue + synchronous dispatch
   → C shell → stable-layout marshaler → neutral C ABI → candidate-layout marshaler
-  → extracted Pulse handle_stream_data
-FIN event → queue + dispatch → same C boundary → extracted Pulse handle_stream_fin
+  → dispatch_authenticated_stream_data → handle_stream_data
+FIN event → queue + dispatch → same C boundary
+  → dispatch_authenticated_stream_fin → handle_stream_fin
 ```
 
 The queue must be empty before copying into the reusable ingress buffer. The
@@ -64,6 +65,12 @@ The candidate's generated enum values differ from the stable ones. Both
 marshalers switch on named constructors; neither casts raw generated unions
 or assumes enum equivalence. The shell checks the runtime ABI version before
 calling and updates only `sc_phase`. `sc_id` and `sc_buf` remain unchanged.
+
+DR-0053 moves the code calculation into the Pulse dispatch wrappers.
+Each wrapper returns the shared model code for the phase in the updated context.
+The stable proof covers all six phase constructors. Both shell data entry points use the same Pulse wrapper.
+The caller must supply a matching stream ID for data. C still compares the IDs and converts phase records.
+The stream, ingress, and send adapters share the trusted encoder in `migration/c/pulse_phase_encode.h`.
 
 ## Ownership, lifetime and rejection
 

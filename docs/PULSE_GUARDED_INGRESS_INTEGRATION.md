@@ -50,7 +50,11 @@ Zero-length fragments use the existing local empty-input treatment and perform n
 
 Raw combined ingress can advance an inconsistent body state when its current count equals its expected count.
 The runtime continues to reject an empty FIN for that state.
-While pending, the guard returns error code 3 before the generated call and preserves both phase copies and all bytes.
+DR-0053 requires ingress ABI version 2 and send ABI version 3.
+The shell requires both versions before it copies pending input or calls guarded ingress.
+It uses the shared F* guard for empty FIN. After guarded ingress succeeds, the shell returns the code for the updated phase.
+When the guard rejects an empty FIN during a pending send, the shell returns code 3 before it calls guarded ingress.
+Both phase copies and all bytes stay unchanged.
 The idle path retains the earlier transition to Done.
 This is an explicit state difference for inconsistent inputs, while the error result and byte effects agree.
 No full phase-equivalence claim covers that case.
@@ -71,13 +75,14 @@ The dedicated test observes real ABI calls with linker wrappers.
 It uses a fake send callback and injects ABI-version and input-check failures.
 It checks fragmented input, deferred responses, completion/drop, replay, compaction, reopen, descriptor rejection, and phase mismatches.
 It compares phase and message bytes with standalone combined ingress on separate storage.
-It separately checks the inconsistent empty-FIN exception.
+Its 133 comparisons include the inconsistent empty FIN case and rejection of ingress ABI version 1 during a pending send.
 The earlier callback fixture also observes guarded ingress in this lane.
 
 CI requires all seven lanes, including differential, callback, dependency, and live MsQuic checks.
 Tests do not prove C ownership, callback synchronization, authentication, allocation liveness, or transport quiescence.
-The C adapters, descriptor checks, phase mapping, truthful capacities, and external callback obligations remain trusted.
-No F* proof, admission, or assumption changes in this task.
+The proof covers the model code and guard. C still selects the guard and converts the phase records.
+The adapters, descriptor validation, truthful capacities, and external callback obligations remain trusted.
+DR-0053 strengthens the F* contracts without new admissions or assumptions.
 
 ## Commands
 

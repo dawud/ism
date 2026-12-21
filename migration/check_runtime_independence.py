@@ -25,16 +25,23 @@ def check_dependencies(text):
 def check_symbols(symbols, ingress=False, guarded=False):
     if any(name.startswith(FORBIDDEN) for name in symbols):
         raise ValueError("A legacy dependency entered the runtime build.")
-    required = REQUIRED
+    required = REQUIRED.copy()
     if ingress or guarded:
         required = (REQUIRED - {"ism_pulse_stream_data"}) | {
-            "ism_pulse_ingress_fragment", "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment"}
+            "ism_pulse_ingress_fragment", "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment",
+            "DNS_Migration_PulseIngress_dispatch_authenticated_stream_fragment",
+            "DNS_Migration_PulseIngress_reject_empty_fin", "ism_pulse_ingress_reject_empty_fin"}
         if {"ism_pulse_stream_data", "ism_pulse_stream_fin"} & symbols or \
-                any(name.startswith("DNS_Migration_PulseStream_handle_") for name in symbols):
+                any(name.startswith(("DNS_Migration_PulseStream_handle_", "DNS_Migration_PulseStream_dispatch_"))
+                    for name in symbols):
             raise ValueError("The combined runtime includes a separate stream implementation.")
+    else:
+        required |= {"DNS_Migration_PulseStream_dispatch_authenticated_stream_data",
+                     "DNS_Migration_PulseStream_dispatch_authenticated_stream_fin"}
     if guarded:
         required |= {"ism_pulse_shell_send_ingress", "ism_pulse_shell_send_check_input",
                      "ism_pulse_send_ingress", "ism_pulse_send_check_input",
+                     "ism_pulse_ingress_phase_code", "DNS_Migration_PulseIngress_shell_phase_code",
                      "DNS_Migration_PulseSend_ingress_while_pending"}
     if not required <= symbols:
         raise ValueError("A required runtime symbol is missing.")

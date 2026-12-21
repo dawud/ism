@@ -89,6 +89,10 @@ static ism_pulse_result oracle(ism_pulse_phase p, uint32_t len, uint8_t fin)
   ism_pulse_result result = oracle_encode(oracle_call(&context, fragment));
   CHECK(context.sc_id == UINT64_MAX && context.sc_buf == reference + 1);
   CHECK(equal_result(result, oracle_encode(context.sc_phase)));
+#if defined(ISM_INGRESS_LEGACY_TEST)
+  CHECK(result.code == DNS_ShellBoundary_shell_phase_code(context.sc_phase));
+  CHECK(ism_pulse_ingress_phase_code(p) == DNS_ShellBoundary_shell_phase_code(decoded));
+#endif
   return result;
 }
 #endif
@@ -102,6 +106,9 @@ static ism_pulse_result run(ism_pulse_phase phase, uint32_t len, uint8_t fin)
     storage + 1, CAP, input, sizeof input, len, fin);
   CHECK(memcmp(input, saved_input, sizeof input) == 0);
   CHECK(storage[0] == reference[0] && storage[CAP + 1U] == reference[CAP + 1U]);
+  CHECK(ism_pulse_ingress_phase_code(result.phase) == result.code);
+  CHECK(ism_pulse_ingress_reject_empty_fin(phase) ==
+        (phase.tag == ISM_PULSE_BODY && phase.current == phase.expected));
 #if defined(ISM_INGRESS_DIRECT_TEST) || defined(ISM_INGRESS_LEGACY_TEST)
   CHECK(equal_result(result, oracle(phase, len, fin)));
   CHECK(memcmp(reference, storage, sizeof storage) == 0);
@@ -233,9 +240,11 @@ static void rejected_descriptors(void)
     REJECT(initial, 7, (uint8_t *)(uintptr_t)(UINTPTR_MAX - 1U), CAP, input, sizeof input, 14, fin);
     REJECT(initial, 7, storage + 1, CAP, (uint8_t *)(uintptr_t)(UINTPTR_MAX - 1U), 14, 14, fin);
     ism_pulse_phase invalid = { .tag = 99 };
+    CHECK(ism_pulse_ingress_phase_code(invalid) == 3 && ism_pulse_ingress_reject_empty_fin(invalid));
     REJECT(invalid, 7, storage + 1, CAP, input, sizeof input, 14, fin);
     for (uint8_t tag = ISM_PULSE_BODY; tag <= ISM_PULSE_PROCESSING; ++tag) {
       invalid = (ism_pulse_phase){ .tag = tag, .expected = 65536 };
+      CHECK(ism_pulse_ingress_phase_code(invalid) == 3 && ism_pulse_ingress_reject_empty_fin(invalid));
       REJECT(invalid, 7, storage + 1, CAP, input, sizeof input, 14, fin);
     }
   }
@@ -261,7 +270,7 @@ static void rejected_descriptors(void)
 
 int main(void)
 {
-  CHECK(ism_pulse_ingress_abi_version() == ISM_PULSE_INGRESS_ABI_VERSION);
+  CHECK(ISM_PULSE_INGRESS_ABI_VERSION == 2U && ism_pulse_ingress_abi_version() == ISM_PULSE_INGRESS_ABI_VERSION);
   scenarios();
   matrix();
   rejected_descriptors();

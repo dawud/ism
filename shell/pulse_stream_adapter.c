@@ -118,11 +118,9 @@ uint8_t ism_pulse_ingress_combined(ism_stream_context *stream, uint64_t stream_i
   if (stream == NULL || (len != 0 && !ism_response_disjoint(stream, sizeof *stream, data, capacity)))
     return 3U;
   if (ism_pulse_ingress_abi_version() != ISM_PULSE_INGRESS_ABI_VERSION) return reject(stream);
-  /* Keep the earlier FIN rejection for an inconsistent body state. */
-  if (fin && len == 0 && stream->sc_phase.tag == ISM_STREAM_BODY &&
-      stream->sc_phase.case_ReadingMessage.fst == stream->sc_phase.case_ReadingMessage.snd)
-    return reject(stream);
-  ism_pulse_result result = ism_pulse_ingress_fragment(ism_pulse_phase_to_wire(stream->sc_phase),
+  ism_pulse_phase phase = ism_pulse_phase_to_wire(stream->sc_phase);
+  if (fin && len == 0 && ism_pulse_ingress_reject_empty_fin(phase)) return reject(stream);
+  ism_pulse_result result = ism_pulse_ingress_fragment(phase,
     stream->sc_id, stream_id, stream->sc_buf, ISM_SHELL_STREAM_BUFFER_SIZE, data, capacity, len, fin);
   stream->sc_phase = ism_pulse_phase_from_wire(result.phase);
   return result.code;

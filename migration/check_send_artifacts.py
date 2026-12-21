@@ -25,7 +25,8 @@ SOURCES = (
     "migration/DNS.Migration.PulseSend.Identity.Tests.fst",
     "migration/DNS.Migration.PulseSend.Ingress.Tests.fst",
     "migration/c/ism_pulse_stream.h", "migration/c/ism_pulse_table.h",
-    "migration/c/pulse_phase_decode.h", "migration/c/pulse_response_ranges.h",
+    "migration/c/pulse_phase_decode.h", "migration/c/pulse_phase_encode.h",
+    "migration/c/pulse_response_ranges.h", "migration/c/ism_pulse_ingress.h",
     "migration/c/ism_pulse_send.h", "migration/c/ism_pulse_send.c",
     "migration/c/pulse_send_smoke.c", "migration/c/pulse_send_abi_smoke.c",
     "migration/c/pulse_send_ingress_smoke.c",
@@ -86,7 +87,8 @@ def check_selection(shell, adapter, transport, runtime, queue, guarded=False):
         raise ValueError("Runtime selection must exclude guarded ingress until integration review.")
     if guarded:
         if not {"ism_pulse_shell_send_ingress"} <= shell or \
-                not {"ism_pulse_send_ingress", "ism_pulse_send_check_input"} <= adapter or \
+                not {"ism_pulse_send_ingress", "ism_pulse_send_check_input", "ism_pulse_ingress_abi_version",
+                     "ism_pulse_ingress_phase_code", "ism_pulse_ingress_reject_empty_fin"} <= adapter or \
                 "ism_pulse_shell_send_check_input" not in runtime:
             raise ValueError("Guarded ingress selection is incomplete.")
         if "DNS_Migration_PulseSend_ingress_while_pending" in shell | adapter | transport | runtime | queue:

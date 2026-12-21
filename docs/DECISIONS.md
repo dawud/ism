@@ -1617,3 +1617,17 @@ If the worker cannot obtain storage or establish the available stack, leave the 
 
 Check the linked parser and the library builds in the executable that runs the loopback exchange.
 The stack measurement applies to that callback. Repeat the [checks](PULSE_PARSER_RESOURCES.md#live-msquic-loopback) for each deployment executable.
+
+## DR-0053 Derive shell ingress results from the shared stream model
+
+Use the shared F* model for shell result codes and the empty FIN guard.
+The stable proofs relate all six phases to the model. The Pulse dispatch wrappers return the code for the updated phase.
+The stable contracts now specify the exact data copies and the updated context for direct and scheduled calls.
+Keep the existing caller requirements. Pulse requires separate ownership of the context, message, and input.
+
+An empty fragment can advance a body phase with equal counters before FIN. Separate FIN rejects that phase.
+Use the guard only for empty FIN in the shell. The idle path sets Done. The pending path preserves both phase copies.
+Both paths return code 3 without changing message bytes. The raw fragment operation retains its previous behavior.
+
+Require ingress ABI version 2 for the combined and guarded lanes. Keep stream ABI version 1 and send ABI version 3.
+C still converts phase records, selects the guard, and controls pending state. These operations remain trusted.

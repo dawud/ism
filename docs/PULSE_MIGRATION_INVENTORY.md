@@ -30,12 +30,12 @@ transitively on legacy code and must be checked after splitting those imports.
 | File | Gate | Contracts and limits to preserve | Migration disposition |
 | --- | --- | --- | --- |
 | `src/transport/DNS.QUIC.StreamMapping.fst` | verify+extract | Exact shared-model transitions and byte-copy footprint, FIN and zero ID, bounds, mutation footprint; body-fragmentation lemma; caller-owned 65535-byte storage | M2 ABI-preserving bridge; retained baseline and M3 differential oracle; mixed shell uses Pulse ingress/FIN |
-| `src/transport/DNS.QUIC.StreamModel.fst` | verify+extract | Heap-independent framing/FIN/ID transitions, bounded copy plan, byte-exact copy predicate, valid-phase preservation, body-fragmentation lemma | Shared by stable Low* and candidate Pulse; verified and extracted on both compilers |
-| `src/transport/DNS.QUIC.StreamModel.Tests.fst` | verify | Shared framing, FIN, terminal/invalid-state, uint32 bounds and copy-plan regressions | Verified on both compilers; not extracted |
-| `migration/DNS.Migration.PulseStream.fst` | candidate-verify+extract | Real reference/array ownership; exact shared-model ingress/FIN result, copied bytes and frame; input and context fields preserved | M2 proofs; M3 checked C extraction and explicit mixed-toolchain ingress/FIN lane |
-| `migration/DNS.Migration.PulseStream.Tests.fst` | candidate-verify | Imperative stack-owned array/context regressions: split prefix, byte copies, FIN/ID, invalid and terminal states | M2 proof tests, not Pulse runtime/C tests |
-| `migration/DNS.Migration.PulseIngress.fst` | candidate-verify+extract | Combined data and optional FIN, exact byte effects, input preservation, and separate ownership. Matching stream ID is a precondition. | M4 C archive and neutral ABI. The sixth lane selects this wrapper. Authentication remains external. |
-| `migration/DNS.Migration.PulseIngress.Tests.fst` | candidate-verify | Combined fragments, FIN ordering, malformed input, terminal states, and rejected ownership misuse. | Required candidate proof clients. No extraction. |
+| `src/transport/DNS.QUIC.StreamModel.fst` | verify+extract | Shared framing, FIN, DNS ID, copy plan, exact byte effects, and phase validity. Shell codes and empty FIN agreement. | Both compilers verify and extract the shared model. |
+| `src/transport/DNS.QUIC.StreamModel.Tests.fst` | verify | Framing, invalid and terminal phases, FIN, copy bounds, shell codes, and the empty FIN guard. | Both compilers verify these tests. |
+| `migration/DNS.Migration.PulseStream.fst` | candidate-verify+extract | Separate data and FIN dispatch. Exact phase, shell code, and copy effects. Ownership of the context and arrays. | The first five lanes select the extracted dispatch wrappers. The caller supplies a matching stream ID. |
+| `migration/DNS.Migration.PulseStream.Tests.fst` | candidate-verify | Split prefix, byte copies, FIN, invalid and terminal phases, dispatch results, and mismatched ID rejection. | Candidate proof tests only. |
+| `migration/DNS.Migration.PulseIngress.fst` | candidate-verify+extract | Combined fragment dispatch with optional FIN. Exact phase, shell code, and byte effects. Matching ID and separate ownership. | Ingress ABI version 2 exposes the shared code and guard. Authentication remains external. |
+| `migration/DNS.Migration.PulseIngress.Tests.fst` | candidate-verify | Combined dispatch, empty FIN agreement, malformed input, terminal states, and rejected ownership misuse. | Candidate proof tests only. |
 | `migration/DNS.Migration.PulseShellBoundary.fst` | candidate-verify | Original reference-based capacity counter; no real DoQ lifecycle | Retained pilot; optional Rust assessment is separate |
 | `migration/DNS.Migration.PulseShellBoundaryValue.fst` | candidate-verify+extract | Original pure value capacity counter; no real DoQ lifecycle | Retained candidate C smoke and optional Rust experiment |
 | `src/transport/DNS.QUIC.Multiplexer.fst` | verify+extract | `slots_owned`, `allocate_stream`, `close_stream`: distinct/disjoint contexts, active-slot preservation and close permutation; ID/table initialization remain caller obligations | Shared permutation lemmas; retained baseline and worker-internal read-only lookups; M4 table-enabled lane replaces shell lifecycle |
@@ -53,7 +53,7 @@ transitively on legacy code and must be checked after splitting those imports.
 | `migration/DNS.Migration.PulseSend.Reservation.Tests.fst` | candidate-verify | Unrelated close/reopen during send, reservation guards, moved cursor, duplicate-ID identity and negative context/control ownership regressions | Candidate proof-only interleaving tests; not concurrent execution or C tests |
 | `migration/DNS.Migration.PulseSend.Identity.Tests.fst` | candidate-verify | General older-generation rejection, same-ID/context/buffer reuse, mixed completion/drop, idle duplicates, wrong/future identities, exhaustion and negative idle/pending lifecycle tests | Candidate proof-only replay tests scoped to a live slot; not cross-slot routing or runtime callback proofs |
 | `migration/DNS.Migration.PulseSend.Ingress.Tests.fst` | candidate-verify | Guarded ingress during a pending send preserves the reservation, pending bytes, and exact fragment effects. | Proof-only clients cover fragmented input, FIN, completion, and forbidden ownership access. Proof clients remain outside extraction. The seventh lane selects the operation. |
-| `src/transport/DNS.QUIC.MsQuicIngress.fst` | verify+extract | The contract requires live storage, matching stream IDs, and length bounds. Input/message and context/message storage must be separate. It preserves context liveness and limits mutation. Authentication and borrow tokens are unit. | DR-0040 integrates the combined wrapper in a sixth lane while retaining the baseline. |
+| `src/transport/DNS.QUIC.MsQuicIngress.fst` | verify+extract | Live storage, matching ID, length bounds, and separation of the message from context and input. Exact phase and bytes after optional FIN. | Stable comparison target for combined ingress. Authentication and borrow tokens remain unit. |
 | `src/transport/DNS.QUIC.MsQuicEgress.fst` | verify+extract | Live response buffer, length bound, and exact descriptor pointer, ID, length, and FIN. No runtime completion proof. | Older lanes retain this descriptor handoff. The worker lane selects synchronous Pulse preparation before the separate send reservation. |
 | `src/transport/DNS.QUIC.MsQuicSendCompletion.fst` | verify+extract | Live descriptor and connection/table preconditions. Cleanup delegates to close. Runtime completion remains trusted. | Older lanes retain their completion paths. The send-enabled lane selects generated notification matching and reserved-context cleanup through trusted C. |
 | `src/concurrency/DNS.Worker.Minimal.fst` | verify+extract | Exact header and question bytes, result lengths, tails, no-write rejection, and conditional selection. Exact copying requires disjoint buffers. | Stable preconditions and executable operations remain unchanged. The Pulse proof slice requires separate arrays. |
@@ -65,9 +65,9 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/concurrency/DNS.Worker.MinimalModel.Tests.fst` | verify | Length limits, flag masks, counts, rejection, and tail preservation. | Shared proof-only regressions. |
 | `migration/DNS.Migration.PulseWorkerMinimal.fst` | candidate-verify+extract | Separate owned arrays, exact modeled output, unchanged source and tail, and no writes on rejection. | Public header-builder extraction and worker ABI version 2. The fifth lane selects both header builders and the question selector. |
 | `migration/DNS.Migration.PulseWorkerMinimal.Tests.fst` | candidate-verify | Owned-array success and rejection tests, flag masks, source/tail/frame preservation, and alias rejection. | Proof-only clients. No external validator or runtime integration. |
-| `src/concurrency/DNS.ShellBoundary.fst` | verify+extract | C-shaped ingress, FIN, worker, and reset wrappers. Phase mapping and caller preconditions. | The worker shell uses the neutral Done code and calls no legacy shell helper. |
+| `src/concurrency/DNS.ShellBoundary.fst` | verify+extract | Data and FIN codes, context updates, and exact data copies. Worker and reset wrappers. | The direct and scheduled data calls agree with the shared model. The Pulse worker shell calls no legacy shell helper. |
 | `src/concurrency/DNS.ShellResponseBoundary.fst` | verify+extract | Contracts cover exact framing, copied bytes, unchanged source and tail, context preservation, and no-write rejection. The module also contains send and completion wrappers. | Stable fallback and response oracle. The worker lane replaces descriptor preparation without changing send reservation. |
-| `src/concurrency/DNS.ShellScheduler.fst` | verify+extract | Per-event liveness and mutation requirements; no scheduler/race-freedom proof | M4: preserve serialized event dispatch and C helper interfaces |
+| `src/concurrency/DNS.ShellScheduler.fst` | verify+extract | Per-event liveness and mutation bounds. Exact data phase and message bytes. | Preserve serialized event dispatch and C interfaces. The proof does not establish race freedom. |
 | `src/concurrency/DNS.Worker.fst` | verify | Parser/serializer-based response construction, bounded copies and send preparation; loop discards descriptor, test-zone default | M4: port buffers, reuse pure models; production extraction is separate work |
 | `src/concurrency/DNS.Cache.Sharded.fst` | verify | First-shard sequential delegation; live tables; unit permission, weak wrapper postconditions and no locks | M4: preserve sequential preconditions; real sharding/concurrency remains separate |
 | `src/logic/DNS.Recursive.Cache.fst` | verify | `get_from_cache` equals first-slot model with TTL aging; insertion validates authority suffix/shape, saturated expiry and mutation footprint; trusted time | M4: retain pure TTL/policy lemmas and port buffer storage to Pulse |
@@ -206,8 +206,11 @@ The written guarantees are:
 - FIN uses the copied message bytes and enforces the existing zero-ID behavior.
 - Valid initial phases imply valid final phases.
 
-The stable wrapper promises context liveness and a bounded mutation footprint.
-The Pulse wrapper strengthens the functional postcondition over its separate-ownership domain.
+DR-0053 strengthens the stable postconditions without changing the caller requirements.
+The stable wrapper specifies the updated context, the exact message bytes, and the phase after optional FIN.
+The direct and scheduled data calls return the code for that phase. Separate FIN also returns the code for the updated phase.
+The shared model relates the guarded empty FIN result to separate FIN for all representable phases.
+The Pulse contracts also preserve the separate input array.
 The stable contract does not explicitly require context/input separation.
 The Pulse contract does not cover every aliasing pattern that the stable interface permits.
 Neither contract proves authentication, callback serialization, or asynchronous lifetime safety.
@@ -222,7 +225,7 @@ Their outputs use the candidate's separate `ingress` cache directory.
 The proof clients stay outside extraction.
 
 DR-0039 extracts the implementation into a separate archive.
-The stable wrapper remains unchanged.
+The stable implementation retains the same executable behavior.
 DR-0040 selects the combined wrapper in the sixth lane.
 DR-0043 selects guarded ingress in a seventh opt-in lane.
 The raw ABI retains the exact combined contract.
@@ -1606,3 +1609,14 @@ The live server accepted one 33-byte query and the client received the expected 
 The linked parser bound was 31,160 bytes. The callback had 8,362,432 bytes available after the reserve.
 The C adapter releases the packet before the minimal worker builds the response.
 The full worker and deployment checks remain open. See DR-0052 and [the loopback assessment](PULSE_PARSER_RESOURCES.md#live-msquic-loopback).
+
+## M4 shell ingress results
+
+DR-0053 adds proofs for the shell codes and the empty FIN guard. Both compilers verify all six phases.
+The stable direct and scheduled data contracts specify the phase, code, and message bytes.
+Pulse requires separate input storage and preserves its contents. A negative proof test rejects a mismatched stream ID.
+
+The stream comparison passed 1,071 cases. The combined ingress comparison passed 6,208 cases.
+The guarded runtime passed 133 comparisons, including a simulated version 1 response during a pending send.
+C still converts phase records, selects the guard, and controls pending state.
+See [the ingress ABI](PULSE_INGRESS_C_ABI.md) and [the guarded runtime review](PULSE_GUARDED_INGRESS_INTEGRATION.md).
