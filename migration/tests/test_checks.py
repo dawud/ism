@@ -373,6 +373,18 @@ class MakeTests(unittest.TestCase):
                 self.assertIn(name, candidate_extracted)
         for name in roots[:4]:
             self.assertIn(name, self.dry_run("verify"))
+        ready = ("src/concurrency/DNS.Worker.ReadyModel.fst",
+                 "src/concurrency/DNS.Worker.ReadyModel.Tests.fst",
+                 "migration/DNS.Migration.PulseWorkerReady.Tests.fst")
+        for name in ready:
+            self.assertIn(name, loop)
+            self.assertIn(name, worker_checks.SOURCES)
+            self.assertNotIn(name, candidate_extracted)
+        self.assertIn("--include obj/candidate-v2026.09.13/multiplexer", proof)
+        self.assertIn("migration/DNS.Migration.PulseMultiplexer.Tests.fst", proof)
+        for name in (*ready[:2], "src/concurrency/DNS.ShellScheduler.Tests.fst"):
+            self.assertIn(name, self.dry_run("verify"))
+            self.assertNotIn(name, stable_extracted)
         self.assertIn("-fsopt --include -fsopt src/concurrency", self.dry_run("extract"))
         for target in ("pulse-integration-check", "pulse-table-integration-check",
                        "pulse-response-integration-check", "pulse-send-integration-check"):

@@ -154,8 +154,23 @@ static void states(void)
   baseline.streams[1].ctx.sc_id = candidate.streams[1].ctx.sc_id = 4;
   baseline.streams[2].ctx.sc_id = candidate.streams[2].ctx.sc_id = 4;
   compare_ready(4, WORKER_STORAGE);
+  question(baseline.streams[2].message_buffer, 1);
+  question(candidate.streams[2].message_buffer, 1);
+  baseline.streams[2].ctx.sc_phase = candidate.streams[2].ctx.sc_phase =
+    (ism_stream_phase){.tag = ISM_STREAM_PROCESSING, .case_Processing = 17};
+  baseline.streams[1].ctx.sc_phase = candidate.streams[1].ctx.sc_phase =
+    (ism_stream_phase){.tag = ISM_STREAM_DONE};
+  compare_ready(4, WORKER_STORAGE);
+  baseline.streams[1].ctx.sc_phase = candidate.streams[1].ctx.sc_phase =
+    (ism_stream_phase){.tag = ISM_STREAM_PROCESSING, .case_Processing = 11};
+  compare_ready(4, WORKER_STORAGE);
   CHECK(legacy_ism_shell_dispatch_stream_reset(&baseline, 0) == 1);
   CHECK(ism_shell_dispatch_stream_reset(&candidate, 0) == 1);
+  CHECK(candidate.active[0] == &candidate.streams[2].ctx);
+  compare_ready(4, 11);
+  compare_ready(4, 12);
+  compare_ready(4, 16);
+  compare_ready(4, 17);
   compare_ready(4, WORKER_STORAGE);
 }
 
@@ -233,6 +248,7 @@ int main(void)
 {
   legacy_ism_shell_connection_init(&baseline);
   ism_shell_connection_init(&candidate);
+  compare_ready(0, WORKER_STORAGE);
   for (uint64_t id = 0; id <= 8; id += 4) {
     CHECK(legacy_ism_shell_open_stream(&baseline, id) != NULL);
     CHECK(ism_shell_open_stream(&candidate, id) != NULL);

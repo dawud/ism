@@ -8,7 +8,7 @@ module MODEL = DNS.QUIC.StreamModel
 module MUX = DNS.QUIC.Multiplexer
 module SCHED = DNS.ShellScheduler
 module STREAM = DNS.QUIC.StreamMapping
-module WORKER = DNS.Worker.Minimal
+module READY = DNS.Worker.ReadyModel
 
 (* C-facing phase codes for the unverified shell. Keep this stable and small:
    the richer F* stream_phase type stays inside the verified core. *)
@@ -96,36 +96,12 @@ val process_ready_stream_for_response :
   response_capacity:FStar.UInt32.t ->
   stream_id:FStar.UInt64.t ->
   ST FStar.UInt32.t
-    (requires (fun h0 ->
-      live h0 conn /\
-      LowStar.Buffer.length conn >= 1 /\
-      live h0 response_buffer /\
-      FStar.UInt32.v response_capacity <= LowStar.Buffer.length response_buffer /\
-      loc_disjoint (loc_buffer conn) (loc_buffer response_buffer) /\
-      (let c = FStar.Seq.index (LowStar.Buffer.as_seq h0 conn) 0 in
-       FStar.UInt32.v c.MUX.cc_num <= FStar.UInt32.v c.MUX.cc_capacity /\
-       (if FStar.UInt32.v c.MUX.cc_num > 0 then
-          MUX.active_streams_live h0 c.MUX.cc_active c.MUX.cc_capacity /\
-          loc_disjoint (loc_buffer conn) (loc_buffer c.MUX.cc_active)
-        else True))))
-    (ensures (fun h0 _ h1 ->
-      modifies (loc_buffer response_buffer) h0 h1 /\
-      live h1 response_buffer))
+    (requires (fun h0 -> SCHED.ready_live h0 conn response_buffer response_capacity))
+    (ensures (fun h0 len h1 ->
+      SCHED.ready_result READY.Formerr h0 conn response_buffer response_capacity stream_id len h1))
 
 let process_ready_stream_for_response conn response_buffer response_capacity stream_id =
-  match MUX.find_stream conn stream_id with
-  | Some ctx_ptr ->
-      let stream = LowStar.Buffer.index ctx_ptr 0ul in
-      begin match stream.STREAM.sc_phase with
-      | STREAM.Processing request_len ->
-          WORKER.prepare_worker_minimal_error_response_send
-            ctx_ptr
-            response_buffer
-            response_capacity
-            request_len
-      | _ -> 0ul
-      end
-  | None -> 0ul
+  SCHED.dispatch_minimal_worker_error_response_event conn response_buffer response_capacity stream_id
 
 val process_ready_stream_for_empty_response :
   conn:buffer MUX.connection_context ->
@@ -133,36 +109,12 @@ val process_ready_stream_for_empty_response :
   response_capacity:FStar.UInt32.t ->
   stream_id:FStar.UInt64.t ->
   ST FStar.UInt32.t
-    (requires (fun h0 ->
-      live h0 conn /\
-      LowStar.Buffer.length conn >= 1 /\
-      live h0 response_buffer /\
-      FStar.UInt32.v response_capacity <= LowStar.Buffer.length response_buffer /\
-      loc_disjoint (loc_buffer conn) (loc_buffer response_buffer) /\
-      (let c = FStar.Seq.index (LowStar.Buffer.as_seq h0 conn) 0 in
-       FStar.UInt32.v c.MUX.cc_num <= FStar.UInt32.v c.MUX.cc_capacity /\
-       (if FStar.UInt32.v c.MUX.cc_num > 0 then
-          MUX.active_streams_live h0 c.MUX.cc_active c.MUX.cc_capacity /\
-          loc_disjoint (loc_buffer conn) (loc_buffer c.MUX.cc_active)
-        else True))))
-    (ensures (fun h0 _ h1 ->
-      modifies (loc_buffer response_buffer) h0 h1 /\
-      live h1 response_buffer))
+    (requires (fun h0 -> SCHED.ready_live h0 conn response_buffer response_capacity))
+    (ensures (fun h0 len h1 ->
+      SCHED.ready_result READY.EmptyNoerror h0 conn response_buffer response_capacity stream_id len h1))
 
 let process_ready_stream_for_empty_response conn response_buffer response_capacity stream_id =
-  match MUX.find_stream conn stream_id with
-  | Some ctx_ptr ->
-      let stream = LowStar.Buffer.index ctx_ptr 0ul in
-      begin match stream.STREAM.sc_phase with
-      | STREAM.Processing request_len ->
-          WORKER.prepare_worker_empty_noerror_response_send
-            ctx_ptr
-            response_buffer
-            response_capacity
-            request_len
-      | _ -> 0ul
-      end
-  | None -> 0ul
+  SCHED.dispatch_empty_noerror_response_event conn response_buffer response_capacity stream_id
 
 val process_ready_stream_for_validated_minimal_response :
   conn:buffer MUX.connection_context ->
@@ -170,36 +122,12 @@ val process_ready_stream_for_validated_minimal_response :
   response_capacity:FStar.UInt32.t ->
   stream_id:FStar.UInt64.t ->
   ST FStar.UInt32.t
-    (requires (fun h0 ->
-      live h0 conn /\
-      LowStar.Buffer.length conn >= 1 /\
-      live h0 response_buffer /\
-      FStar.UInt32.v response_capacity <= LowStar.Buffer.length response_buffer /\
-      loc_disjoint (loc_buffer conn) (loc_buffer response_buffer) /\
-      (let c = FStar.Seq.index (LowStar.Buffer.as_seq h0 conn) 0 in
-       FStar.UInt32.v c.MUX.cc_num <= FStar.UInt32.v c.MUX.cc_capacity /\
-       (if FStar.UInt32.v c.MUX.cc_num > 0 then
-          MUX.active_streams_live h0 c.MUX.cc_active c.MUX.cc_capacity /\
-          loc_disjoint (loc_buffer conn) (loc_buffer c.MUX.cc_active)
-        else True))))
-    (ensures (fun h0 _ h1 ->
-      modifies (loc_buffer response_buffer) h0 h1 /\
-      live h1 response_buffer))
+    (requires (fun h0 -> SCHED.ready_live h0 conn response_buffer response_capacity))
+    (ensures (fun h0 len h1 ->
+      SCHED.ready_result READY.Validated h0 conn response_buffer response_capacity stream_id len h1))
 
 let process_ready_stream_for_validated_minimal_response conn response_buffer response_capacity stream_id =
-  match MUX.find_stream conn stream_id with
-  | Some ctx_ptr ->
-      let stream = LowStar.Buffer.index ctx_ptr 0ul in
-      begin match stream.STREAM.sc_phase with
-      | STREAM.Processing request_len ->
-          WORKER.prepare_worker_validated_minimal_response_send
-            ctx_ptr
-            response_buffer
-            response_capacity
-            request_len
-      | _ -> 0ul
-      end
-  | None -> 0ul
+  SCHED.dispatch_validated_minimal_response_event conn response_buffer response_capacity stream_id
 
 (* Stable C-facing wrappers that route shell-selected events through the
    scheduler without exposing the rich F* shell_event union at the ABI. *)
@@ -245,21 +173,9 @@ val dispatch_ready_stream_for_response_via_scheduler :
   response_capacity:FStar.UInt32.t ->
   stream_id:FStar.UInt64.t ->
   ST FStar.UInt32.t
-    (requires (fun h0 ->
-      live h0 conn /\
-      LowStar.Buffer.length conn >= 1 /\
-      live h0 response_buffer /\
-      FStar.UInt32.v response_capacity <= LowStar.Buffer.length response_buffer /\
-      loc_disjoint (loc_buffer conn) (loc_buffer response_buffer) /\
-      (let c = FStar.Seq.index (LowStar.Buffer.as_seq h0 conn) 0 in
-       FStar.UInt32.v c.MUX.cc_num <= FStar.UInt32.v c.MUX.cc_capacity /\
-       (if FStar.UInt32.v c.MUX.cc_num > 0 then
-          MUX.active_streams_live h0 c.MUX.cc_active c.MUX.cc_capacity /\
-          loc_disjoint (loc_buffer conn) (loc_buffer c.MUX.cc_active)
-        else True))))
-    (ensures (fun h0 _ h1 ->
-      modifies (loc_buffer response_buffer) h0 h1 /\
-      live h1 response_buffer))
+    (requires (fun h0 -> SCHED.ready_live h0 conn response_buffer response_capacity))
+    (ensures (fun h0 len h1 ->
+      SCHED.ready_result READY.Formerr h0 conn response_buffer response_capacity stream_id len h1))
 
 let dispatch_ready_stream_for_response_via_scheduler
   conn
@@ -278,21 +194,9 @@ val dispatch_ready_stream_for_empty_response_via_scheduler :
   response_capacity:FStar.UInt32.t ->
   stream_id:FStar.UInt64.t ->
   ST FStar.UInt32.t
-    (requires (fun h0 ->
-      live h0 conn /\
-      LowStar.Buffer.length conn >= 1 /\
-      live h0 response_buffer /\
-      FStar.UInt32.v response_capacity <= LowStar.Buffer.length response_buffer /\
-      loc_disjoint (loc_buffer conn) (loc_buffer response_buffer) /\
-      (let c = FStar.Seq.index (LowStar.Buffer.as_seq h0 conn) 0 in
-       FStar.UInt32.v c.MUX.cc_num <= FStar.UInt32.v c.MUX.cc_capacity /\
-       (if FStar.UInt32.v c.MUX.cc_num > 0 then
-          MUX.active_streams_live h0 c.MUX.cc_active c.MUX.cc_capacity /\
-          loc_disjoint (loc_buffer conn) (loc_buffer c.MUX.cc_active)
-        else True))))
-    (ensures (fun h0 _ h1 ->
-      modifies (loc_buffer response_buffer) h0 h1 /\
-      live h1 response_buffer))
+    (requires (fun h0 -> SCHED.ready_live h0 conn response_buffer response_capacity))
+    (ensures (fun h0 len h1 ->
+      SCHED.ready_result READY.EmptyNoerror h0 conn response_buffer response_capacity stream_id len h1))
 
 let dispatch_ready_stream_for_empty_response_via_scheduler
   conn
@@ -311,21 +215,9 @@ val dispatch_ready_stream_for_validated_minimal_response_via_scheduler :
   response_capacity:FStar.UInt32.t ->
   stream_id:FStar.UInt64.t ->
   ST FStar.UInt32.t
-    (requires (fun h0 ->
-      live h0 conn /\
-      LowStar.Buffer.length conn >= 1 /\
-      live h0 response_buffer /\
-      FStar.UInt32.v response_capacity <= LowStar.Buffer.length response_buffer /\
-      loc_disjoint (loc_buffer conn) (loc_buffer response_buffer) /\
-      (let c = FStar.Seq.index (LowStar.Buffer.as_seq h0 conn) 0 in
-       FStar.UInt32.v c.MUX.cc_num <= FStar.UInt32.v c.MUX.cc_capacity /\
-       (if FStar.UInt32.v c.MUX.cc_num > 0 then
-          MUX.active_streams_live h0 c.MUX.cc_active c.MUX.cc_capacity /\
-          loc_disjoint (loc_buffer conn) (loc_buffer c.MUX.cc_active)
-        else True))))
-    (ensures (fun h0 _ h1 ->
-      modifies (loc_buffer response_buffer) h0 h1 /\
-      live h1 response_buffer))
+    (requires (fun h0 -> SCHED.ready_live h0 conn response_buffer response_capacity))
+    (ensures (fun h0 len h1 ->
+      SCHED.ready_result READY.Validated h0 conn response_buffer response_capacity stream_id len h1))
 
 let dispatch_ready_stream_for_validated_minimal_response_via_scheduler
   conn

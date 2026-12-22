@@ -38,7 +38,7 @@ transitively on legacy code and must be checked after splitting those imports.
 | `migration/DNS.Migration.PulseIngress.Tests.fst` | candidate-verify | Combined dispatch, empty FIN agreement, malformed input, terminal states, and rejected ownership misuse. | Candidate proof tests only. |
 | `migration/DNS.Migration.PulseShellBoundary.fst` | candidate-verify | Original reference-based capacity counter; no real DoQ lifecycle | Retained pilot; optional Rust assessment is separate |
 | `migration/DNS.Migration.PulseShellBoundaryValue.fst` | candidate-verify+extract | Original pure value capacity counter; no real DoQ lifecycle | Retained candidate C smoke and optional Rust experiment |
-| `src/transport/DNS.QUIC.Multiplexer.fst` | verify+extract | Allocation preserves other active slots under separation. Close specifies the first matching ID, exact swap, count, and unchanged table on a miss. | The caller initializes all slots. Stable workers retain their internal lookups. |
+| `src/transport/DNS.QUIC.Multiplexer.fst` | verify+extract | Lookup and close select the first matching active slot. Close specifies the swap and count. Allocation preserves other active slots under separation. | The caller initializes all slots. Stable workers retain their internal lookups. |
 | `src/transport/DNS.QUIC.TableModel.fst` | verify+extract | Distinct slots, swap properties, and the first matching active slot or a miss. | Stable and Pulse close proofs use the same predicate. Ghost definitions disappear during extraction. |
 | `src/transport/DNS.QUIC.TableModel.Tests.fst` | verify | Slot reuse, duplicate slots, last slot, empty table, and invalid count. The tests reject removal of a later match. | Both compilers verify these proofs. Extraction excludes them. |
 | `migration/DNS.Migration.PulseMultiplexer.fst` | candidate-verify+extract | Owned table and contexts, first match, rejection of duplicate or full allocation, exact updates, and shell close result. Message storage stays separate. | Table ABI version 2 selects the dispatcher. C adapters remain trusted. |
@@ -66,9 +66,13 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/concurrency/DNS.Worker.MinimalModel.Tests.fst` | verify | Length limits, flag masks, counts, rejection, and tail preservation. | Shared proof-only regressions. |
 | `migration/DNS.Migration.PulseWorkerMinimal.fst` | candidate-verify+extract | Separate owned arrays, exact modeled output, unchanged source and tail, and no writes on rejection. | Public header-builder extraction and worker ABI version 2. The fifth lane selects both header builders and the question selector. |
 | `migration/DNS.Migration.PulseWorkerMinimal.Tests.fst` | candidate-verify | Owned-array success and rejection tests, flag masks, source/tail/frame preservation, and alias rejection. | Proof-only clients. No external validator or runtime integration. |
-| `src/concurrency/DNS.ShellBoundary.fst` | verify+extract | Exact data and FIN codes, context updates, data copies, and reset and completion results. | Direct and scheduled calls share the result models. The Pulse worker shell calls no legacy shell helper. |
+| `src/concurrency/DNS.ShellBoundary.fst` | verify+extract | Exact data and FIN codes, context updates, data copies, and reset and completion results. Six worker calls share the scheduler contracts. | The stable and Pulse workers share a response model. The Pulse worker shell calls no legacy shell helper. |
 | `src/concurrency/DNS.ShellResponseBoundary.fst` | verify+extract | Exact framing, copies, unchanged source and tail, context preservation, and rejection without writes. Direct completion returns 1 and applies the close contract. | Stable fallback and response oracle. The worker lane replaces descriptor preparation without changing send reservation. |
-| `src/concurrency/DNS.ShellScheduler.fst` | verify+extract | Exact data phase and message bytes. The completion event specifies the table change. Its wrapper returns 1. | The caller must serialize events. The worker event still lacks a result contract. |
+| `src/concurrency/DNS.ShellScheduler.fst` | verify+extract | The data wrapper specifies phase and bytes. Completion specifies the table change. The ready event specifies the FORMERR response or rejection without writes. | The caller must serialize events. C selects the Pulse worker and supplies its storage. |
+| `src/concurrency/DNS.ShellScheduler.Tests.fst` | verify | The event preserves storage on an empty table, a completed first match, or insufficient capacity. A ready first match produces exact header bytes. | These proof clients call the stable dispatcher. Extraction excludes them. |
+| `src/concurrency/DNS.Worker.ReadyModel.fst` | verify | Shared results for missing and inactive streams, header builders, and the question selector. | Both compilers verify this model. The selector byte contract requires separate buffers. |
+| `src/concurrency/DNS.Worker.ReadyModel.Tests.fst` | verify | Length limits, nonzero ID rejection, exact FORMERR bytes, and unchanged output on rejection. | Both compilers verify these lemmas. |
+| `migration/DNS.Migration.PulseWorkerReady.Tests.fst` | candidate-verify | Owned worker calls satisfy the shared result model. A duplicate ID cannot bypass an earlier match in another phase. | The proof client uses the Pulse table and workers. C still selects the runtime path. |
 | `src/concurrency/DNS.Worker.fst` | verify | Parser/serializer-based response construction, bounded copies and send preparation; loop discards descriptor, test-zone default | M4: port buffers, reuse pure models; production extraction is separate work |
 | `src/concurrency/DNS.Cache.Sharded.fst` | verify | First-shard sequential delegation; live tables; unit permission, weak wrapper postconditions and no locks | M4: preserve sequential preconditions; real sharding/concurrency remains separate |
 | `src/logic/DNS.Recursive.Cache.fst` | verify | `get_from_cache` equals first-slot model with TTL aging; insertion validates authority suffix/shape, saturated expiry and mutation footprint; trusted time | M4: retain pure TTL/policy lemmas and port buffer storage to Pulse |
@@ -1640,3 +1644,15 @@ These builds cover the table, response, send, worker, combined ingress, and guar
 The test records calls to operation 3 and simulates a version 1 table library.
 The trusted C adapters still control the mapping between the two heaps.
 See DR-0054 and the [table ABI review](PULSE_TABLE_C_ABI.md).
+
+## M4 worker results for ready streams
+
+DR-0055 relates the stable `ProcessingReady` event and six shell wrappers to the worker models.
+The event specifies the FORMERR bytes even though it discards the length.
+The stable proof clients cover empty tables, short capacity, a completed first match, and a successful 12-byte header.
+Both compilers verify rejection without writes. The Pulse client also exercises duplicate IDs on separate contexts.
+
+The worker, combined ingress, and guarded ingress builds each passed 198,816 shell comparisons.
+The tests include a short or completed first match followed by a ready stream with the same ID.
+After a reset changes the order, the tests compare the selected request, result length, and response bytes at four capacity limits.
+The three public C headers stayed identical. The [worker review](PULSE_WORKER_INTEGRATION.md) lists the remaining C obligations.

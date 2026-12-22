@@ -50,6 +50,8 @@ The pinned candidate lane uses `Containerfile.candidate` and [the toolchain lock
 It pins F* `v2026.09.13`, bundled KaRaMeL, and Z3 4.13.3.
 Its blocking CI job checks shared models, real Pulse ports, proof regressions, and both original pilots.
 The C gates cover ingress, tables, response framing, send ownership, the standalone worker, and the value pilot.
+The stable `ProcessingReady` event and six worker helpers use the first active stream with the requested ID.
+The [worker review](docs/PULSE_WORKER_INTEGRATION.md#ready-stream-contract) describes the byte guarantees and the remaining C responsibilities.
 
 The candidate checks a combined data/FIN wrapper through `candidate-ingress-verify`.
 DR-0039 adds standalone C extraction and a neutral interface.

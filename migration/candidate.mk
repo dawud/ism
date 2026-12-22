@@ -62,14 +62,18 @@ CANDIDATE_WORKER_FILES = src/concurrency/DNS.Worker.MinimalModel.fst \
                          migration/DNS.Migration.PulseWorkerMinimal.fst \
                          migration/DNS.Migration.PulseWorkerMinimal.Tests.fst \
                          migration/DNS.Migration.PulseWorkerQuestion.fst \
-                         migration/DNS.Migration.PulseWorkerQuestion.Tests.fst
+                         migration/DNS.Migration.PulseWorkerQuestion.Tests.fst \
+                         src/concurrency/DNS.Worker.ReadyModel.fst \
+                         src/concurrency/DNS.Worker.ReadyModel.Tests.fst \
+                         migration/DNS.Migration.PulseWorkerReady.Tests.fst
 
 .PHONY: candidate-worker-verify
-candidate-worker-verify: candidate-stream-verify
+candidate-worker-verify: candidate-multiplexer-verify
 	@mkdir -p $(CANDIDATE_OBJ_DIR)/worker
 	@for f in $(CANDIDATE_WORKER_FILES); do \
 	  $(FSTAR_HOME)/bin/fstar.exe $(CANDIDATE_FSTAR_OPTS) \
 	    --odir $(CANDIDATE_OBJ_DIR)/worker --cache_dir $(CANDIDATE_OBJ_DIR)/worker \
+	    --include $(CANDIDATE_OBJ_DIR)/multiplexer \
 	    --include $(CANDIDATE_OBJ_DIR)/stream --include src/transport \
 	    --include src/concurrency $(addprefix --include ,$(PULSE_INCLUDE_DIRS)) \
 	    $$f || exit $$?; \

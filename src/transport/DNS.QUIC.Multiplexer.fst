@@ -75,6 +75,22 @@ let stream_option_live h result =
        LowStar.Buffer.length stream.sc_buf >= 65535)
   | None -> True
 
+noextract
+let matches_id (h:FStar.Monotonic.HyperStack.mem) (id:FStar.UInt64.t)
+  (p:buffer stream_context) : prop =
+  live h p /\ LowStar.Buffer.length p >= 1 /\ (S.index (as_seq h p) 0).sc_id == id
+
+let extend_miss (h:FStar.Monotonic.HyperStack.mem) (active:buffer (buffer stream_context))
+  (id:FStar.UInt64.t) (start limit:nat)
+  : Lemma
+    (requires (live h active /\ start < limit /\ limit <= LowStar.Buffer.length active /\
+      ~ (matches_id h id (S.index (as_seq h active) start))))
+    (ensures (forall (stop:nat). start < stop /\ stop <= limit /\
+      (forall (j:nat). start < j /\ j < stop ==>
+        ~ (matches_id h id (S.index (as_seq h active) j))) ==>
+      (forall (j:nat). start <= j /\ j < stop ==>
+        ~ (matches_id h id (S.index (as_seq h active) j))))) = ()
+
 val find_stream_from :
   active:buffer (buffer stream_context) ->
   capacity:FStar.UInt32.t ->
@@ -89,7 +105,12 @@ val find_stream_from :
       modifies_none h0 h1 /\
       stream_option_live h1 result /\
       (match result with
-       | Some ptr -> (S.index (as_seq h0 ptr) 0).sc_id == id
+       | Some ptr ->
+           matches_id h0 id ptr /\
+           (exists (i:nat). FStar.UInt32.v idx <= i /\ i < FStar.UInt32.v count /\
+             S.index (as_seq h0 active) i == ptr /\
+             (forall (j:nat). FStar.UInt32.v idx <= j /\ j < i ==>
+               ~ (matches_id h0 id (S.index (as_seq h0 active) j))))
        | None -> forall (i:nat). FStar.UInt32.v idx <= i /\ i < FStar.UInt32.v count ==>
            (S.index (as_seq h0 (S.index (as_seq h0 active) i)) 0).sc_id <> id)))
     (decreases (FStar.UInt32.v count - FStar.UInt32.v idx))
@@ -110,25 +131,11 @@ let rec find_stream_from active capacity count id idx =
           assert (FStar.UInt32.v idx + 1 < 4294967296);
           let next_idx = FStar.UInt32.add idx 1ul in
           assert (FStar.UInt32.v next_idx = FStar.UInt32.v idx + 1);
+          let h0 = FStar.HyperStack.ST.get () in
+          extend_miss h0 active id (FStar.UInt32.v idx) (FStar.UInt32.v count);
           find_stream_from active capacity count id next_idx
         end
     end
-
-noextract
-let matches_id (h:FStar.Monotonic.HyperStack.mem) (id:FStar.UInt64.t)
-  (p:buffer stream_context) : prop =
-  live h p /\ LowStar.Buffer.length p >= 1 /\ (S.index (as_seq h p) 0).sc_id == id
-
-let extend_miss (h:FStar.Monotonic.HyperStack.mem) (active:buffer (buffer stream_context))
-  (id:FStar.UInt64.t) (start limit:nat)
-  : Lemma
-    (requires (live h active /\ start < limit /\ limit <= LowStar.Buffer.length active /\
-      ~ (matches_id h id (S.index (as_seq h active) start))))
-    (ensures (forall (stop:nat). start < stop /\ stop <= limit /\
-      (forall (j:nat). start < j /\ j < stop ==>
-        ~ (matches_id h id (S.index (as_seq h active) j))) ==>
-      (forall (j:nat). start <= j /\ j < stop ==>
-        ~ (matches_id h id (S.index (as_seq h active) j))))) = ()
 
 val close_stream_from :
   active:buffer (buffer stream_context) ->
@@ -192,6 +199,22 @@ let rec close_stream_from active capacity count id idx =
         end
     end
 
+noextract
+let lookup_result (h:FStar.Monotonic.HyperStack.mem) (conn:buffer connection_context)
+  (id:FStar.UInt64.t) (result:option (buffer stream_context)) : prop =
+  live h conn /\ LowStar.Buffer.length conn >= 1 /\ stream_option_live h result /\
+  (let c = S.index (as_seq h conn) 0 in
+   let count = FStar.UInt32.v c.cc_num in
+   if count = 0 then None? result else
+     live h c.cc_active /\ count <= LowStar.Buffer.length c.cc_active /\
+     (let slots = as_seq h c.cc_active in
+      match result with
+      | None -> forall (i:nat). i < count ==> ~ (matches_id h id (S.index slots i))
+      | Some ptr ->
+          matches_id h id ptr /\
+          (exists (i:nat). i < count /\ S.index slots i == ptr /\
+            (forall (j:nat). j < i ==> ~ (matches_id h id (S.index slots j))))))
+
 (* Find an existing stream context or return None *)
 val find_stream : 
     conn:buffer connection_context -> 
@@ -207,6 +230,7 @@ val find_stream :
     (ensures (fun h0 result h1 ->
         modifies_none h0 h1 /\
         stream_option_live h1 result /\
+        lookup_result h0 conn id result /\
         (match result with
          | Some ptr -> (S.index (as_seq h0 ptr) 0).sc_id == id
          | None -> let c = S.index (as_seq h0 conn) 0 in
@@ -254,6 +278,7 @@ val allocate_stream :
                as_seq h1 (S.index (as_seq h0 c.cc_active) i) ==
                as_seq h0 (S.index (as_seq h0 c.cc_active) i)))))
 
+#push-options "--split_queries always"
 let allocate_stream conn_ptr id =
   let conn = LowStar.Buffer.index conn_ptr 0ul in
   let existing = find_stream conn_ptr id in
@@ -271,6 +296,7 @@ let allocate_stream conn_ptr id =
     Some stream_ptr
   else
     None
+#pop-options
 
 noextract
 let close_result (h0:FStar.Monotonic.HyperStack.mem) (conn:buffer connection_context)

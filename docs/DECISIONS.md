@@ -1645,3 +1645,17 @@ Use `DISPATCH_CLOSE` for reset and completion by ID when no send is pending.
 Keep send ABI version 3. A pending send requires the reserved context and the original ID and generation.
 C still selects the operation, maps the table, and updates the shell flags.
 See the [table ABI](PULSE_TABLE_C_ABI.md) and [send ABI](PULSE_SEND_C_ABI.md).
+
+## DR-0055 Specify the worker result for the first active match
+
+Use the first active stream with the requested ID. Inspect its phase only after lookup.
+If that stream is not ready, leave the response unchanged. Do not search for a later ready stream with the same ID.
+
+Use the same stable implementation for direct and scheduled calls in each worker mode.
+The `ProcessingReady` event uses the FORMERR builder and discards the length. The shell wrappers return the length.
+Keep the existing buffer requirements. For the question selector, require separate buffers for the exact byte guarantee.
+
+Use `DNS.Worker.ReadyModel` in the stable postconditions and the Pulse proof client.
+The client combines Pulse lookup and the phase test for duplicate IDs. It stays outside extraction.
+The runtime still trusts C to map the selected context to its message buffer and to enforce the pending send guard.
+See the [worker integration review](PULSE_WORKER_INTEGRATION.md).

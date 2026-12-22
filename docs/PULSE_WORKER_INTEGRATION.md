@@ -1,7 +1,24 @@
 # Pulse worker runtime integration
 
 DR-0034 through DR-0037 define this opt-in lane.
-Stable defaults, toolchain pins, and stable F* contracts remain unchanged.
+Stable defaults and toolchain pins remain unchanged. DR-0055 strengthens the stable contracts without changing their caller requirements.
+
+## Ready stream contract
+
+The stable dispatcher and all six stable shell helpers use the first matching ID in the active table.
+If the ID is absent or the first match is outside `Processing`, the worker writes nothing.
+A later match cannot change this result. The shell helpers return zero on rejection.
+
+The `ProcessingReady` event prepares a 12-byte FORMERR header if the request length and response capacity are both at least 12 bytes.
+The event returns unit. Its contract specifies the same bytes and unchanged tail as the helper that returns the length.
+The empty NOERROR helper uses its own header model.
+The question selector specifies the possible lengths and preserves the response on a zero result.
+Its exact bytes depend on separate request and response storage and the validator decision.
+
+The Pulse proof client applies the same model to the three builders with separate arrays.
+It also uses the Pulse table to prove rejection when the first matching ID has another phase.
+The runtime still uses C to inspect the phase and select the request storage.
+The proof does not cover that mapping, the optional parser hook, or the timing of callbacks.
 
 ## Selection and build
 
