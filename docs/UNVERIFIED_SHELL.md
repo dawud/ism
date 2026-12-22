@@ -159,12 +159,13 @@ events; when authenticated ingress reaches `Processing`, the queue dispatcher
 services the ready response immediately instead of enqueueing a derived
 ready-response event that could be lost on overflow. It is still unverified
 shell code and currently dispatches to the scaffold/adapter entry points under
-smoke coverage. The rich
-`DNS.ShellScheduler.dispatch_shell_event` model remains in the `make extract`
-smoke gate but is not part of the linked shell ABI yet, because the full worker
-branch still reaches non-Low* response-construction state. Direct lower-level
-calls remain available as verified boundaries, but new C shell integration
-should target the `DNS.ShellBoundary` scheduler helper wrappers first.
+smoke coverage.
+
+The stable extraction gate includes `DNS.ShellScheduler.dispatch_shell_event`.
+The linked shell ABI uses separate `DNS.ShellBoundary` helpers.
+DR-0057 adds a standalone Pulse version of the three-event dispatcher.
+Its ready branch builds a minimal FORMERR response when the first matching stream and the output capacity permit it.
+The C queue retains its existing routing and send reservations.
 
 `DNS.Security.Handshake.process_crypto_frame` and
 `DNS.Security.Gateway.decrypt_and_validate` are legacy transitional adapter
@@ -382,6 +383,8 @@ The unverified shell must stay small and auditable.
   ordering. This does not yet cover the
   rich `DNS.ShellScheduler.dispatch_shell_event` union or a real linked MsQuic
   shell path.
+- Run `make candidate-scheduler-c-smoke` in the candidate image to test the Pulse event union.
+  The test supplies separate buffers and an unreserved connection.
 - Run `make msquic-runtime-compile-smoke` after MsQuic runtime callback changes
   to syntax-check the `QUIC_STREAM_EVENT`, `QUIC_CONNECTION_EVENT`, and
   `QUIC_LISTENER_EVENT` wrappers against the pinned upstream `msquic.h` header

@@ -339,6 +339,38 @@ class MakeTests(unittest.TestCase):
         self.assertNotIn("candidate-multiplexer-extract", commands)
         self.assertNotIn("-DISM_USE_PULSE_TABLE=1", self.dry_run("pulse-integration-check"))
 
+    def test_scheduler_proofs_and_inventory(self):
+        root = "migration/DNS.Migration.PulseShellScheduler"
+        proof = self.dry_run("candidate-verify", "FSTAR_HOME=/candidate")
+        self.assertIn(f"for f in {root}.fst {root}.Tests.fst", proof)
+        obj = "obj/candidate-v2026.09.13"
+        self.assertIn(f"--cache_dir {obj}/scheduler", proof)
+        for directory in ("worker", "send", "response", "ingress", "multiplexer", "stream"):
+            self.assertIn(f"--include {obj}/{directory}", proof)
+        self.assertNotIn("--lax", proof)
+        inventory = self.dry_run("migration-inventory-check")
+        stable, candidate = inventory.split("--candidate ", 1)
+        verified, extracted = candidate.split("--candidate-extracted ", 1)
+        self.assertNotIn(root, stable)
+        self.assertIn(f"{root}.fst", verified)
+        self.assertIn(f"{root}.Tests.fst", verified)
+        self.assertIn(f"{root}.fst", extracted)
+        self.assertNotIn(f"{root}.Tests.fst", extracted)
+
+    def test_scheduler_extraction_and_standalone_c(self):
+        extraction = self.dry_run("candidate-scheduler-extract", "FSTAR_HOME=/candidate")
+        for expected in ("--warn_error +250", "-warn-error @1@2@4@5@15",
+                         "--codegen krml", "pulse-scheduler/out.krml"):
+            self.assertIn(expected, extraction)
+        modules = extraction.split("--extract '", 1)[1].split("'", 1)[0].split()
+        self.assertIn("DNS.Migration.PulseShellScheduler", modules)
+        self.assertFalse(any(".Tests" in module for module in modules))
+        commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
+        self.assertIn("migration/c/pulse_scheduler_smoke.c", commands)
+        self.assertIn("dist/candidate-v2026.09.13/pulse-scheduler/pulse-scheduler-smoke",
+                      commands.splitlines())
+        self.assertNotIn("pulse-scheduler", self.dry_run("pulse-worker-runtime-check"))
+
     def test_worker_proofs_and_extraction_are_required_without_runtime_selection(self):
         commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
         loop = next(line for line in commands.splitlines()

@@ -56,7 +56,8 @@ The existing send adapter alone starts the reservation and advances notification
 The header-only helpers select the Pulse FORMERR and empty-NOERROR builders.
 They echo the request ID without invoking EverParse.
 The runtime transport still uses the question selector and its zero-ID rule.
-Full-worker, rich scheduler, parser-buffer, cache, and legacy compatibility ports remain open.
+DR-0057 tests the Pulse event union separately. The runtime still dispatches through the six helpers.
+The full worker, parser buffers, cache, and legacy compatibility still need migration.
 
 ## Independent runtime build
 

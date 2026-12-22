@@ -80,10 +80,50 @@ candidate-worker-verify: candidate-multiplexer-verify
 	    $$f || exit $$?; \
 	done
 
+CANDIDATE_SCHEDULER_FILES = migration/DNS.Migration.PulseShellScheduler.fst \
+                            migration/DNS.Migration.PulseShellScheduler.Tests.fst
+CANDIDATE_SCHEDULER_INCLUDES = $(addprefix --include $(CANDIDATE_OBJ_DIR)/,worker send response ingress multiplexer stream) \
+                               --include src/transport --include src/concurrency $(addprefix --include ,$(PULSE_INCLUDE_DIRS))
+
+.PHONY: candidate-scheduler-verify
+candidate-scheduler-verify: candidate-worker-verify candidate-send-verify
+	@mkdir -p $(CANDIDATE_OBJ_DIR)/scheduler
+	@for f in $(CANDIDATE_SCHEDULER_FILES); do \
+	  $(FSTAR_HOME)/bin/fstar.exe $(CANDIDATE_FSTAR_OPTS) \
+	    --odir $(CANDIDATE_OBJ_DIR)/scheduler --cache_dir $(CANDIDATE_OBJ_DIR)/scheduler \
+	    $(CANDIDATE_SCHEDULER_INCLUDES) $$f || exit $$?; \
+	done
+
 CANDIDATE_RESPONSE_C_DIR = $(CANDIDATE_DIST_DIR)/pulse-response
 CANDIDATE_WORKER_C_DIR = $(CANDIDATE_DIST_DIR)/pulse-worker
 CANDIDATE_WORKER_ARCHIVE = $(CANDIDATE_WORKER_C_DIR)/libism_pulse_worker.a
 CANDIDATE_WORKER_MODULES = DNS.QUIC.StreamModel DNS.Worker.MinimalModel DNS.Worker.QuestionModel DNS.Migration.PulseStream DNS.Migration.PulseWorkerMinimal DNS.Migration.PulseWorkerQuestion DNS.QUIC.TableModel DNS.Migration.PulseMultiplexer DNS.Migration.PulseWorkerReady Pulse.Lib.Pervasives
+
+CANDIDATE_SCHEDULER_C_DIR = $(CANDIDATE_DIST_DIR)/pulse-scheduler
+CANDIDATE_SCHEDULER_MODULES = $(CANDIDATE_WORKER_MODULES) DNS.QUIC.ResponseModel \
+                              DNS.Migration.PulseResponse DNS.Migration.PulseIngress \
+                              DNS.Migration.PulseSend DNS.Migration.PulseShellScheduler \
+                              Pulse.Lib.Box FStar.Pervasives.Native
+
+.PHONY: candidate-scheduler-extract candidate-scheduler-c-smoke
+candidate-scheduler-extract: candidate-scheduler-verify
+	@mkdir -p $(CANDIDATE_SCHEDULER_C_DIR)
+	$(FSTAR_HOME)/bin/fstar.exe $(CANDIDATE_FSTAR_OPTS) --warn_error +250 \
+	  --cache_dir $(CANDIDATE_OBJ_DIR)/scheduler --odir $(CANDIDATE_SCHEDULER_C_DIR) \
+	  $(CANDIDATE_SCHEDULER_INCLUDES) \
+	  --codegen krml --extract '$(CANDIDATE_SCHEDULER_MODULES)' migration/DNS.Migration.PulseShellScheduler.fst
+	$(FSTAR_HOME)/bin/krml -tmpdir $(CANDIDATE_SCHEDULER_C_DIR) -skip-compilation \
+	  -warn-error @1@2@4@5@15 -fparentheses \
+	  -bundle 'DNS.Migration.PulseShellScheduler=DNS.QUIC.*,DNS.Worker.*,DNS.Migration.*,Pulse.Lib.Box,Pulse.Lib.Pervasives,FStar.Pervasives.Native' \
+	  $(CANDIDATE_SCHEDULER_C_DIR)/out.krml
+	@test -s $(CANDIDATE_SCHEDULER_C_DIR)/DNS_Migration_PulseShellScheduler.c
+	@test -s $(CANDIDATE_SCHEDULER_C_DIR)/DNS_Migration_PulseShellScheduler.h
+
+candidate-scheduler-c-smoke: candidate-scheduler-extract
+	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_SCHEDULER_C_DIR) \
+	  $(CANDIDATE_SCHEDULER_C_DIR)/DNS_Migration_PulseShellScheduler.c \
+	  migration/c/pulse_scheduler_smoke.c -o $(CANDIDATE_SCHEDULER_C_DIR)/pulse-scheduler-smoke
+	$(CANDIDATE_SCHEDULER_C_DIR)/pulse-scheduler-smoke
 
 .PHONY: candidate-worker-extract
 candidate-worker-extract: candidate-worker-verify
@@ -334,7 +374,7 @@ migration-inventory-check:
 	@mkdir -p $(CANDIDATE_DIST_DIR)
 	python3 migration/check_inventory.py --verified $(ALL_FST_FILES) \
 	  --extracted $(EXTRACT_FST_FILES) \
-	  --candidate $(PULSE_PILOT_FST_FILES) $(CANDIDATE_STREAM_FILES) $(CANDIDATE_INGRESS_FILES) $(CANDIDATE_MULTIPLEXER_FILES) $(CANDIDATE_RESPONSE_FILES) $(CANDIDATE_SEND_FILES) $(CANDIDATE_WORKER_FILES) $(CANDIDATE_PARSER_FILES) \
+	  --candidate $(PULSE_PILOT_FST_FILES) $(CANDIDATE_STREAM_FILES) $(CANDIDATE_INGRESS_FILES) $(CANDIDATE_MULTIPLEXER_FILES) $(CANDIDATE_RESPONSE_FILES) $(CANDIDATE_SEND_FILES) $(CANDIDATE_WORKER_FILES) $(CANDIDATE_SCHEDULER_FILES) $(CANDIDATE_PARSER_FILES) \
 	  --candidate-extracted $(PULSE_VALUE_PILOT_FST_FILE) \
 	    src/protocol/DNS.Name.fst src/protocol/DNS.Constants.fst src/protocol/DNS.Protocol.fst \
 	    src/protocol/DNS.Protocol.Payload.fst src/protocol/DNS.Protocol.OPT.fst src/protocol/DNS.Protocol.ParserModel.fst \
@@ -346,12 +386,12 @@ migration-inventory-check:
 	    migration/DNS.Migration.PulseSend.fsti migration/DNS.Migration.PulseSend.fst \
 	    src/concurrency/DNS.Worker.MinimalModel.fst src/concurrency/DNS.Worker.QuestionModel.fst \
 	    migration/DNS.Migration.PulseWorkerMinimal.fst migration/DNS.Migration.PulseWorkerQuestion.fst \
-	    migration/DNS.Migration.PulseWorkerReady.fst \
+	    migration/DNS.Migration.PulseWorkerReady.fst migration/DNS.Migration.PulseShellScheduler.fst \
 	  > $(CANDIDATE_DIST_DIR)/inventory.json.tmp
 	@mv $(CANDIDATE_DIST_DIR)/inventory.json.tmp $(CANDIDATE_DIST_DIR)/inventory.json
 	@echo "Migration inventory checked; see $(CANDIDATE_DIST_DIR)/inventory.json"
 
-candidate-verify: candidate-parser-verify candidate-toolchain-check candidate-stream-verify candidate-ingress-verify candidate-multiplexer-verify candidate-response-verify candidate-send-verify candidate-worker-verify
+candidate-verify: candidate-scheduler-verify candidate-parser-verify candidate-toolchain-check candidate-stream-verify candidate-ingress-verify candidate-multiplexer-verify candidate-response-verify candidate-send-verify candidate-worker-verify
 	$(MAKE) verify-pulse-pilot BUILD_LANE=$(CANDIDATE_LANE) \
 	  PULSE_PILOT_FSTAR_OPTS='--odir $(CANDIDATE_OBJ_DIR)/pulse-pilot \
 	    --cache_dir $(CANDIDATE_OBJ_DIR)/pulse-pilot $(CANDIDATE_FSTAR_OPTS) \
@@ -412,7 +452,7 @@ candidate-stream-c-smoke: candidate-stream-library
 	$(CANDIDATE_STREAM_C_DIR)/pulse-stream-smoke
 	python3 migration/check_stream_artifacts.py record --directory $(CANDIDATE_STREAM_C_DIR) --cc '$(CC)'
 
-candidate-check: candidate-parser-extract migration-inventory-check candidate-c-smoke candidate-stream-c-smoke candidate-ingress-c-smoke candidate-multiplexer-c-smoke candidate-response-c-smoke candidate-send-c-smoke candidate-worker-c-smoke
+candidate-check: candidate-scheduler-c-smoke candidate-parser-extract migration-inventory-check candidate-c-smoke candidate-stream-c-smoke candidate-ingress-c-smoke candidate-multiplexer-c-smoke candidate-response-c-smoke candidate-send-c-smoke candidate-worker-c-smoke
 
 # Run with the STABLE image after candidate-check has produced the archive.
 # Only C objects and the neutral ABI cross this boundary. A manifest rejects

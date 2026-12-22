@@ -56,6 +56,23 @@ let data_bytes (initial:stream_phase) (before input after:FStar.Seq.seq FStar.UI
     (FStar.UInt32.v plan.MODEL.source_offset) (FStar.UInt32.v plan.MODEL.destination_offset)
     (FStar.UInt32.v plan.MODEL.count)
 
+noextract
+let fragment_result (h0:FStar.Monotonic.HyperStack.mem) (ctx_ptr:buffer stream_context)
+  (fragment:authenticated_stream_fragment) (phase:stream_phase)
+  (h1:FStar.Monotonic.HyperStack.mem) : prop =
+  authenticated_stream_fragment_live h0 ctx_ptr fragment /\
+  live h1 ctx_ptr /\
+  (let ctx = FStar.Seq.index (as_seq h0 ctx_ptr) 0 in
+   modifies (loc_union (loc_buffer ctx_ptr) (loc_buffer ctx.sc_buf)) h0 h1 /\
+   FStar.Seq.index (as_seq h1 ctx_ptr) 0 == { ctx with sc_phase = phase } /\
+   data_bytes ctx.sc_phase (as_seq h0 ctx.sc_buf) (as_seq h0 fragment.msif_data)
+     (as_seq h1 ctx.sc_buf) fragment.msif_len /\
+   (let body = data_phase ctx.sc_phase (as_seq h0 fragment.msif_data) fragment.msif_len in
+    phase == (if fragment.msif_fin then
+      finish_doq_phase body (FStar.Seq.index (as_seq h1 ctx.sc_buf) 0)
+                            (FStar.Seq.index (as_seq h1 ctx.sc_buf) 1)
+      else body)))
+
 (* MsQuic-facing ingress boundary. The shell owns TLS, QUIC transport, stream
    callbacks, and lifetime checks; the verified core owns DoQ length framing. *)
 val handle_authenticated_stream_fragment :
@@ -66,18 +83,7 @@ val handle_authenticated_stream_fragment :
   ST stream_phase
     (requires (fun h0 ->
       authenticated_stream_fragment_live h0 ctx_ptr fragment))
-    (ensures (fun h0 phase h1 ->
-      live h1 ctx_ptr /\
-      (let ctx = FStar.Seq.index (LowStar.Buffer.as_seq h0 ctx_ptr) 0 in
-       modifies (loc_union (loc_buffer ctx_ptr) (loc_buffer ctx.sc_buf)) h0 h1 /\
-       FStar.Seq.index (as_seq h1 ctx_ptr) 0 == { ctx with sc_phase = phase } /\
-       data_bytes ctx.sc_phase (as_seq h0 ctx.sc_buf) (as_seq h0 fragment.msif_data)
-         (as_seq h1 ctx.sc_buf) fragment.msif_len /\
-       (let body = data_phase ctx.sc_phase (as_seq h0 fragment.msif_data) fragment.msif_len in
-        phase == (if fragment.msif_fin then
-          finish_doq_phase body (FStar.Seq.index (as_seq h1 ctx.sc_buf) 0)
-                                (FStar.Seq.index (as_seq h1 ctx.sc_buf) 1)
-          else body)))))
+    (ensures (fun h0 phase h1 -> fragment_result h0 ctx_ptr fragment phase h1))
 
 let handle_authenticated_stream_fragment _auth _borrow ctx_ptr fragment =
   let phase = handle_stream_data ctx_ptr fragment.msif_data fragment.msif_len in

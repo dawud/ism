@@ -179,10 +179,8 @@ val dispatch_shell_event :
       shell_event_live h0 event))
     (ensures (fun h0 _ h1 ->
       match event with
-      | AuthenticatedStreamData ctx_ptr _fragment ->
-          (let ctx = FStar.Seq.index (LowStar.Buffer.as_seq h0 ctx_ptr) 0 in
-           modifies (loc_union (loc_buffer ctx_ptr) (loc_buffer ctx.sc_buf)) h0 h1) /\
-          live h1 ctx_ptr
+      | AuthenticatedStreamData ctx_ptr fragment ->
+          exists (phase:stream_phase). INGRESS.fragment_result h0 ctx_ptr fragment phase h1
       | ProcessingReady conn response_buffer response_capacity stream_id ->
           exists (len:FStar.UInt32.t).
             ready_result READY.Formerr h0 conn response_buffer response_capacity stream_id len h1

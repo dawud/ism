@@ -221,7 +221,8 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Test the shared result model with the Pulse table and workers. See DR-0055.
   - [x] Move worker lookup and phase dispatch to Pulse for all six helpers.
     Test the extracted dispatcher with the actual parser and EverParse callbacks. See DR-0056.
-  - [ ] Port the remaining scheduler operations, worker, shell, and parser buffers, and sequential cache.
+  - [x] Port the three shell events to Pulse. Prove the dispatch results and test the generated C union. See DR-0057.
+  - [ ] Port the remaining worker, shell, and parser buffers and the sequential cache.
     Review all remaining entries in the migration inventory.
 - [ ] **M5: Stable promotion.** Pass full verification, EverParse, extraction,
   C compile/link, and all MsQuic smoke gates on a clean candidate build. Review

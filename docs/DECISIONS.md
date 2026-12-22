@@ -1679,3 +1679,21 @@ The proof depends on the callback preserving the request. It does not establish 
 C still maps shell storage to the snapshot and blocks all pending sends.
 The stable toolchain and default build remain unchanged.
 See the [worker ABI](PULSE_WORKER_C_ABI.md) and [integration review](PULSE_WORKER_INTEGRATION.md).
+
+## DR-0057 Verify the three shell events in Pulse
+
+Keep the sequential event model from `DNS.ShellScheduler`.
+The stable data event now exposes the same phase and byte result as the ingress function.
+This lets callers reason about the DNS ID after the copy, including a FIN in the same event.
+
+The Pulse event carries ghost snapshots for the resources that each branch needs.
+Extraction removes those snapshots. One dispatcher composes the ingress, ready worker, and table close proofs.
+The ready event selects FORMERR for the first matching stream in the processing phase.
+An earlier match in another phase blocks later matches.
+Both send outcomes close by stream ID and preserve the descriptor bytes.
+
+Use the generated union only in the standalone candidate test.
+The C caller must supply a valid tag, correct lengths, and exclusive storage.
+The dispatcher cannot establish transport authentication, buffer release, or notification identity.
+Keep the existing identity and replay tests in the send path for reserved connections.
+The runtime still calls separate helpers. This decision changes no public ABI or toolchain pin.

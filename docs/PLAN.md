@@ -190,6 +190,10 @@ Execute these milestones in order, keeping the stable build available:
    See [the worker ABI contract](PULSE_WORKER_C_ABI.md) and [integration review](PULSE_WORKER_INTEGRATION.md).
    This does not complete M4 or promote the toolchain.
 
+   DR-0057 adds a standalone Pulse dispatcher for the three shell events.
+   The stable and Pulse contracts specify the phase and bytes after ingress, the ready response, and the table after completion.
+   The candidate gate verifies the proofs and runs the generated C union. The runtime keeps its separate helpers.
+
    DR-0036 removes the remaining legacy helper calls from the selected worker shell object.
    Response ABI version 2 supplies synchronous descriptor preparation with exact fields and unchanged owned bytes.
    The existing send operation remains separate.

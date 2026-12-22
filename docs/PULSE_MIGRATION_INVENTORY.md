@@ -68,8 +68,10 @@ transitively on legacy code and must be checked after splitting those imports.
 | `migration/DNS.Migration.PulseWorkerMinimal.Tests.fst` | candidate-verify | Owned-array success and rejection tests, flag masks, source/tail/frame preservation, and alias rejection. | Proof-only clients. No external validator or runtime integration. |
 | `src/concurrency/DNS.ShellBoundary.fst` | verify+extract | Exact data and FIN codes, context updates, data copies, and reset and completion results. Six worker calls share the scheduler contracts. | The stable and Pulse workers share a response model. The Pulse worker shell calls no legacy shell helper. |
 | `src/concurrency/DNS.ShellResponseBoundary.fst` | verify+extract | Exact framing, copies, unchanged source and tail, context preservation, and rejection without writes. Direct completion returns 1 and applies the close contract. | Stable fallback and response oracle. The worker lane replaces descriptor preparation without changing send reservation. |
-| `src/concurrency/DNS.ShellScheduler.fst` | verify+extract | The data wrapper specifies phase and bytes. Completion specifies the table change. The ready event specifies the FORMERR response or rejection without writes. | The caller must serialize events. C supplies the table and the response buffer. Pulse selects the stream and the builder. |
-| `src/concurrency/DNS.ShellScheduler.Tests.fst` | verify | The event preserves storage on an empty table, a completed first match, or insufficient capacity. A ready first match produces exact header bytes. | These proof clients call the stable dispatcher. Extraction excludes them. |
+| `src/concurrency/DNS.ShellScheduler.fst` | verify+extract | The data event specifies the exact phase and bytes after the copy and optional FIN. The ready event specifies FORMERR or rejection without writes. Completion specifies the table change. | The caller must serialize events. The stable C shell uses separate helpers. |
+| `src/concurrency/DNS.ShellScheduler.Tests.fst` | verify | Proof clients cover a combined frame and FIN, both send outcomes, and first-match success and rejection. | Extraction excludes these clients. |
+| `migration/DNS.Migration.PulseShellScheduler.fst` | candidate-verify+extract | Pulse dispatches one fragment, ready event, or send outcome. The postcondition specifies the exact effects for that event. | The standalone C test uses the generated union. See DR-0057. |
+| `migration/DNS.Migration.PulseShellScheduler.Tests.fst` | candidate-verify | Proof clients compose the three events and require separate input storage and an unreserved connection. | Extraction excludes these clients. |
 | `src/concurrency/DNS.Worker.ReadyModel.fst` | verify | Shared results for missing and inactive streams, header builders, and the question selector. | Both compilers verify this model. The selector byte contract requires separate buffers. |
 | `src/concurrency/DNS.Worker.ReadyModel.Tests.fst` | verify | Length limits, nonzero ID rejection, exact FORMERR bytes, and unchanged output on rejection. | Both compilers verify these lemmas. |
 | `migration/DNS.Migration.PulseWorkerReady.fst` | candidate-verify+extract | First active match, phase test, builder selection, and response bytes. The parser and validator supply separate decisions. | Worker ABI version 3 passes a table snapshot to Pulse. C retains the pending send guard. |
@@ -301,7 +303,7 @@ The actual EverParse bridge uses the existing callback contract.
 Its C mapping remains trusted.
 See [the worker ABI review](PULSE_WORKER_C_ABI.md) and DR-0033.
 The trusted runtime mapping appears in [the worker integration review](PULSE_WORKER_INTEGRATION.md) and DR-0034.
-Remaining shell/scheduler ports stay open.
+DR-0057 covers the three shell events separately. The C queue still uses the individual helpers.
 The worker bridge does not establish full DNS semantics, runtime-validator equivalence, asynchronous lifetime safety, or toolchain promotion.
 
 ## M4 send ownership contract correspondence
@@ -1662,3 +1664,25 @@ DR-0056 replaces the proof-only dispatch example with an extracted implementatio
 The production worker uses the same lookup proof as the table. The C adapter passes all four slots in a snapshot.
 The dispatcher tests the phase and selects the builder. The optional parser reports its decision to Pulse.
 The new proof tests cover successful selection of the second slot and rejection of a parser that changes the request.
+
+## Shell events in Pulse
+
+DR-0057 covers the three events from `DNS.ShellScheduler.dispatch_shell_event`.
+Run `make candidate-scheduler-verify` to verify the dispatcher and its proof clients.
+Run `make candidate-scheduler-c-smoke` to include extraction and the standalone C test.
+The aggregate target `candidate-check` includes both steps.
+
+- `AuthenticatedStreamData` preserves the input and specifies the exact copy and phase.
+  FIN uses the DNS ID in the message buffer after the copy.
+- `ProcessingReady` selects the first matching active stream and requests FORMERR.
+  A miss, a different phase, or insufficient capacity leaves the output unchanged.
+- `ResponseSendFinished` closes the first matching stream on completion or drop.
+  It preserves the descriptor bytes. A missing ID leaves the table unchanged.
+
+The proof clients compose all three events and verify the response flags and slot order.
+Pulse must reject an input that aliases the message and a close that uses a reserved connection.
+The C test runs 60 sequences across all 15 split positions of a 14-byte frame, two DNS ID cases, and both send outcomes.
+It also tests duplicate stream IDs, missing IDs, and short buffers.
+The Pulse ready event requires separate storage for the selected message and the response.
+The stable contract permits some aliases. The Pulse proof covers only callers that meet its ownership requirements.
+The test does not establish queue correctness or notification identity. The runtime retains the existing send path.

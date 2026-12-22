@@ -317,6 +317,8 @@ make candidate-response-verify FSTAR_HOME=/path/to/fstar
 make candidate-send-verify FSTAR_HOME=/path/to/fstar
 # Minimal-worker header proofs without extraction:
 make candidate-worker-verify FSTAR_HOME=/path/to/fstar
+# Verify the three shell events and test the standalone C dispatcher.
+make candidate-scheduler-c-smoke FSTAR_HOME=/path/to/fstar
 # Strict send extraction, direct/neutral C tests and allocation-failure checks:
 make candidate-send-c-smoke FSTAR_HOME=/path/to/fstar
 # Focused M4 response extraction, direct generated-C and neutral ABI tests:
