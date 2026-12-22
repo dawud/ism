@@ -11,6 +11,7 @@ REQUIRED = {"ism_shell_connection_init", "ism_pulse_shell_worker_prepare",
             "ism_pulse_response_prepare", "ism_pulse_send_begin",
             "ism_pulse_stream_data", "ism_pulse_table_apply",
             "DNS_Migration_PulseMultiplexer_dispatch_close",
+            "ism_pulse_worker_dispatch", "DNS_Migration_PulseWorkerReady_dispatch",
             "ism_pulse_worker_validate_question", "DnsprotocolCheckDnsUncompressedQuestion"}
 
 

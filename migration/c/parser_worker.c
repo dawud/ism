@@ -32,14 +32,11 @@ static size_t available_stack(void)
   return sp > low && sp <= (uintptr_t)base + size ? sp - low : 0;
 }
 
-uint32_t ism_parser_worker_prepare(
-  uint8_t *request, size_t request_capacity, uint32_t length,
-  uint8_t *destination, size_t destination_capacity, uint32_t capacity)
+uint8_t ism_parser_worker_parse(uint8_t *request, uint32_t length)
 {
-  if (length > request_capacity || length > ISM_SHELL_STREAM_BUFFER_SIZE ||
-      capacity > destination_capacity ||
-      !ism_response_disjoint(request, request_capacity, destination, destination_capacity) ||
-      atomic_flag_test_and_set_explicit(&reserved, memory_order_acquire)) return 0;
+  if (length > ISM_SHELL_STREAM_BUFFER_SIZE || !ism_response_range_ok(request, length) ||
+      atomic_flag_test_and_set_explicit(&reserved, memory_order_acquire))
+    return ISM_PULSE_PARSE_UNAVAILABLE;
 
   struct ism_parser_workspace workspace = {
     .storage = malloc(ISM_PARSER_WORKSPACE_LIMIT), .capacity = ISM_PARSER_WORKSPACE_LIMIT
@@ -47,7 +44,7 @@ uint32_t ism_parser_worker_prepare(
   size_t available = workspace.storage ? available_stack() : 0;
   enum ism_parser_result result = ISM_PARSER_EXHAUSTED;
   if (available >= ISM_PARSER_STACK_REQUIRED + ISM_PARSER_STACK_RESERVE) {
-    result = ism_parser_parse(&workspace, request, request_capacity, length);
+    result = ism_parser_parse(&workspace, request, length, length);
     ism_parser_release(&workspace);
   }
   free(workspace.storage);
@@ -55,12 +52,7 @@ uint32_t ism_parser_worker_prepare(
 
   if (result == ISM_PARSER_OK) {
     ism_parser_worker_observe(length, available - ISM_PARSER_STACK_RESERVE);
-    return ism_pulse_worker_prepare(request, request_capacity, length,
-                                    destination, destination_capacity, capacity);
+    return ISM_PULSE_PARSE_ACCEPT;
   }
-  /* The error builder copies the ID. Keep the zero ID check from the question selector. */
-  if (result == ISM_PARSER_REJECTED && length >= 12 && request[0] == 0 && request[1] == 0)
-    return ism_pulse_worker_prepare_error(request, request_capacity, length,
-                                          destination, destination_capacity, capacity);
-  return 0;
+  return result == ISM_PARSER_REJECTED ? ISM_PULSE_PARSE_REJECT : ISM_PULSE_PARSE_UNAVAILABLE;
 }

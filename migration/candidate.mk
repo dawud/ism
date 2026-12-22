@@ -65,6 +65,7 @@ CANDIDATE_WORKER_FILES = src/concurrency/DNS.Worker.MinimalModel.fst \
                          migration/DNS.Migration.PulseWorkerQuestion.Tests.fst \
                          src/concurrency/DNS.Worker.ReadyModel.fst \
                          src/concurrency/DNS.Worker.ReadyModel.Tests.fst \
+                         migration/DNS.Migration.PulseWorkerReady.fst \
                          migration/DNS.Migration.PulseWorkerReady.Tests.fst
 
 .PHONY: candidate-worker-verify
@@ -82,21 +83,25 @@ candidate-worker-verify: candidate-multiplexer-verify
 CANDIDATE_RESPONSE_C_DIR = $(CANDIDATE_DIST_DIR)/pulse-response
 CANDIDATE_WORKER_C_DIR = $(CANDIDATE_DIST_DIR)/pulse-worker
 CANDIDATE_WORKER_ARCHIVE = $(CANDIDATE_WORKER_C_DIR)/libism_pulse_worker.a
-CANDIDATE_WORKER_MODULES = DNS.QUIC.StreamModel DNS.Worker.MinimalModel DNS.Worker.QuestionModel DNS.Migration.PulseStream DNS.Migration.PulseWorkerMinimal DNS.Migration.PulseWorkerQuestion Pulse.Lib.Pervasives
+CANDIDATE_WORKER_MODULES = DNS.QUIC.StreamModel DNS.Worker.MinimalModel DNS.Worker.QuestionModel DNS.Migration.PulseStream DNS.Migration.PulseWorkerMinimal DNS.Migration.PulseWorkerQuestion DNS.QUIC.TableModel DNS.Migration.PulseMultiplexer DNS.Migration.PulseWorkerReady Pulse.Lib.Pervasives
 
 .PHONY: candidate-worker-extract
 candidate-worker-extract: candidate-worker-verify
 	@mkdir -p $(CANDIDATE_WORKER_C_DIR)
 	$(FSTAR_HOME)/bin/fstar.exe $(CANDIDATE_FSTAR_OPTS) --warn_error +250 \
 	  --cache_dir $(CANDIDATE_OBJ_DIR)/worker --odir $(CANDIDATE_WORKER_C_DIR) \
+	  --include $(CANDIDATE_OBJ_DIR)/multiplexer \
 	  --include $(CANDIDATE_OBJ_DIR)/stream --include src/transport --include src/concurrency \
 	  $(addprefix --include ,$(PULSE_INCLUDE_DIRS)) \
-	  --codegen krml --extract '$(CANDIDATE_WORKER_MODULES)' migration/DNS.Migration.PulseWorkerQuestion.fst
+	  --codegen krml --extract '$(CANDIDATE_WORKER_MODULES)' migration/DNS.Migration.PulseWorkerReady.fst
 	$(FSTAR_HOME)/bin/krml -tmpdir $(CANDIDATE_WORKER_C_DIR) -skip-compilation \
 	  -warn-error @2@4@15 -fparentheses \
 	  -bundle 'DNS.Migration.PulseWorkerMinimal=DNS.Worker.MinimalModel,DNS.Migration.PulseWorkerMinimal,Pulse.Lib.Pervasives' \
 	  -bundle 'DNS.Migration.PulseWorkerQuestion=DNS.QUIC.StreamModel,DNS.Worker.QuestionModel,DNS.Migration.PulseStream,DNS.Migration.PulseWorkerQuestion' \
+	  -bundle 'DNS.Migration.PulseWorkerReady=DNS.QUIC.TableModel,DNS.Migration.PulseMultiplexer,DNS.Migration.PulseWorkerReady' \
 	  $(CANDIDATE_WORKER_C_DIR)/out.krml
+	@test -s $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerReady.c
+	@test -s $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerReady.h
 	@test -s $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.c
 	@test -s $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.h
 	@test -s $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerMinimal.c
@@ -109,8 +114,10 @@ candidate-worker-library: candidate-worker-extract
 	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_WORKER_C_DIR) \
 	  -c $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.c -o $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.o
 	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_WORKER_C_DIR) \
+	  -c $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerReady.c -o $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerReady.o
+	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_WORKER_C_DIR) \
 	  -c migration/c/ism_pulse_worker.c -o $(CANDIDATE_WORKER_C_DIR)/ism_pulse_worker.o
-	$(AR) rcs $(CANDIDATE_WORKER_ARCHIVE) $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.o $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerMinimal.o $(CANDIDATE_WORKER_C_DIR)/ism_pulse_worker.o
+	$(AR) rcs $(CANDIDATE_WORKER_ARCHIVE) $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerReady.o $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerQuestion.o $(CANDIDATE_WORKER_C_DIR)/DNS_Migration_PulseWorkerMinimal.o $(CANDIDATE_WORKER_C_DIR)/ism_pulse_worker.o
 
 candidate-worker-c-smoke: candidate-worker-library
 	$(CC) $(CANDIDATE_STREAM_CFLAGS) -I $(CANDIDATE_WORKER_C_DIR) -DISM_WORKER_DIRECT_TEST \
@@ -339,6 +346,7 @@ migration-inventory-check:
 	    migration/DNS.Migration.PulseSend.fsti migration/DNS.Migration.PulseSend.fst \
 	    src/concurrency/DNS.Worker.MinimalModel.fst src/concurrency/DNS.Worker.QuestionModel.fst \
 	    migration/DNS.Migration.PulseWorkerMinimal.fst migration/DNS.Migration.PulseWorkerQuestion.fst \
+	    migration/DNS.Migration.PulseWorkerReady.fst \
 	  > $(CANDIDATE_DIST_DIR)/inventory.json.tmp
 	@mv $(CANDIDATE_DIST_DIR)/inventory.json.tmp $(CANDIDATE_DIST_DIR)/inventory.json
 	@echo "Migration inventory checked; see $(CANDIDATE_DIST_DIR)/inventory.json"
@@ -553,8 +561,8 @@ ifeq ($(PULSE_WORKER_ENABLED),1)
 	  migration/c/pulse_worker_differential.c migration/c/legacy_shell_oracle.c \
 	  shell/link_krml_compat_stubs.c shell/link_everparse_smoke.c \
 	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o $(PULSE_SHELL_OBJECTS) \
-	  -Wl,--wrap=ism_pulse_worker_prepare,--wrap=ism_pulse_worker_abi_version \
-	  -Wl,--wrap=ism_pulse_worker_prepare_error,--wrap=ism_pulse_worker_prepare_empty_noerror,--wrap=ism_pulse_worker_validate_question \
+	  -Wl,--wrap=ism_pulse_worker_dispatch,--wrap=ism_pulse_worker_abi_version \
+	  -Wl,--wrap=ism_pulse_worker_validate_question \
 	  -o $(PULSE_INTEGRATION_DIR)/worker-differential && $(PULSE_INTEGRATION_DIR)/worker-differential
 	KRML_INCLUDEDIR="$$($(KRML_HOME)/krml -locate-include)"; \
 	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \
@@ -563,7 +571,7 @@ ifeq ($(PULSE_WORKER_ENABLED),1)
 	  migration/c/pulse_worker_runtime_smoke.c shell/link_krml_compat_stubs.c shell/link_everparse_smoke.c \
 	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o \
 	  $(PULSE_INTEGRATION_OBJ_DIR)/msquic_adapter.o $(PULSE_INTEGRATION_OBJ_DIR)/ism_event_queue.o \
-	  $(PULSE_SHELL_OBJECTS) -Wl,--wrap=ism_pulse_worker_prepare \
+	  $(PULSE_SHELL_OBJECTS) -Wl,--wrap=ism_pulse_worker_dispatch \
 	  -o $(PULSE_INTEGRATION_DIR)/worker-runtime-smoke && $(PULSE_INTEGRATION_DIR)/worker-runtime-smoke
 endif
 ifeq ($(PULSE_RESPONSE_ENABLED),1)

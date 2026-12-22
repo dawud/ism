@@ -22,11 +22,15 @@ SOURCES = (
     "src/concurrency/DNS.ShellScheduler.fst", "src/concurrency/DNS.ShellScheduler.Tests.fst",
     "src/concurrency/DNS.ShellBoundary.fst", "src/transport/DNS.QUIC.TableModel.fst",
     "migration/DNS.Migration.PulseMultiplexer.fst", "migration/DNS.Migration.PulseMultiplexer.Tests.fst",
-    "migration/DNS.Migration.PulseWorkerReady.Tests.fst",
+    "migration/DNS.Migration.PulseWorkerReady.fst", "migration/DNS.Migration.PulseWorkerReady.Tests.fst",
     "migration/DNS.Migration.PulseWorkerMinimal.fst",
     "migration/DNS.Migration.PulseWorkerMinimal.Tests.fst",
     "migration/DNS.Migration.PulseWorkerQuestion.fst",
     "migration/DNS.Migration.PulseWorkerQuestion.Tests.fst",
+    "migration/c/ism_pulse_table.h", "migration/c/ism_pulse_stream.h",
+    "migration/c/pulse_phase_decode.h", "migration/c/pulse_table_decode.h",
+    "migration/c/pulse_worker_table.h", "migration/c/parser_worker.h", "migration/c/parser_worker.c",
+    "migration/c/parser_worker_test.c", "migration/parser_runtime.mk", "migration/parser_stack.py",
     "migration/c/ism_pulse_worker.h", "migration/c/ism_pulse_worker.c",
     "migration/c/ism_pulse_worker_validator.h", "migration/c/ism_pulse_worker_everparse.c",
     "migration/c/pulse_response_ranges.h", "migration/c/pulse_worker_smoke.c",
@@ -52,10 +56,13 @@ SOURCES = (
 )
 PRODUCTS = ("DNS_Migration_PulseWorkerQuestion.c", "DNS_Migration_PulseWorkerQuestion.h",
             "DNS_Migration_PulseWorkerMinimal.c", "DNS_Migration_PulseWorkerMinimal.h",
-            "DNS_Migration_PulseWorkerMinimal.o",
+            "DNS_Migration_PulseWorkerReady.c", "DNS_Migration_PulseWorkerReady.h",
+            "DNS_Migration_PulseWorkerReady.o", "DNS_Migration_PulseWorkerMinimal.o",
             "DNS_Migration_PulseWorkerQuestion.o", "ism_pulse_worker.o", "libism_pulse_worker.a")
 MANIFEST = "worker-manifest.json"
+DISPATCH = "DNS_Migration_PulseWorkerReady_dispatch"
 EXPORTS = {
+    DISPATCH, "DNS_Migration_PulseWorkerReady_build_for_phase", "ism_pulse_worker_dispatch",
     "DNS_Migration_PulseWorkerQuestion_scan", "DNS_Migration_PulseWorkerQuestion_valid_id",
     "DNS_Migration_PulseWorkerQuestion_validate_request",
     "DNS_Migration_PulseWorkerQuestion_prepare_question_response",
@@ -71,12 +78,15 @@ EXPORTS = {
 def check_archive(directory):
     archive = directory / "libism_pulse_worker.a"
     members = subprocess.check_output(["ar", "t", str(archive)], text=True).splitlines()
-    if sorted(members) != ["DNS_Migration_PulseWorkerMinimal.o", "DNS_Migration_PulseWorkerQuestion.o", "ism_pulse_worker.o"]:
+    if sorted(members) != sorted(name for name in PRODUCTS if name.endswith(".o")):
         raise ValueError("Unexpected Pulse worker archive members")
     symbols = shared.undefined_symbols(archive)
     if "ism_pulse_worker_validate_question" not in symbols:
         raise ValueError("Missing worker validator dependency")
-    allowed = {"DNS_Migration_PulseWorkerQuestion_prepare_validated_response",
+    if DISPATCH not in symbols:
+        raise ValueError("The worker adapter must call the extracted dispatcher.")
+    allowed = {DISPATCH, "DNS_Migration_PulseWorkerQuestion_valid_id",
+               "DNS_Migration_PulseWorkerQuestion_prepare_validated_response",
                "DNS_Migration_PulseWorkerMinimal_prepare_error_response",
                "DNS_Migration_PulseWorkerMinimal_prepare_empty_noerror_response",
                "ism_pulse_worker_validate_question", "memcpy", "memmove", "memset", "__stack_chk_fail"}
@@ -103,13 +113,15 @@ def check_selection(shell, adapter, transport, queue, bridge):
     requirements = (
         (shell, {"ism_pulse_shell_worker_prepare", "ism_pulse_shell_worker_prepare_error",
                  "ism_pulse_shell_worker_prepare_empty_noerror"}),
-        (adapter, {"ism_pulse_worker_prepare", "ism_pulse_worker_prepare_error",
-                   "ism_pulse_worker_prepare_empty_noerror", "ism_pulse_worker_abi_version", "ism_pulse_table_find"}),
+        (adapter, {"ism_pulse_worker_dispatch", "ism_pulse_worker_abi_version", "ism_pulse_table_snapshot"}),
         (transport, {"ism_shell_dispatch_ready_stream_validated_minimal_response"}),
         (queue, {"ism_msquic_adapter_prepare_ready_response"}),
     )
     if any(not required <= symbols for symbols, required in requirements):
         raise ValueError("Pulse worker selection is incomplete.")
+    if adapter & {"ism_pulse_table_find", "ism_pulse_table_apply", "ism_pulse_worker_prepare",
+                  "ism_pulse_worker_prepare_error", "ism_pulse_worker_prepare_empty_noerror"}:
+        raise ValueError("The worker adapter bypasses the dispatcher.")
     forbidden = {"DNS_ShellBoundary_shell_phase_code",
                  "DNS_ShellResponseBoundary_prepare_response_send_for_stream",
                  "DNS_ShellBoundary_process_ready_stream_for_response",

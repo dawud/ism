@@ -409,10 +409,12 @@ The default build and the independent guarded ingress check keep their existing 
 
 ### Admission and response
 
-The [worker adapter](../shell/pulse_worker_adapter.c) checks the connection, pending send, stream phase, and embedded buffer before dispatch.
-The [parser worker](../migration/c/parser_worker.c) reserves one slot per process with an atomic flag.
-It allocates 2 MiB on the heap and passes the actual stream buffer capacity and message length to the parser.
+The [worker adapter](../shell/pulse_worker_adapter.c) rejects an invalid connection or a pending send before it supplies a table snapshot.
+Pulse finds the first matching stream. It calls the parser only for a ready stream in parser mode.
+The [parser callback](../migration/c/parser_worker.c) reserves one slot per process with an atomic flag.
+It allocates 2 MiB on the heap. It passes the logical message length as both the input size and the read limit.
 It releases any packet and frees the storage before it clears the flag. The reservation covers only parser storage.
+The callback returns a status code. The [Pulse dispatcher](PULSE_WORKER_C_ABI.md#table-dispatch) selects the response.
 
 | Parser outcome | Worker action |
 | --- | --- |
@@ -441,7 +443,7 @@ The check also requires the guarded ingress symbols. It permits the six reviewed
 The executable uses eager binding, the reviewed glibc build, and MsQuic v2.5.9 at `/opt/msquic/lib/libmsquic.so.2`.
 The MsQuic build ID is `af8aa2a43f3a538d9811dc87ba22762210653213`. Review changes to either library before accepting a new build.
 
-In the live test, the server parsed one 33-byte query. Its callback had 8,362,432 bytes available after the reserve.
+In the live test, the server parsed one 33-byte query. With worker ABI version 3, its callback had 8,361,776 bytes available after the reserve.
 The largest parser bound remained 31,160 bytes. The client received the expected framed response.
 The available stack is a sample from this run. Each call checks its own stack.
 

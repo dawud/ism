@@ -4,6 +4,7 @@
 #include "ism_pulse_worker.h"
 #include "msquic_adapter.h"
 #include "pulse_worker_cases.h"
+#include "pulse_worker_table.h"
 #include <pthread.h>
 
 static enum { NORMAL, NO_MEMORY, NO_STACK_INFO, EXHAUST, BUSY } mode;
@@ -32,6 +33,20 @@ int __wrap_pthread_getattr_np(pthread_t thread, pthread_attr_t *attr)
   return __real_pthread_getattr_np(thread, attr);
 }
 
+static uint32_t prepare(uint8_t *request, uint32_t length, uint8_t *output, size_t size, uint32_t capacity)
+{
+  CHECK(length <= ISM_PULSE_MESSAGE_CAPACITY);
+  uint8_t (*buffers)[ISM_PULSE_MESSAGE_CAPACITY] = calloc(ISM_PULSE_TABLE_SLOTS, sizeof *buffers);
+  CHECK(buffers);
+  ism_pulse_table table = worker_table(buffers, length);
+  memcpy(buffers[0], request, length);
+  uint32_t result = ism_pulse_worker_dispatch(&table, 4, ISM_PULSE_WORKER_PARSED,
+    ism_parser_worker_parse, output, size, capacity);
+  CHECK(!memcmp(buffers[0], request, length));
+  free(buffers);
+  return result;
+}
+
 static void *no_response(void *unused)
 {
   (void)unused;
@@ -39,7 +54,7 @@ static void *no_response(void *unused)
   uint32_t length = question(input, 3);
   memset(output, 0xa5, sizeof output);
   memcpy(before, output, sizeof before);
-  CHECK(!ism_parser_worker_prepare(input, sizeof input, length, output, sizeof output, sizeof output));
+  CHECK(!prepare(input, length, output, sizeof output, sizeof output));
   CHECK(!memcmp(output, before, sizeof before));
   return NULL;
 }
@@ -84,7 +99,7 @@ static void compare(uint8_t *request, uint32_t length, uint32_t capacity)
   memcpy(expected, output, sizeof output);
   uint32_t want = expected_response(request, length, capacity, eligible_name(request, length) != 0, expected);
   unsigned before = parses;
-  CHECK(ism_parser_worker_prepare(request, sizeof saved, length, output, sizeof output, capacity) == want);
+  CHECK(prepare(request, length, output, sizeof output, capacity) == want);
   CHECK(parses == before + 1 && !memcmp(request, saved, sizeof saved));
   CHECK(!memcmp(output, expected, sizeof output));
   ++comparisons;
@@ -99,12 +114,12 @@ static void *check_inputs(void *unused)
   };
   uint8_t output[12];
   unsigned before = accepted;
-  CHECK(ism_parser_worker_prepare(opt, sizeof opt, sizeof opt, output, sizeof output, sizeof output) == 12);
+  CHECK(prepare(opt, sizeof opt, output, sizeof output, sizeof output) == 12);
   CHECK(accepted == before + 1 && output[3] == 1);
   before = allocations;
-  CHECK(!ism_parser_worker_prepare(opt, sizeof opt, sizeof opt + 1, output, sizeof output, sizeof output));
-  CHECK(!ism_parser_worker_prepare(opt, sizeof opt, 17, opt + 500, 12, 12));
-  CHECK(!ism_parser_worker_prepare(opt, sizeof opt, 17, output, sizeof output, sizeof output + 1));
+  CHECK(!ism_parser_worker_parse(opt, sizeof opt + 1));
+  CHECK(!ism_parser_worker_parse(NULL, 17));
+  CHECK(!prepare(opt, 17, output, sizeof output, sizeof output + 1));
   CHECK(allocations == before);
   return NULL;
 }

@@ -141,8 +141,8 @@ Execute these milestones in order, keeping the stable build available:
    Table lifecycle is now integrated in the separate `pulse-table-integration-check`
    lane through a bounded C-only snapshot ABI (DR-0022); it selects shell
    find/open/reset/completion alongside Pulse ingress/FIN. The M3-only lane and
-   stable defaults remain available. The adapters remain trusted C, and worker
-   wrappers still contain read-only Low* lookups. The first response slice
+   stable defaults remain available. The adapters remain trusted C.
+   Only the earlier lanes and stable wrappers retain the Low* worker lookup. The first response slice
    (DR-0023) adds shared byte-exact framing semantics, a stronger stable wrapper
    postcondition without new preconditions, and real Pulse array framing proofs
    and regressions required by `candidate-check`. DR-0024 adds strict checked C
@@ -185,6 +185,8 @@ Execute these milestones in order, keeping the stable build available:
    DR-0035 extends the same lane to all four header-only shell helpers through worker ABI version 2.
    These helpers retain ID echo and exact header bytes without calling EverParse.
    The lane requires separate storage and rejects all pending sends.
+   DR-0056 adds worker ABI version 3. Pulse selects the first active match and handles the stream phase for all six helpers.
+   In the parser build, Pulse also selects the response from the parser result.
    See [the worker ABI contract](PULSE_WORKER_C_ABI.md) and [integration review](PULSE_WORKER_INTEGRATION.md).
    This does not complete M4 or promote the toolchain.
 

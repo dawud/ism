@@ -23,6 +23,7 @@ SOURCES = (
     "migration/DNS.Migration.PulseMultiplexer.fst",
     "migration/DNS.Migration.PulseMultiplexer.Tests.fst",
     "migration/c/ism_pulse_stream.h", "migration/c/pulse_phase_decode.h",
+    "migration/c/pulse_table_decode.h", "migration/c/pulse_response_ranges.h",
     "migration/c/ism_pulse_table.h", "migration/c/ism_pulse_table.c",
     "migration/c/pulse_multiplexer_smoke.c", "migration/c/pulse_table_abi_smoke.c",
 )

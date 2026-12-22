@@ -51,6 +51,7 @@ It pins F* `v2026.09.13`, bundled KaRaMeL, and Z3 4.13.3.
 Its blocking CI job checks shared models, real Pulse ports, proof regressions, and both original pilots.
 The C gates cover ingress, tables, response framing, send ownership, the standalone worker, and the value pilot.
 The stable `ProcessingReady` event and six worker helpers use the first active stream with the requested ID.
+The opt-in worker passes a table snapshot to Pulse. Pulse finds the first match, tests its phase, and selects the response builder.
 The [worker review](docs/PULSE_WORKER_INTEGRATION.md#ready-stream-contract) describes the byte guarantees and the remaining C responsibilities.
 
 The candidate checks a combined data/FIN wrapper through `candidate-ingress-verify`.
@@ -129,7 +130,9 @@ The stable and Pulse builders prove exact headers, result lengths, destination t
 Pulse requires separate owned arrays and preserves the source.
 The stable builders retain their existing aliasing domain.
 The fifth opt-in lane selects the Pulse question worker and header-only helpers through a reviewed C adapter.
-Worker ABI version 2 adds FORMERR and empty-NOERROR functions that echo the request ID without invoking EverParse.
+Worker ABI version 3 adds `ism_pulse_worker_dispatch`. It retains the header functions from version 2.
+FORMERR and empty NOERROR echo the request ID without invoking EverParse.
+The parser callback supplies a decision. Pulse applies the response policy, including rejection without writes when resources are unavailable.
 
 The question-worker proof slice adds exact question echo and conditional response selection.
 Both implementations use a shared model for the bounded name scan and response bytes.

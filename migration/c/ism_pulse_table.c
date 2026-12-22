@@ -1,46 +1,15 @@
 #include "ism_pulse_table.h"
 #include "DNS_Migration_PulseMultiplexer.h"
-#include "pulse_phase_decode.h"
-
-static bool range_ok(const void *p, size_t n)
-{
-  return p != NULL && n <= UINTPTR_MAX - (uintptr_t)p;
-}
-
-static bool disjoint(const void *a, size_t an, const void *b, size_t bn)
-{
-  uintptr_t ap = (uintptr_t)a, bp = (uintptr_t)b;
-  return range_ok(a, an) && range_ok(b, bn) && (ap + an <= bp || bp + bn <= ap);
-}
+#include "pulse_table_decode.h"
 
 uint32_t ism_pulse_table_abi_version(void) { return ISM_PULSE_TABLE_ABI_VERSION; }
 
 uint32_t ism_pulse_table_apply(ism_pulse_table *wire, uint32_t operation, uint64_t id)
 {
-  if (!range_ok(wire, sizeof *wire) || (uintptr_t)wire % _Alignof(ism_pulse_table) != 0 ||
-      operation > ISM_PULSE_TABLE_DISPATCH_CLOSE) return ISM_PULSE_TABLE_INVALID;
-  if (wire->count > wire->capacity || wire->capacity > ISM_PULSE_TABLE_SLOTS)
-    return ISM_PULSE_TABLE_INVALID;
-
   DNS_Migration_PulseStream_stream_context contexts[ISM_PULSE_TABLE_SLOTS];
   DNS_Migration_PulseStream_stream_context *order[ISM_PULSE_TABLE_SLOTS];
-  for (uint32_t i = 0; i < ISM_PULSE_TABLE_SLOTS; ++i) {
-    const ism_pulse_table_slot *slot = &wire->slots[i];
-    if (wire->order[i] >= ISM_PULSE_TABLE_SLOTS ||
-        slot->message_capacity < ISM_PULSE_MESSAGE_CAPACITY ||
-        !disjoint(wire, sizeof *wire, slot->message, slot->message_capacity) ||
-        !ism_pulse_decode_phase(slot->phase, &contexts[i].sc_phase))
-      return ISM_PULSE_TABLE_INVALID;
-    for (uint32_t j = 0; j < i; ++j) {
-      if (wire->order[i] == wire->order[j] ||
-          !disjoint(slot->message, slot->message_capacity,
-                    wire->slots[j].message, wire->slots[j].message_capacity))
-        return ISM_PULSE_TABLE_INVALID;
-    }
-    contexts[i].sc_id = slot->id;
-    contexts[i].sc_buf = slot->message;
-    order[i] = &contexts[wire->order[i]];
-  }
+  if (operation > ISM_PULSE_TABLE_DISPATCH_CLOSE || !ism_pulse_decode_table(wire, contexts, order))
+    return ISM_PULSE_TABLE_INVALID;
   /* Genuine separate local references and pointer array, not casts of stable
    * contexts. Message pointers are framed and never dereferenced by this port. */
   DNS_Migration_PulseMultiplexer_connection_context conn = {

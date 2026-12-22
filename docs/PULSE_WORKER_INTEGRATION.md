@@ -15,10 +15,11 @@ The empty NOERROR helper uses its own header model.
 The question selector specifies the possible lengths and preserves the response on a zero result.
 Its exact bytes depend on separate request and response storage and the validator decision.
 
-The Pulse proof client applies the same model to the three builders with separate arrays.
-It also uses the Pulse table to prove rejection when the first matching ID has another phase.
-The runtime still uses C to inspect the phase and select the request storage.
-The proof does not cover that mapping, the optional parser hook, or the timing of callbacks.
+DR-0056 puts lookup, the phase test, and builder selection in [the extracted dispatcher](../migration/DNS.Migration.PulseWorkerReady.fst).
+Pulse uses the same result model for the three builders. The proof requires separate arrays.
+It preserves the table, contexts, and request. The result depends on the validator and parser decisions.
+The proof clients cover a miss, an earlier duplicate outside `Processing`, a successful second slot, and an unavailable parser.
+The negative test requires Pulse to reject a parser that changes the request.
 
 ## Selection and build
 
@@ -32,7 +33,7 @@ All translation units that share shell records must use the same flags.
 The worker flag selects independent shell records with a distinct phase layout and tags 16 through 21.
 The default and earlier four lanes retain their generated types through aliases.
 These shell layouts are not interchangeable.
-The five neutral Pulse ABIs remain unchanged.
+The worker requires ABI version 3. The other four interfaces retain their versions.
 
 Outputs use `dist/pulse-worker-integration-v2026.09.13/` and the matching `obj/` directory.
 The gate checks all five archives and their manifests.
@@ -79,14 +80,16 @@ It does not replace a production algorithm or prove equivalence for arbitrary al
 
 The trusted `shell/pulse_worker_adapter.c` checks numeric ranges, connection alignment, retirement, and pending sends before lookup.
 It requires the entire connection and declared response range to be separate.
-The table adapter checks the bounded table and uses generated first-match lookup.
-The worker adapter accepts only a matching active embedded context in `Processing`.
+The shell adapter makes a snapshot of all four slots and their order.
+The [shared decoder](../migration/c/pulse_table_decode.h) rejects duplicate slots, invalid phase representations, short buffers, and overlapping ranges.
+The neutral worker adapter also rejects a destination that overlaps the table or any message buffer.
+Pulse reads the selected context and calls a builder only for `Processing`.
 
 The selected context must retain its embedded message pointer.
 The logical request length must fit the 65535-byte message buffer.
-The worker receives that full storage capacity, the logical request length, and the declared response capacity.
-It preserves connection metadata and message bytes.
-It neither allocates storage nor retains a pointer.
+The dispatcher obtains the request length from the phase. It preserves connection metadata and message bytes.
+The dispatcher allocates no heap storage and retains no pointer.
+The [optional parser](PULSE_PARSER_RESOURCES.md#live-msquic-loopback) reserves its own workspace during the callback.
 
 Direct callers must supply live storage, truthful capacities, and exclusive access.
 They must serialize worker calls with receive, reset, send, and completion.
@@ -116,7 +119,9 @@ See [the send integration review](PULSE_SEND_INTEGRATION.md).
 
 ## Checks and limits
 
-Compiled-object checks require the worker ABI, generated table lookup, queue handoff, and actual EverParse dependency.
+Tests on compiled objects require a table snapshot, the neutral dispatcher, the extracted dispatcher, the queue handoff, and the actual EverParse dependency.
+The shell adapter cannot call table lookup or a single-buffer builder directly.
+The differential tests require one dispatch for a valid snapshot, even on a miss or an inactive phase.
 Compiled-object checks reject all six legacy worker helpers and both remaining legacy shell helpers.
 The response adapter must call the neutral descriptor API in this lane.
 The earlier four lanes retain their previous selection.

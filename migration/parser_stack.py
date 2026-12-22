@@ -19,7 +19,7 @@ PAYLOAD_SCANS = {"DNS_Protocol_OPT_valid_options_prefix", "DNS_Protocol_ParserMo
 PAYLOAD_COPY = "DNS_Protocol_Payload_bytes_of_prefix"
 STACK_LIMIT = 65536
 STACK_RESERVE = 16384
-WORKER = "ism_parser_worker_prepare"
+WORKER = "ism_parser_worker_parse"
 MSQUIC_BUILD_ID = "af8aa2a43f3a538d9811dc87ba22762210653213"
 RED_ZONE = 128
 # The library costs include the return address. See docs/PULSE_PARSER_RESOURCES.md.

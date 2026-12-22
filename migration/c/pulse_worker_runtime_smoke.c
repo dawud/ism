@@ -6,7 +6,8 @@
 
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "Worker smoke failure at line %d: %s\n", __LINE__, #x); exit(1); } } while (0)
 
-uint32_t __real_ism_pulse_worker_prepare(uint8_t *, size_t, uint32_t, uint8_t *, size_t, uint32_t);
+uint32_t __real_ism_pulse_worker_dispatch(const ism_pulse_table *, uint64_t, uint8_t,
+  ism_pulse_worker_parser, uint8_t *, size_t, uint32_t);
 static unsigned worker_calls, sends;
 static bool send_failure;
 static uint32_t wanted_send;
@@ -22,15 +23,26 @@ static uint32_t (*header_ops[])(ism_shell_connection *, uint64_t, uint8_t *, uin
   ism_shell_process_ready_stream, ism_shell_dispatch_ready_stream,
   ism_shell_process_ready_stream_empty_response, ism_shell_dispatch_ready_stream_empty_response};
 
-uint32_t __wrap_ism_pulse_worker_prepare(uint8_t *request, size_t request_capacity,
-  uint32_t length, uint8_t *destination, size_t destination_capacity, uint32_t capacity)
+uint32_t __wrap_ism_pulse_worker_dispatch(const ism_pulse_table *table, uint64_t id, uint8_t mode,
+  ism_pulse_worker_parser parse, uint8_t *destination, size_t destination_capacity, uint32_t capacity)
 {
-  CHECK(request_capacity == ISM_SHELL_STREAM_BUFFER_SIZE && length == 17);
-  CHECK(destination == f.response && destination_capacity == capacity);
-  CHECK(memcmp(request, query + 2, 17) == 0);
-  ++worker_calls;
-  return __real_ism_pulse_worker_prepare(request, request_capacity, length,
-                                        destination, destination_capacity, capacity);
+  CHECK(!f.adapter.connection.send_pending && !parse && destination_capacity == capacity);
+  if (mode == ISM_PULSE_WORKER_VALIDATED) {
+    CHECK(destination == f.response);
+    for (uint32_t i = 0; i < table->count; ++i) {
+      const ism_pulse_table_slot *slot = &table->slots[table->order[i]];
+      if (slot->id != id) continue;
+      if (slot->phase.tag == ISM_PULSE_PROCESSING) {
+        CHECK(slot->message_capacity == ISM_SHELL_STREAM_BUFFER_SIZE && slot->phase.expected == 17);
+        CHECK(memcmp(slot->message, query + 2, 17) == 0);
+        ++worker_calls;
+      }
+      break;
+    }
+  } else {
+    CHECK(destination == f.scratch && (mode == ISM_PULSE_WORKER_FORMERR || mode == ISM_PULSE_WORKER_EMPTY_NOERROR));
+  }
+  return __real_ism_pulse_worker_dispatch(table, id, mode, parse, destination, destination_capacity, capacity);
 }
 
 static bool submit(void *ctx, uint64_t id, uint8_t *data, uint32_t length, bool fin)

@@ -15,13 +15,40 @@ It does not implement an authoritative or recursive DNS server.
 ## Caller contract
 
 The public header is `migration/c/ism_pulse_worker.h`.
-It uses only standard C types.
-The ABI version is 2.
-Version 2 adds two header-only functions without changing the question-selector signature.
+Worker ABI version 3 uses the neutral table from [table ABI version 2](PULSE_TABLE_C_ABI.md).
+It retains the three single-buffer functions from version 2.
 The shell rejects an ABI version mismatch.
 Archive checks require the new exports and current source/product hashes.
 
-Before calling `ism_pulse_worker_prepare`:
+### Table dispatch
+
+`ism_pulse_worker_dispatch` accepts a table snapshot, stream ID, mode byte, optional parser callback, destination, storage size, and writable capacity.
+
+1. Supply a live, aligned table with four separate message buffers of at least 65,535 bytes each.
+2. Supply a nonnull destination separate from the table and all four buffers.
+3. Give the call exclusive access to this storage until it returns.
+4. Use truthful sizes and a writable capacity within the destination size.
+
+The adapter rejects invalid table descriptors, slot orders, phase tags, lengths, and buffer ranges before it calls Pulse.
+Pulse searches the active prefix for the first matching ID. It tests only that stream for `Processing`.
+A miss, another phase, or an unknown mode returns zero without writes or callbacks.
+
+| Mode | Action on a ready stream |
+| --- | --- |
+| `ISM_PULSE_WORKER_VALIDATED` (0) | Apply the question selector. |
+| `ISM_PULSE_WORKER_FORMERR` (1) | Build the FORMERR header. |
+| `ISM_PULSE_WORKER_EMPTY_NOERROR` (2) | Build the empty NOERROR header. |
+| `ISM_PULSE_WORKER_PARSED` (3) | Call the parser before selecting a response. |
+
+The parser callback receives the selected message pointer and logical length.
+It must preserve caller storage, read only within that length, and retain no pointer.
+Acceptance (1) selects the question worker. Rejection (2) selects FORMERR only for a complete header with a zero ID.
+A null callback or any other code returns zero without writes.
+The dispatcher preserves the table and the message buffers. A zero result preserves the entire destination.
+
+### Single-buffer functions
+
+Apply these requirements to `ism_pulse_worker_prepare`.
 
 1. Supply live request and destination storage.
 2. Supply truthful storage sizes.
@@ -60,7 +87,7 @@ The validator can run even when destination capacity is insufficient.
 
 ## Header-only results
 
-The new functions are `ism_pulse_worker_prepare_error` and `ism_pulse_worker_prepare_empty_noerror`.
+The header functions are `ism_pulse_worker_prepare_error` and `ism_pulse_worker_prepare_empty_noerror`.
 They use the same storage, size, and separation contract as `ism_pulse_worker_prepare`.
 They require at least 12 request bytes and 12 writable destination bytes for success.
 They do not inspect the question, enforce zero ID, or call the validator.
@@ -126,7 +153,9 @@ The worker manifest records source and product hashes, candidate pins, and the C
 It includes the bridge, schema, stable container recipe, shell adapter, and runtime tests as source inputs.
 Archive checks reject unexpected members, dependencies, and exports.
 The bridge check requires the actual generated wrapper symbol.
-The archive contains separate generated header and question objects, plus the neutral adapter.
+The archive contains generated objects for headers, questions, and dispatch, plus the neutral adapter.
+The dispatcher includes its own private copy of the Pulse table lookup.
+The archive tests require the adapter to reference the extracted dispatcher.
 The header bundle contains the shared Pulse helper to avoid a dependency cycle between generated objects.
 Hashes detect accidental changes, not malicious provenance.
 
@@ -134,6 +163,7 @@ Tests cover exact output, source and tail preservation, all flag bytes, name lim
 The stable gate compares Pulse results with the extracted stable worker.
 It checks callback offsets, lengths, invocation counts, and actual validator rejection.
 Header tests additionally check nonzero IDs, exact header masks, and zero validator calls.
+Dispatch tests cover each mode byte across all six phases, every parser code, duplicate IDs, and invalid descriptors.
 
 The fifth lane tests runtime selection and response handoff.
 Asynchronous lifetime proofs, remaining imperative ports, and stable promotion remain separate work.

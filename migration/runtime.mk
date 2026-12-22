@@ -67,7 +67,7 @@ endif
 	$(CC) $(PULSE_RUNTIME_OBJ_DIR)/pulse_send_runtime_smoke.o $(PULSE_RUNTIME_OBJECTS) $(PULSE_RUNTIME_ARCHIVES) \
 	  -Wl,--wrap=malloc,--wrap=calloc,--wrap=free -o $(PULSE_RUNTIME_DIR)/send-runtime-smoke
 	$(CC) $(PULSE_RUNTIME_OBJ_DIR)/pulse_worker_runtime_smoke.o $(PULSE_RUNTIME_OBJECTS) $(PULSE_RUNTIME_ARCHIVES) \
-	  -Wl,--wrap=ism_pulse_worker_prepare -o $(PULSE_RUNTIME_DIR)/worker-runtime-smoke
+	  -Wl,--wrap=ism_pulse_worker_dispatch -o $(PULSE_RUNTIME_DIR)/worker-runtime-smoke
 	$(CC) $(PULSE_RUNTIME_OBJ_DIR)/msquic_connection_smoke.o $(PULSE_RUNTIME_CALLBACK_OBJECTS) $(PULSE_RUNTIME_ARCHIVES) -o $(PULSE_RUNTIME_DIR)/connection-smoke
 	$(CC) $(PULSE_RUNTIME_OBJ_DIR)/msquic_stream_smoke.o $(PULSE_RUNTIME_CALLBACK_OBJECTS) $(PULSE_RUNTIME_ARCHIVES) \
 	  $(MSQUIC_LDFLAGS) -pthread -o $(PULSE_RUNTIME_DIR)/stream-smoke

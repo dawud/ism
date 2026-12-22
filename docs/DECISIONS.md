@@ -1659,3 +1659,23 @@ Use `DNS.Worker.ReadyModel` in the stable postconditions and the Pulse proof cli
 The client combines Pulse lookup and the phase test for duplicate IDs. It stays outside extraction.
 The runtime still trusts C to map the selected context to its message buffer and to enforce the pending send guard.
 See the [worker integration review](PULSE_WORKER_INTEGRATION.md).
+
+## DR-0056 Dispatch ready streams in Pulse
+
+Pass the complete table snapshot and stream ID through worker ABI version 3.
+Use the same Pulse dispatcher for the direct and scheduled helpers.
+Keep the existing single-buffer functions for callers that already have a request.
+
+Pulse searches the active prefix before it tests the phase.
+The proof uses a ghost index to describe the first match or the active count on a miss.
+The search must return that index. The proof requires ownership of the selected message and a separate response.
+The C adapter rejects overlapping or invalid ranges for all four message buffers before dispatch.
+
+The optional parser callback reports acceptance, rejection, or a resource failure.
+Pulse selects the response and enforces the zero-ID rule on parser rejection.
+A resource failure leaves the response unchanged.
+The proof depends on the callback preserving the request. It does not establish parser or validator correctness.
+
+C still maps shell storage to the snapshot and blocks all pending sends.
+The stable toolchain and default build remain unchanged.
+See the [worker ABI](PULSE_WORKER_C_ABI.md) and [integration review](PULSE_WORKER_INTEGRATION.md).

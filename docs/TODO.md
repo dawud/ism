@@ -219,6 +219,8 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Test direct and scheduled completion, dropped sends, duplicate IDs, and missing IDs. See DR-0054.
   - [x] Specify `ProcessingReady` and all six minimal worker helpers. Prove first-match lookup and rejection without writes.
     Test the shared result model with the Pulse table and workers. See DR-0055.
+  - [x] Move worker lookup and phase dispatch to Pulse for all six helpers.
+    Test the extracted dispatcher with the actual parser and EverParse callbacks. See DR-0056.
   - [ ] Port the remaining scheduler operations, worker, shell, and parser buffers, and sequential cache.
     Review all remaining entries in the migration inventory.
 - [ ] **M5: Stable promotion.** Pass full verification, EverParse, extraction,
