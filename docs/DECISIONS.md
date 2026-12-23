@@ -1697,3 +1697,23 @@ The C caller must supply a valid tag, correct lengths, and exclusive storage.
 The dispatcher cannot establish transport authentication, buffer release, or notification identity.
 Keep the existing identity and replay tests in the send path for reserved connections.
 The runtime still calls separate helpers. This decision changes no public ABI or toolchain pin.
+
+## DR-0058 Verify the full worker with separate request and response buffers
+
+Keep the full worker in the verification build. The stable worker already uses the list parser, zone model, and serializer.
+Share these functions with the Pulse worker so both proofs describe the same response bytes.
+
+The first active stream with the requested ID determines the result.
+Only the processing phase can produce a response.
+A successful copy must preserve the unused tail and match the length and storage in the descriptor.
+The reference parser must read the zone response from that exact output prefix.
+A failed lookup, an inactive phase, a failed build, or insufficient capacity leaves the output unchanged.
+
+The stable parser guarantees soundness on success. Its contract allows the validator to reject a supported query.
+Pulse uses the existing validator callback contract and requires separate ownership of the request and response.
+The Pulse loop with an explicit zone root returns the descriptor for inspection.
+The default loop keeps the test zone and discards the descriptor.
+
+Keep the minimal worker ABI and runtime selection unchanged.
+The full worker still needs a resource budget and an extraction review for list processing, zone storage, and recursive copies.
+The proof covers neither transport submission nor concurrent access.

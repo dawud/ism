@@ -49,7 +49,7 @@ a claim of fully reproducible builds.
 The pinned candidate lane uses `Containerfile.candidate` and [the toolchain lock](migration/toolchain.lock).
 It pins F* `v2026.09.13`, bundled KaRaMeL, and Z3 4.13.3.
 Its blocking CI job checks shared models, real Pulse ports, proof regressions, and both original pilots.
-The C gates cover ingress, tables, response framing, send ownership, the standalone worker, and the value pilot.
+The C tests cover ingress, tables, response framing, send ownership, the minimal worker, the scheduler, and the value pilot.
 The stable `ProcessingReady` event and six worker helpers use the first active stream with the requested ID.
 The opt-in worker passes a table snapshot to Pulse. Pulse finds the first match, tests its phase, and selects the response builder.
 The [worker review](docs/PULSE_WORKER_INTEGRATION.md#ready-stream-contract) describes the byte guarantees and the remaining C responsibilities.
@@ -113,10 +113,12 @@ podman run --rm \
 
 The default command is `make candidate-check`.
 It checks tool identities, the source inventory, shared models, Pulse implementations, proof clients, and both pilots.
-It extracts the stream, combined ingress, table, response, send, and worker ports and the value pilot to C.
+It extracts the stream, combined ingress, table, response, send, minimal worker, scheduler, and value pilot to C.
 It compiles and runs their smoke tests.
 It records checked C archives and source/product manifests for the mixed gates.
-The worker now has strict C extraction and a standalone neutral ABI.
+The minimal worker has strict C extraction and a standalone neutral ABI.
+The [full worker](docs/PULSE_MIGRATION_INVENTORY.md#full-worker-proofs) uses the zone model and serializer.
+Both compilers verify its buffer contracts. The runtime still uses the minimal worker.
 
 The response and send APIs have ownership proofs, standalone C/ABI checks, and separate opt-in runtime lanes.
 The send API permits unrelated guarded table operations while protecting the pending response and reserved context.
@@ -317,6 +319,8 @@ make candidate-response-verify FSTAR_HOME=/path/to/fstar
 make candidate-send-verify FSTAR_HOME=/path/to/fstar
 # Minimal-worker header proofs without extraction:
 make candidate-worker-verify FSTAR_HOME=/path/to/fstar
+# Verify the full worker and its proof clients without extraction.
+make candidate-full-worker-verify FSTAR_HOME=/path/to/fstar
 # Verify the three shell events and test the standalone C dispatcher.
 make candidate-scheduler-c-smoke FSTAR_HOME=/path/to/fstar
 # Strict send extraction, direct/neutral C tests and allocation-failure checks:

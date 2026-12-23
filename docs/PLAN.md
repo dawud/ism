@@ -194,6 +194,11 @@ Execute these milestones in order, keeping the stable build available:
    The stable and Pulse contracts specify the phase and bytes after ingress, the ready response, and the table after completion.
    The candidate gate verifies the proofs and runs the generated C union. The runtime keeps its separate helpers.
 
+   DR-0058 ports the full worker buffers and sequential loop to Pulse.
+   Both compilers verify the shared zone, parser, serializer, and byte contracts.
+   The full worker still needs extraction and runtime integration.
+   See [the full worker proofs](PULSE_MIGRATION_INVENTORY.md#full-worker-proofs).
+
    DR-0036 removes the remaining legacy helper calls from the selected worker shell object.
    Response ABI version 2 supplies synchronous descriptor preparation with exact fields and unchanged owned bytes.
    The existing send operation remains separate.

@@ -91,6 +91,27 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(report["src/B.fst"]["direct_legacy_dependencies"], [])
         self.assertEqual(report["src/B.fst"]["transitive_legacy_dependencies"], ["LowStar.Buffer"])
 
+    def test_worker_model_does_not_import_its_parent(self):
+        parent = "src/A.fst"
+        worker = "src/B.fst"
+        model = "src/A.Model.fst"
+        interface = "src/A.Model.fsti"
+        (self.root / model).write_text("module A.Model\nlet value = 0\n")
+        (self.root / interface).write_text("module A.Model\nval value : int\n")
+        self.document.write_text(self.rows +
+                                 "| `src/A.Model.fst` | verify | model | reuse |\n"
+                                 "| `src/A.Model.fsti` | verify | interface | reuse |\n")
+        paths = [parent, worker, model, interface]
+        (self.root / worker).write_text("module B\nmodule M = A.Model\nlet y = A.Model.value\n")
+        report = inventory(self.root, paths, [parent])["modules"]
+        self.assertEqual(report[worker]["local_dependencies"], [model, interface])
+        self.assertEqual(report[worker]["transitive_legacy_dependencies"], [])
+        self.assertEqual(report[parent]["local_callers"], [])
+        (self.root / worker).write_text("module B\nopen A.Model\nlet y = A.x\n")
+        report = inventory(self.root, paths, [parent])["modules"]
+        self.assertIn(parent, report[worker]["local_dependencies"])
+        self.assertEqual(report[worker]["transitive_legacy_dependencies"], ["LowStar.Buffer"])
+
     def test_undocumented_source_fails(self):
         (self.root / "src/New.fst").write_text("module New\nopen FStar.HyperStack.ST\n")
         with self.assertRaisesRegex(ValueError, "missing=.*src/New.fst"):
@@ -338,6 +359,35 @@ class MakeTests(unittest.TestCase):
         self.assertNotIn("DNS_Migration_PulseMultiplexer.c", commands)
         self.assertNotIn("candidate-multiplexer-extract", commands)
         self.assertNotIn("-DISM_USE_PULSE_TABLE=1", self.dry_run("pulse-integration-check"))
+
+    def test_full_worker_proofs_include_the_parser_zone_and_buffers(self):
+        proof = self.dry_run("candidate-full-worker-verify", "FSTAR_HOME=/candidate")
+        for root in ("DNS.Protocol.Serializer", "DNS.Migration.PulseParser",
+                     "DNS.Migration.PulseWorkerReady", "DNS.Migration.PulseResponse",
+                     "DNS.Zone.RadixTree", "DNS.Worker.FullModel", "DNS.Worker.FullModel.Tests",
+                     "DNS.Migration.PulseWorker", "DNS.Migration.PulseWorker.Tests"):
+            self.assertIn(f"/{root}.fst", proof)
+        self.assertIn("--cache_dir obj/candidate-v2026.09.13/full-worker", proof)
+        self.assertNotIn("--lax", proof)
+        self.assertNotIn("--codegen", proof)
+        self.assertNotIn("src/concurrency/DNS.Worker.fst", proof)
+        self.assertIn("migration/DNS.Migration.PulseWorker.Tests.fst",
+                      self.dry_run("candidate-check", "FSTAR_HOME=/candidate"))
+
+    def test_full_worker_stays_out_of_both_extraction_sets(self):
+        inventory = self.dry_run("migration-inventory-check")
+        stable, candidate = inventory.split("--candidate ", 1)
+        verified, extracted = stable.split("--extracted ", 1)
+        pulse, generated = candidate.split("--candidate-extracted ", 1)
+        shared = ("src/logic/DNS.Zone.RadixTree.fst", "src/concurrency/DNS.Worker.FullModel.fst",
+                  "src/concurrency/DNS.Worker.FullModel.Tests.fst")
+        for path in (*shared, "src/concurrency/DNS.Worker.fst", "src/concurrency/DNS.Worker.Tests.fst"):
+            self.assertIn(path, verified)
+            self.assertNotIn(path, extracted)
+        for path in (*shared, "migration/DNS.Migration.PulseWorker.fst",
+                     "migration/DNS.Migration.PulseWorker.Tests.fst"):
+            self.assertIn(path, pulse)
+            self.assertNotIn(path, generated)
 
     def test_scheduler_proofs_and_inventory(self):
         root = "migration/DNS.Migration.PulseShellScheduler"

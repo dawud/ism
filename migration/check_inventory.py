@@ -58,10 +58,17 @@ def inventory(root, verified, extracted, candidate=(), candidate_extracted=()):
     sources = {path: without_comments((root / path).read_text()) for path in paths}
     names = {path: re.search(r"^module\s+([\w.]+)", source).group(1)
              for path, source in sources.items()}
-    deps = {path: {other for other in paths if other != path and
-                  re.search(r"(?<![\w.])" + re.escape(names[other]) + r"(?=\.|\b)",
-                            re.sub(r"^module\s+[\w.]+", "", source, count=1))}
-            for path, source in sources.items()}
+    # Match the longest local module name. Keep both the interface and implementation for that name.
+    by_name = {}
+    for path, name in names.items():
+        by_name.setdefault(name, set()).add(path)
+    alternatives = "|".join(map(re.escape, sorted(by_name, key=len, reverse=True)))
+    reference = re.compile(r"(?<![\w.])(?:" + alternatives + r")\b")
+    deps = {}
+    for path, source in sources.items():
+        body = re.sub(r"^module\s+[\w.]+", "", source, count=1)
+        deps[path] = {other for name in reference.findall(body)
+                      for other in by_name[name] if other != path}
     direct = {path: sorted(set(re.findall(
         r"\b(?:LowStar(?:\.[A-Z]\w*)+|FStar\.(?:Monotonic\.)?HyperStack(?:\.[A-Z]\w*)*|Steel(?:\.[A-Z]\w*)+)",
         source))) for path, source in sources.items()}

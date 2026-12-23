@@ -15,6 +15,9 @@ module SER = DNS.Protocol.Serializer
 module Z = DNS.Zone.RadixTree
 module MINIMAL = DNS.Worker.Minimal
 module L = FStar.List.Tot
+module S = FStar.Seq
+module U32 = FStar.UInt32
+module FULL = DNS.Worker.FullModel
 
 val build_worker_response_bytes :
   root:Z.tree_node ->
@@ -26,9 +29,7 @@ val build_worker_response_bytes :
     | None -> True})
 
 let build_worker_response_bytes root request =
-  match Z.build_authoritative_response_packet root request with
-  | Some response -> SER.serialize_dns_packet_bytes response
-  | None -> None
+  FULL.build root request
 
 val build_worker_response_bytes_from_buffer :
   root:Z.tree_node ->
@@ -39,6 +40,7 @@ val build_worker_response_bytes_from_buffer :
       live h0 request_buffer /\
       FStar.UInt32.v request_len <= LowStar.Buffer.length request_buffer))
     (ensures (fun h0 result h1 -> modifies_none h0 h1 /\
+      (exists accepted. result == FULL.from_input root (as_seq h0 request_buffer) request_len accepted) /\
       (match result with
        | None -> True
        | Some bytes -> exists request response.
@@ -142,7 +144,8 @@ val copy_response_bytes_to_buffer :
       pos + L.length bytes <= 4294967295))
     (ensures (fun h0 _ h1 ->
       modifies (loc_buffer out) h0 h1 /\
-      live h1 out))
+      live h1 out /\
+      FULL.copied (as_seq h0 out) (as_seq h1 out) pos bytes))
     (decreases (L.length bytes))
 
 let rec copy_response_bytes_to_buffer bytes out pos =
@@ -153,11 +156,30 @@ let rec copy_response_bytes_to_buffer bytes out pos =
       assert (pos <= 4294967295);
       let idx = FStar.UInt32.uint_to_t pos in
       assert (FStar.UInt32.v idx == pos);
+      let h0 = FStar.HyperStack.ST.get () in
       LowStar.Buffer.upd out idx byte;
       assert (pos + 1 + L.length rest <= LowStar.Buffer.length out);
       assert (pos + 1 + L.length rest <= 4294967295);
-      copy_response_bytes_to_buffer rest out (pos + 1)
+      copy_response_bytes_to_buffer rest out (pos + 1);
+      let h1 = FStar.HyperStack.ST.get () in
+      FULL.copy_step (as_seq h0 out) (as_seq h1 out) pos byte rest
 
+noextract
+let send_result (root:Z.tree_node) (ctx:stream_context) (out:buffer FStar.UInt8.t)
+  (capacity request_len:U32.t) (h0:FStar.Monotonic.HyperStack.mem)
+  (result:option EGRESS.msquic_send_descriptor) (h1:FStar.Monotonic.HyperStack.mem) : prop =
+  live h0 ctx.sc_buf /\ live h0 out /\ live h1 out /\ modifies (loc_buffer out) h0 h1 /\
+  (None? result ==> modifies_none h0 h1) /\
+  (exists accepted.
+    let bytes = FULL.from_input root (as_seq h0 ctx.sc_buf) request_len accepted in
+    let before = as_seq h0 out in
+    let after = as_seq h1 out in
+    match result with
+    | None -> FULL.written bytes before after capacity None
+    | Some d -> d.EGRESS.mssd_stream_id == ctx.sc_id /\ d.EGRESS.mssd_data == out /\
+        d.EGRESS.mssd_fin /\ FULL.written bytes before after capacity (Some d.EGRESS.mssd_len))
+
+#push-options "--split_queries always --z3rlimit 40"
 val prepare_worker_response_send :
   root:Z.tree_node ->
   ctx_ptr:buffer stream_context ->
@@ -173,9 +195,10 @@ val prepare_worker_response_send :
       (let ctx = FStar.Seq.index (LowStar.Buffer.as_seq h0 ctx_ptr) 0 in
        live h0 ctx.sc_buf /\
        FStar.UInt32.v request_len <= LowStar.Buffer.length ctx.sc_buf)))
-    (ensures (fun h0 _ h1 ->
-      modifies (loc_buffer response_buffer) h0 h1 /\
-      live h1 response_buffer))
+    (ensures (fun h0 result h1 ->
+      live h0 ctx_ptr /\ LowStar.Buffer.length ctx_ptr >= 1 /\
+      send_result root (S.index (as_seq h0 ctx_ptr) 0) response_buffer
+        response_capacity request_len h0 result h1))
 
 let prepare_worker_response_send root ctx_ptr response_buffer response_capacity request_len =
   let s = LowStar.Buffer.index ctx_ptr 0ul in
@@ -198,6 +221,8 @@ let prepare_worker_response_send root ctx_ptr response_buffer response_capacity 
       else
         None
   | None -> None
+
+#pop-options
 
 val prepare_worker_minimal_error_response_send :
   ctx_ptr:buffer stream_context ->
@@ -224,8 +249,23 @@ let prepare_worker_minimal_error_response_send ctx_ptr response_buffer response_
     response_capacity
     request_len
 
+noextract
+let loop_result (root:Z.tree_node) (conn:buffer connection_context)
+  (out:buffer FStar.UInt8.t) (capacity:U32.t) (id:FStar.UInt64.t)
+  (h0 h1:FStar.Monotonic.HyperStack.mem) : prop =
+  modifies (loc_buffer out) h0 h1 /\ live h1 out /\
+  (exists selected. lookup_result h0 conn id selected /\
+    (match selected with
+     | None -> modifies_none h0 h1
+     | Some ptr ->
+         let ctx = S.index (as_seq h0 ptr) 0 in
+         match ctx.sc_phase with
+         | Processing n -> exists d. send_result root ctx out capacity n h0 d h1
+         | _ -> modifies_none h0 h1))
+
 (* The Worker Harness *)
 (* This loop represents a thread processing a single QUIC connection *)
+#push-options "--split_queries always --z3rlimit 40"
 val worker_loop_with_root :
   root:Z.tree_node ->
   conn:buffer connection_context -> 
@@ -245,9 +285,11 @@ val worker_loop_with_root :
           active_streams_live h0 c.cc_active c.cc_capacity /\
           loc_disjoint (loc_buffer conn) (loc_buffer c.cc_active)
         else True))))
-    (ensures (fun h0 _ h1 -> True))
+    (ensures (fun h0 _ h1 ->
+      loop_result root conn response_buffer response_capacity id h0 h1))
 
 let worker_loop_with_root root conn response_buffer response_capacity id =
+  let h0 = FStar.HyperStack.ST.get () in
   let stream_opt = find_stream conn id in
   match stream_opt with
   | Some ctx_ptr ->
@@ -255,13 +297,17 @@ let worker_loop_with_root root conn response_buffer response_capacity id =
     begin
       match s.sc_phase with
       | Processing request_len ->
-          let _send_descriptor =
+          let descriptor =
             prepare_worker_response_send root ctx_ptr response_buffer response_capacity request_len in
-          ()
+          let h1 = FStar.HyperStack.ST.get () in
+          assert (send_result root s response_buffer response_capacity request_len h0 descriptor h1);
+          assert (loop_result root conn response_buffer response_capacity id h0 h1)
       | Done -> ()
       | _ -> ()
     end
   | None -> ()
+
+#pop-options
 
 val worker_loop :
   conn:buffer connection_context ->
@@ -281,7 +327,8 @@ val worker_loop :
           active_streams_live h0 c.cc_active c.cc_capacity /\
           loc_disjoint (loc_buffer conn) (loc_buffer c.cc_active)
         else True))))
-    (ensures (fun h0 _ h1 -> True))
+    (ensures (fun h0 _ h1 ->
+      loop_result Z.wildcard_test_root conn response_buffer response_capacity id h0 h1))
 
 let worker_loop conn response_buffer response_capacity id =
   worker_loop_with_root Z.wildcard_test_root conn response_buffer response_capacity id

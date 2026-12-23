@@ -10,12 +10,12 @@ and the [trusted inventory](THREAT_MODEL.md).
 `src/`, `spec/`, and `migration/` appears exactly once below, and that its gate
 agrees with the Makefile's stable and candidate verification/extraction roots.
 It also records candidate verification and extraction for shared stable modules.
-It emits direct and transitive
-LowStar/HyperStack/Steel dependencies and local callers/importers in
-`dist/candidate-v2026.09.13/inventory.json`. This conservative lexical scan is
-not F* dependency analysis: unused imports count, and generated C/external
-callers need the separate ABI review below. Adding a file or changing a build
-root without updating its row fails the candidate check.
+The report in `dist/candidate-v2026.09.13/inventory.json` lists local callers and direct and transitive dependencies on LowStar, HyperStack, and Steel.
+The scanner selects the longest matching local module name and includes its interface and implementation.
+For example, a reference to `DNS.Worker.FullModel` alone creates no dependency on `DNS.Worker`.
+The scanner counts unused imports and cannot resolve names like the F* compiler.
+Generated C and external callers need a separate ABI review.
+The inventory test fails if a new file or build root lacks a matching row.
 
 `verify+extract` means included in the stable extraction input list, **not**
 necessarily linked or executable without warning debt. `verify` means the
@@ -76,7 +76,12 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/concurrency/DNS.Worker.ReadyModel.Tests.fst` | verify | Length limits, nonzero ID rejection, exact FORMERR bytes, and unchanged output on rejection. | Both compilers verify these lemmas. |
 | `migration/DNS.Migration.PulseWorkerReady.fst` | candidate-verify+extract | First active match, phase test, builder selection, and response bytes. The parser and validator supply separate decisions. | Worker ABI version 3 passes a table snapshot to Pulse. C retains the pending send guard. |
 | `migration/DNS.Migration.PulseWorkerReady.Tests.fst` | candidate-verify | Missing IDs, duplicate IDs, and parser failures leave the destination unchanged in these tests. | The proof clients call the production dispatcher and phase handler. |
-| `src/concurrency/DNS.Worker.fst` | verify | Parser/serializer-based response construction, bounded copies and send preparation; loop discards descriptor, test-zone default | M4: port buffers, reuse pure models; production extraction is separate work |
+| `src/concurrency/DNS.Worker.fst` | verify | The first matching stream controls response preparation. Success specifies the descriptor and exact output. Rejection preserves memory. | The loop discards the descriptor. The default root contains test data. |
+| `src/concurrency/DNS.Worker.Tests.fst` | verify | Stable proof clients cover a missing stream, a completed first match, and a root query with two buffer capacities. | The stable validator can reject the query. |
+| `src/concurrency/DNS.Worker.FullModel.fst` | verify | The shared model ties the input prefix to the zone response, the serialized bytes, and the unchanged tail. | Both compilers verify the model. |
+| `src/concurrency/DNS.Worker.FullModel.Tests.fst` | verify | Root and A queries, exact response bytes, and capacity limits. | Both compilers verify the examples. |
+| `migration/DNS.Migration.PulseWorker.fst` | candidate-verify | Pulse owns the selected request and a separate output buffer. The loop with an explicit root returns the descriptor. | See DR-0058. Extraction excludes the full worker. |
+| `migration/DNS.Migration.PulseWorker.Tests.fst` | candidate-verify | Proof clients cover the response bytes, descriptor, alias rejection, short buffers, validator rejection, and first-match lookup. | Fixed validator decisions apply only to these proofs. |
 | `src/concurrency/DNS.Cache.Sharded.fst` | verify | First-shard sequential delegation; live tables; unit permission, weak wrapper postconditions and no locks | M4: preserve sequential preconditions; real sharding/concurrency remains separate |
 | `src/logic/DNS.Recursive.Cache.fst` | verify | `get_from_cache` equals first-slot model with TTL aging; insertion validates authority suffix/shape, saturated expiry and mutation footprint; trusted time | M4: retain pure TTL/policy lemmas and port buffer storage to Pulse |
 | `src/protocol/DNS.Protocol.Parser.fst` | verify+extract | The stable adapter reads an exact snapshot and calls the selected EverParse validator. | Stable buffer API and validator calls. |
@@ -109,7 +114,7 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/protocol/DNS.ProofAudit.Tests.fst` | verify | Audit regressions for names, compression, serialization, stream framing and cache policy | Retain all regressions; shared model tests expand in M2 |
 | `src/logic/DNS.Recursive.Security.fst` | verify | Case-folded authority suffix and answer-shape checks; incomplete resolver policy | Reuse pure model |
 | `src/logic/DNS.Zone.Parser.fst` | verify | Bounded one-entry binary zone parser, not text master-file semantics | Reuse pure parser; preserve limited claim |
-| `src/logic/DNS.Zone.RadixTree.fst` | verify | Authoritative lookup/response scaffolds, CNAME hop bound, partial wildcard/RRset semantics | Reuse pure logic; no new full-server claim |
+| `src/logic/DNS.Zone.RadixTree.fst` | verify | Authoritative lookup and response model with a CNAME hop limit and partial wildcard and RRset semantics. | Both compilers verify this model for the full worker. |
 
 ## Caller and C ABI review checklist
 
@@ -465,7 +470,7 @@ physical slot identities; no generated context casts or message moves are used.
 See [PULSE_TABLE_C_ABI.md](PULSE_TABLE_C_ABI.md) for exact caller obligations and
 limits. The original M3 mixed gate retains the stable table.
 DR-0056 moves the minimal worker lookup into the Pulse dispatcher.
-The full worker and stable promotion remain open.
+DR-0058 adds the full worker proofs. Full worker extraction and stable promotion remain open.
 
 ## M2 contract correspondence
 
@@ -1617,7 +1622,7 @@ The optional `pulse-parser-runtime-check` target passed on x86-64 Linux. The wor
 The live server accepted one 33-byte query and the client received the expected response.
 The linked parser bound was 31,160 bytes. The callback had 8,362,432 bytes available after the reserve.
 The C adapter releases the packet before the minimal worker builds the response.
-The full worker and deployment checks remain open. See DR-0052 and [the loopback assessment](PULSE_PARSER_RESOURCES.md#live-msquic-loopback).
+Full worker integration and deployment tests remain open. See DR-0052 and [the loopback assessment](PULSE_PARSER_RESOURCES.md#live-msquic-loopback).
 
 ## M4 shell ingress results
 
@@ -1686,3 +1691,32 @@ It also tests duplicate stream IDs, missing IDs, and short buffers.
 The Pulse ready event requires separate storage for the selected message and the response.
 The stable contract permits some aliases. The Pulse proof covers only callers that meet its ownership requirements.
 The test does not establish queue correctness or notification identity. The runtime retains the existing send path.
+
+## Full worker proofs
+
+DR-0058 covers one call to the sequential worker.
+Run `make candidate-full-worker-verify` to verify the Pulse worker with its dependencies.
+The aggregate target `candidate-check` includes this proof. The C build still uses the minimal worker.
+
+Both workers use [the shared model](../src/concurrency/DNS.Worker.FullModel.fst).
+The parser model uses the supplied request prefix. The zone function builds a response from the parsed packet.
+The serializer can fail. On success, the reference parser reads the same response from the output prefix.
+The copy preserves bytes outside the selected range.
+The descriptor identifies the stream, output buffer, exact length, and FIN flag.
+
+The stable parser contract allows rejection even for supported input.
+The Pulse worker uses the decision from the validator callback and requires separate request and response storage.
+A missing stream, a first match outside `Processing`, a rejected request, or insufficient capacity leaves the output unchanged.
+The default loop discards the descriptor. The Pulse loop with an explicit root returns it.
+
+The proofs cover the following cases.
+
+- A 17-byte query for the root produces a 17-byte response when the validator accepts it.
+  Capacity 16 leaves the output unchanged.
+- The second active slot holds a 33-byte A query for `www.example.com` with a zero DNS ID.
+  The test zone produces a 64-byte answer with address `127.0.0.1` and TTL 60.
+- A completed first match blocks a later duplicate. A missing ID preserves the output.
+- Pulse rejects a call that uses the request as the response buffer.
+
+These proofs do not establish validator equivalence, complete zone semantics, or a stack bound for the full worker.
+The worker prepares DNS message bytes. Framing, transport submission, and send reservations remain separate operations.

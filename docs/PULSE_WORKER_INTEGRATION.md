@@ -57,7 +57,8 @@ The header-only helpers select the Pulse FORMERR and empty-NOERROR builders.
 They echo the request ID without invoking EverParse.
 The runtime transport still uses the question selector and its zero-ID rule.
 DR-0057 tests the Pulse event union separately. The runtime still dispatches through the six helpers.
-The full worker, parser buffers, cache, and legacy compatibility still need migration.
+DR-0058 verifies the full worker separately. It adds no full worker C entry point.
+The remaining parser buffers, cache, and legacy compatibility still need review.
 
 ## Independent runtime build
 

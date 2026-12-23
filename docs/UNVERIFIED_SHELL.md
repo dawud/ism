@@ -45,13 +45,13 @@ the first available pointer. Contexts, message buffers, connection storage, and
 table storage must not alias improperly. C initialization establishes these
 preconditions operationally, not with a verified C ownership proof.
 
-The linked responder is only a zero-ID, uncompressed question-only selector
-that emits question-echo NOERROR or FORMERR. The full parser/zone/cache worker
-is not the linked runtime responder. A zero response length means no response;
-the adapter must not send an empty two-byte DoQ frame. One send buffer remains
-tracked in flight. A second ready stream requires explicit scheduling after
-that slot becomes available; fairness, production polling, multiple sends,
-timers, global resource budgets, and a concurrent scheduler are not proved.
+The linked responder handles uncompressed questions with a zero DNS ID.
+It returns a NOERROR response with the question or a FORMERR response.
+DR-0058 verifies a separate full worker with the zone model. The runtime keeps the minimal worker.
+A zero response length means no response. Do not send an empty two-byte DoQ frame.
+The adapter tracks one send buffer in flight.
+The shell must schedule a second ready stream after that slot becomes available.
+The proofs exclude fairness, production polling, multiple sends, timers, global resource budgets, and concurrent scheduling.
 
 This document defines the contract for the C shell that surrounds the verified
 DNS-over-QUIC core. The shell is trusted code: it is allowed to perform OS,
@@ -315,10 +315,10 @@ when. It must maintain the logical ownership expected by the verified model:
   send-completion/drop notifications.
 - At most one worker mutates a given `stream_context` at a time until real Steel
   permissions replace the bootstrap adapter.
-- A stream marked `Processing` carries the completed DNS message length and may
-  be passed to the minimal C-linked worker helper or, in verification-only
-  model paths, to `DNS.Worker.worker_loop`; other stream phases should be
-  accumulated through `handle_stream_data`.
+- A stream in `Processing` carries the complete DNS message length.
+  The C shell calls the minimal worker helper.
+  The verification build also covers `DNS.Worker.worker_loop` and `DNS.Migration.PulseWorker.worker_loop`.
+  Both loops leave the output unchanged when the first matching stream has a different phase.
 - Closed or reset streams must not be reused while any verified pointer still
   aliases their buffers.
 - The shell must enforce connection, stream, and buffer-count limits before
