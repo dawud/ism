@@ -1717,3 +1717,21 @@ The default loop keeps the test zone and discards the descriptor.
 Keep the minimal worker ABI and runtime selection unchanged.
 The full worker still needs a resource budget and an extraction review for list processing, zone storage, and recursive copies.
 The proof covers neither transport submission nor concurrent access.
+
+## DR-0059 Share the sequential cache model between Low* and Pulse
+
+Keep one definition of lookup, TTL aging, and insertion for both implementations.
+Specify the results and memory effects of the stable shard wrappers without changing their preconditions.
+Use the first slot of the first active shard. A miss ends the search.
+This preserves the existing behavior even if a later slot contains a valid answer.
+
+Require exclusive ownership of the Pulse table and the entry array of the first active shard.
+An empty table needs no entry ownership.
+A successful insertion replaces slot zero and preserves the other slots.
+A rejected insertion preserves the contents of the array.
+The caller supplies monotonic time and the authority zone.
+The suffix rule and the serializer's record requirements do not establish a complete resolver policy.
+
+Keep both caches in the verification build. Neither extraction path includes the cache.
+The stable Steel permission remains a unit value.
+Concurrent access requires a separate protocol for shard selection, synchronization, and shared ownership.

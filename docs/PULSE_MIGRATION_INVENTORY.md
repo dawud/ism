@@ -82,8 +82,13 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/concurrency/DNS.Worker.FullModel.Tests.fst` | verify | Root and A queries, exact response bytes, and capacity limits. | Both compilers verify the examples. |
 | `migration/DNS.Migration.PulseWorker.fst` | candidate-verify | Pulse owns the selected request and a separate output buffer. The loop with an explicit root returns the descriptor. | See DR-0058. Extraction excludes the full worker. |
 | `migration/DNS.Migration.PulseWorker.Tests.fst` | candidate-verify | Proof clients cover the response bytes, descriptor, alias rejection, short buffers, validator rejection, and first-match lookup. | Fixed validator decisions apply only to these proofs. |
-| `src/concurrency/DNS.Cache.Sharded.fst` | verify | First-shard sequential delegation; live tables; unit permission, weak wrapper postconditions and no locks | M4: preserve sequential preconditions; real sharding/concurrency remains separate |
-| `src/logic/DNS.Recursive.Cache.fst` | verify | `get_from_cache` equals first-slot model with TTL aging; insertion validates authority suffix/shape, saturated expiry and mutation footprint; trusted time | M4: retain pure TTL/policy lemmas and port buffer storage to Pulse |
+| `src/concurrency/DNS.Cache.Sharded.fst` | verify | The stable wrappers specify first-shard results and memory effects. The Steel permission has type unit. | DR-0059 covers sequential access only. |
+| `src/concurrency/DNS.Cache.Sharded.Tests.fst` | verify | The stable caller tests empty tables, insertion, rejection, TTL aging, and expiry. | The caller keeps table and entry storage separate. |
+| `src/logic/DNS.Recursive.Cache.fst` | verify | The stable buffer operations implement the first-slot model. Lookup and rejection preserve memory. | Keep the stable API under DR-0059. |
+| `src/logic/DNS.Recursive.CacheModel.fst` | verify | The model specifies insertion, saturated expiry, TTL aging, and preservation of other slots. | Both compilers verify these rules. |
+| `src/logic/DNS.Recursive.CacheModel.Tests.fst` | verify | Test record shape, authority suffix, case folding, time limits, and zero TTL. | Both compilers verify these cases. |
+| `migration/DNS.Migration.PulseCache.fst` | candidate-verify | Pulse requires ownership of the table and the first active shard's entries. | DR-0059 excludes extraction and concurrent access. |
+| `migration/DNS.Migration.PulseCache.Tests.fst` | candidate-verify | Test two shards, rejected writes, expiry, zero counts, and missing ownership. | Keep the negative ownership test. |
 | `src/protocol/DNS.Protocol.Parser.fst` | verify+extract | The stable adapter reads an exact snapshot and calls the selected EverParse validator. | Stable buffer API and validator calls. |
 | `src/protocol/DNS.Protocol.ParserModel.fst` | verify+extract | Pure packet parsing, subset priority, and exact snapshot specification. | Shared by both toolchains. |
 | `src/protocol/DNS.Protocol.Payload.fst` | verify+extract | The constructor specifies the length and value of each byte. | The standalone C test supplies its implementation. |
@@ -112,7 +117,7 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/protocol/DNS.Protocol.Parser.EverParseAdapter.fst` | everparse-verify | Links to separately generated DNSProtocol validators; availability constants are not semantic correspondence | Keep separately pinned generator; do not mix its checked files with candidate |
 | `src/protocol/DNS.Protocol.Parser.Tests.fst` | verify | Pure parser/serializer/subset regression lemmas | Retain all regressions after model split |
 | `src/protocol/DNS.ProofAudit.Tests.fst` | verify | Audit regressions for names, compression, serialization, stream framing and cache policy | Retain all regressions; shared model tests expand in M2 |
-| `src/logic/DNS.Recursive.Security.fst` | verify | Case-folded authority suffix and answer-shape checks; incomplete resolver policy | Reuse pure model |
+| `src/logic/DNS.Recursive.Security.fst` | verify | The owner must have the authority suffix after ASCII case folding. | Both compilers verify the suffix rule. The serializer supplies the record shape rule. |
 | `src/logic/DNS.Zone.Parser.fst` | verify | Bounded one-entry binary zone parser, not text master-file semantics | Reuse pure parser; preserve limited claim |
 | `src/logic/DNS.Zone.RadixTree.fst` | verify | Authoritative lookup and response model with a CNAME hop limit and partial wildcard and RRset semantics. | Both compilers verify this model for the full worker. |
 
@@ -1720,3 +1725,34 @@ The proofs cover the following cases.
 
 These proofs do not establish validator equivalence, complete zone semantics, or a stack bound for the full worker.
 The worker prepares DNS message bytes. Framing, transport submission, and send reservations remain separate operations.
+
+## Sequential cache proofs
+
+Run `make candidate-cache-verify` to verify the Pulse cache and its proof clients.
+The aggregate target `candidate-check` includes these proofs.
+The stable target `make verify` covers the Low* cache, the shard wrappers, and their proof clients.
+Both builds use [the shared model](../src/logic/DNS.Recursive.CacheModel.fst). Neither build extracts the cache.
+
+The stable functions `concurrent_get` and `concurrent_add` require serialized calls despite their names.
+They retain the original table and entry bounds. Their contracts now specify the results and memory effects.
+The [Pulse functions](../migration/DNS.Migration.PulseCache.fst) require exclusive ownership of the table and the first active shard's entry array.
+The caller retains ownership of separate storage for other shards.
+An empty table requires no entry array. A zero capacity or an empty table causes a miss and prevents insertion.
+
+Insertion requires a matching authority suffix and a record that satisfies `well_formed_record`.
+The suffix rule uses the owner name and ignores the query argument.
+Insertion replaces slot zero and caps expiry at the largest unsigned 64-bit time.
+Rejection preserves the previous contents. Lookup compares owner names after ASCII case folding and requires a time strictly before expiry.
+The returned TTL is the smaller of the original TTL and the remaining lifetime.
+
+The proofs cover these cases.
+
+- A record with TTL 60 enters the cache at time 10. A lookup at time 20 returns TTL 50.
+  The same lookup at time 70 misses. A zero TTL expires immediately.
+- A clock reading before insertion cannot increase the TTL above 60. The caller must still supply monotonic time.
+- Near the time limit, expiry saturates. One tick before expiry, the result has TTL 1.
+- An empty first slot prevents a hit in the second slot or shard.
+  A malformed A record and an answer outside the authority zone leave the previous entry intact.
+- Pulse rejects an insertion when the caller owns only the table of a nonempty cache.
+
+DR-0059 covers sequential operations only. The proof excludes eviction, negative caching, concurrency, and complete recursive answer validation.

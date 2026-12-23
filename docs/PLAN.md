@@ -199,6 +199,11 @@ Execute these milestones in order, keeping the stable build available:
    The full worker still needs extraction and runtime integration.
    See [the full worker proofs](PULSE_MIGRATION_INVENTORY.md#full-worker-proofs).
 
+   DR-0059 ports the sequential cache to Pulse. Both compilers verify the same first-slot model.
+   Pulse requires the caller to own the table and the entries of the first active shard.
+   Extraction, concurrent access, and a complete resolver policy remain open.
+   See [the sequential cache proofs](PULSE_MIGRATION_INVENTORY.md#sequential-cache-proofs).
+
    DR-0036 removes the remaining legacy helper calls from the selected worker shell object.
    Response ABI version 2 supplies synchronous descriptor preparation with exact fields and unchanged owned bytes.
    The existing send operation remains separate.
@@ -285,7 +290,7 @@ Track completion in [TODO.md](TODO.md#pulse-to-c-migration-and-toolchain-update)
   - Implement the **Authoritative Radix Tree** (Trie) for O(log n) lookups.
   - Implement **CNAME Chasing** with a verified hop-count limit to prevent exhaustion loops.
   - Implement **Bailiwick Validation** to prevent cache poisoning in recursive results.
-  - Implement the **Verified Cache** with TTL contracts and Pulse ownership proofs.
+  - Extend the **Verified Cache** beyond the first slot. DR-0059 covers sequential ownership and TTL contracts.
 - **Verification:** Prove that lookup functions always terminate and never leak data between query contexts.
 
 ### Phase 4: Secure Concurrency & I/O Integration

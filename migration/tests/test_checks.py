@@ -360,6 +360,33 @@ class MakeTests(unittest.TestCase):
         self.assertNotIn("candidate-multiplexer-extract", commands)
         self.assertNotIn("-DISM_USE_PULSE_TABLE=1", self.dry_run("pulse-integration-check"))
 
+    def test_sequential_cache_proofs_and_inventory(self):
+        proof = self.dry_run("candidate-cache-verify", "FSTAR_HOME=/candidate")
+        self.assertIn("--cache_dir obj/candidate-v2026.09.13/cache", proof)
+        self.assertIn("--include obj/candidate-v2026.09.13/parser", proof)
+        self.assertIn("src/protocol/DNS.Protocol.Serializer.fst", proof)
+        self.assertNotIn("--lax", proof)
+        self.assertNotIn("--codegen", proof)
+        aggregate = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
+        stable, candidate = self.dry_run("migration-inventory-check").split("--candidate ", 1)
+        verified, extracted = stable.split("--extracted ", 1)
+        pulse, generated = candidate.split("--candidate-extracted ", 1)
+        shared = ("src/logic/DNS.Recursive.Security.fst", "src/logic/DNS.Recursive.CacheModel.fst",
+                  "src/logic/DNS.Recursive.CacheModel.Tests.fst")
+        lowstar = ("src/logic/DNS.Recursive.Cache.fst", "src/concurrency/DNS.Cache.Sharded.fst",
+                   "src/concurrency/DNS.Cache.Sharded.Tests.fst")
+        for path in lowstar:
+            self.assertNotIn(path, proof)
+        for path in (*shared, *lowstar):
+            self.assertIn(path, verified)
+            self.assertNotIn(path, extracted)
+        for path in (*shared, "migration/DNS.Migration.PulseCache.fst",
+                     "migration/DNS.Migration.PulseCache.Tests.fst"):
+            self.assertIn(path, proof)
+            self.assertIn(path, aggregate)
+            self.assertIn(path, pulse)
+            self.assertNotIn(path, generated)
+
     def test_full_worker_proofs_include_the_parser_zone_and_buffers(self):
         proof = self.dry_run("candidate-full-worker-verify", "FSTAR_HOME=/candidate")
         for root in ("DNS.Protocol.Serializer", "DNS.Migration.PulseParser",
