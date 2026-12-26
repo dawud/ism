@@ -1752,3 +1752,17 @@ Retain the arithmetic compatibility functions while the release parser uses them
 Remove empty imports separately from the unused security models.
 Preserve the proof and symbol inventory for rollback before retiring any interface.
 Keep the stable toolchain pins and runtime selection unchanged.
+
+## DR-0061 Retire three empty interfaces and retain the stable cache permission
+
+Remove the unused imports of `Steel.Memory` and `Steel.ST.Util` from both workers, the multiplexer, and stream mapping.
+Remove `EverCrypt.Helpers` and `Spec.Agile.Cipher` from `DNS.Security.Context`.
+Preserve the algorithm choices and the context record. The record gives no thread safety guarantee.
+
+Retire `Steel.ST.Util`, `EverCrypt.Helpers`, and `Spec.Agile.Cipher` from both stable build lists.
+They declared no functions, types, or proof obligations.
+Keep `Steel.Memory` for `DNS.Cache.Sharded` and preserve the generated `Steel_Memory.h`.
+The unit permission still supplies no protection against concurrent access.
+
+Keep the gateway, handshake, and their two abstract interfaces until the separate review of proof coverage and linked symbols.
+See the [comparison and rollback instructions](PULSE_MIGRATION_INVENTORY.md#empty-interfaces-and-rollback) for the previous build at `068aab6`.

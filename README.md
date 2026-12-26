@@ -23,7 +23,7 @@ This project aims to implement a mathematically verified DNS server using F*, Lo
 - `src/security`: Legacy cryptographic/handshake adapters, not the runtime TLS stack.
 - `src/transport`: QUIC stream mapping and framing.
 - `src/logic`: Core DNS lookup logic (Authoritative & Recursive).
-- `src/concurrency`: Sequential worker/cache/shell scaffolds; Steel permissions are placeholders.
+- `src/concurrency` contains sequential workers, the cache, and the shell boundary. Only the stable cache imports `Steel.Memory`.
 - `spec`: Trusted local compatibility and external-library interfaces.
 - `shell`: C adapters and executable smoke tests; F* regressions live with the sources.
 

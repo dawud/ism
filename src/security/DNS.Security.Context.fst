@@ -1,14 +1,10 @@
 module DNS.Security.Context
 
-open EverCrypt.Helpers
-open Spec.Agile.Cipher
-
-(* We define the supported cipher suites for our modern-only server *)
 type supported_alg =
   | AES128_GCM
   | CHACHA20_POLY1305
 
-(* The connection context is stored in the 'Steel' heap for thread-safety *)
+(* The context records the algorithm and key state. It supplies no thread safety guarantee. *)
 type crypto_context = {
   algo: supported_alg;
   static_secret: FStar.Bytes.bytes; // The server's private key

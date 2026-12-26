@@ -3,8 +3,6 @@ module DNS.Worker
 open FStar.HyperStack.ST
 open LowStar.Buffer
 open LowStar.Modifies
-open Steel.Memory
-open Steel.ST.Util
 open DNS.Protocol
 open DNS.RCode
 open DNS.QUIC.StreamMapping

@@ -3,8 +3,6 @@ module DNS.QUIC.StreamMapping
 open FStar.HyperStack.ST
 open LowStar.Buffer
 open LowStar.Modifies
-open Steel.Memory
-open Steel.ST.Util
 open FStar.UInt16
 open FStar.UInt32
 open FStar.UInt64

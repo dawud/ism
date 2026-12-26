@@ -405,6 +405,25 @@ class MakeTests(unittest.TestCase):
         self.assertNotIn("--lax", proof)
         self.assertNotIn("--codegen", proof)
 
+    def test_stable_import_retirement(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as output:
+            subprocess.check_output(
+                ["make", "migration-inventory-check", f"CANDIDATE_DIST_DIR={output}"], cwd=ROOT)
+            modules = json.loads((Path(output) / "inventory.json").read_text())["modules"]
+
+        for name in ("Steel.ST.Util", "EverCrypt.Helpers", "Spec.Agile.Cipher"):
+            self.assertNotIn(name, {entry["module"] for entry in modules.values()})
+
+        context = modules["src/security/DNS.Security.Context.fst"]
+        self.assertEqual(context["gate"], "verify+extract")
+        self.assertEqual(context["local_dependencies"], [])
+        self.assertEqual(context["transitive_legacy_dependencies"], [])
+        memory = modules["spec/Steel.Memory.fsti"]
+        self.assertEqual(memory["gate"], "verify+extract")
+        self.assertEqual(memory["local_callers"], ["src/concurrency/DNS.Cache.Sharded.fst"])
+
     def test_sequential_cache_proofs_and_inventory(self):
         proof = self.dry_run("candidate-cache-verify", "FSTAR_HOME=/candidate")
         self.assertIn("--cache_dir obj/candidate-v2026.09.13/cache", proof)

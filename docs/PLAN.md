@@ -205,9 +205,10 @@ Execute these milestones in order, keeping the stable build available:
    See [the sequential cache proofs](PULSE_MIGRATION_INVENTORY.md#sequential-cache-proofs).
 
    DR-0060 records the [M4 inventory review](PULSE_MIGRATION_INVENTORY.md#m4-inventory-review).
-   The candidate verifies 64 of 92 files. The stable build alone verifies 27 files.
+   DR-0061 retires [three empty interfaces](PULSE_MIGRATION_INVENTORY.md#empty-interfaces-and-rollback) and keeps the context type and cache permission.
+   The candidate verifies 64 of 89 files. The stable build alone verifies 24 files.
    EverParse verifies the remaining adapter separately.
-   Retire unused imports and security models before the final M4 review.
+   Retire the unused gateway and handshake models with their abstract interfaces before the final M4 review.
    Keep the parser arithmetic helpers until the release parser has a replacement.
 
    DR-0036 removes the remaining legacy helper calls from the selected worker shell object.

@@ -32,7 +32,7 @@ The general serializer rejects inconsistent lengths and unsupported embedded-nam
 
 Low* proves sequential buffer-access bounds, liveness, disjointness obligations, and specified mutation/semantic results. Stream close swaps active and available slots; allocation initializes the next available slot and preserves other active contexts under explicit ownership preconditions.
 
-The local Steel adapter defines `vprop = unit`. It supplies no exclusive capability, lock, race-freedom proof, or concurrent resource invariant. Callers must serialize access to each connection, stream table, cache, queue, and shared send buffer. The C scaffold is not a production multi-threaded scheduler.
+Only the stable cache imports `Steel.Memory`. This interface defines `vprop = unit`. It supplies no exclusive capability, lock, race-freedom proof, or concurrent resource invariant. Callers must serialize access to each connection, stream table, cache, queue, and shared send buffer. The C scaffold is not a production multi-threaded scheduler.
 
 TLS authenticity, certificates, transport flow control, and cryptography are delegated to MsQuic and its TLS provider. Logging, constant-time cache access, jitter, automatic padding policy, PQC, global CPU/memory budgets, and CompCert integration are not implemented/proved mitigations here.
 

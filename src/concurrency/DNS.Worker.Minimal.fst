@@ -3,8 +3,6 @@ module DNS.Worker.Minimal
 open FStar.HyperStack.ST
 open LowStar.Buffer
 open LowStar.Modifies
-open Steel.Memory
-open Steel.ST.Util
 open DNS.QUIC.StreamMapping
 module EPR = DNS.Protocol.Parser.EverParseRuntime
 module CAST = FStar.Int.Cast

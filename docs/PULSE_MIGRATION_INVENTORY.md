@@ -1,9 +1,8 @@
 # Pulse migration contract and ABI inventory
 
-M1 baseline: `b51de95`, reviewed 2026-09-19. This is a migration checklist, not
-a claim that these modules already work on the candidate compiler. No source,
-interface, or proof is retired by this inventory. M2–M4 must preserve the written
-contracts, not just this summary. See [DR-0017](DECISIONS.md#dr-0017-migrate-to-pulse-with-c-extraction-before-updating-the-stable-toolchain)
+The M1 review used `b51de95` on 2026-09-19. The table tracks current files and build coverage.
+The [retirement record](#empty-interfaces-and-rollback) lists removed interfaces and the rollback revision.
+M2–M4 must preserve the written contracts. See [DR-0017](DECISIONS.md#dr-0017-migrate-to-pulse-with-c-extraction-before-updating-the-stable-toolchain)
 and the [trusted inventory](THREAT_MODEL.md).
 
 `make migration-inventory-check` checks that **every** F* source/interface under
@@ -93,15 +92,12 @@ The separate EverParse build uses `everparse-verify`. The inventory rejects an u
 | `migration/DNS.Migration.PulseParser.fst` | candidate-verify+extract | The adapter preserves array ownership and returns the pure parse result after validator acceptance. | Proof with a caller-supplied validator. |
 | `migration/DNS.Migration.PulseParser.Tests.fst` | candidate-verify | Acceptance and rejection clients preserve all input bytes. | Candidate proof clients. |
 | `spec/DNS.Protocol.Parser.EverParseRuntime.fsti` | verify+extract | The stable parser and minimal worker require live, bounded input. The byte result has no semantic guarantee. | Keep the stable calls for comparison. Pulse uses a callback and a separate C bridge. |
-| `spec/Steel.Memory.fsti` | verify+extract | The interface aliases pointers to Low* buffers. Its permission has type unit. | Retain the stable cache permission until the callers retire. Pulse uses actual ownership predicates. |
-| `spec/Steel.ST.Util.fsti` | verify+extract | This module imports Steel.Memory and defines no operations. | Remove it with the four unused imports after the stable build review. |
-| `src/security/DNS.Security.Context.fst` | verify+extract | This record has no caller or heap invariant. | Keep the type in the baseline. Retire the unused imports with their empty interfaces. |
+| `spec/Steel.Memory.fsti` | verify+extract | Only the stable cache imports this interface. The pointer aliases a Low* buffer. The permission has type unit. | Keep the cache permission and the generated `Steel_Memory.h` for compatibility. |
+| `src/security/DNS.Security.Context.fst` | verify+extract | This record has no caller or heap invariant. | Keep the algorithm choices and the context fields in the stable build. |
 | `src/security/DNS.Security.Gateway.fst` | verify+extract | The gateway copies ciphertext and relies on an abstract call. The result contract gives no authentication theorem. | Retire this unused model and its AEAD interface together after the baseline review. |
 | `src/security/DNS.Security.Handshake.fst` | verify+extract | An abstract ClientHello result controls the state. The proof covers input preservation. | Retire this unused model with its cipher interface. MsQuic handles TLS. |
 | `spec/EverCrypt.AEAD.fsti` | verify+extract | Only the gateway calls this abstract function. | Retire it with the gateway. The runtime has no such call. |
 | `spec/EverCrypt.Cipher.fsti` | verify+extract | Only the handshake model calls this abstract function. | Retire it with the handshake model. The runtime has no such call. |
-| `spec/EverCrypt.Helpers.fsti` | verify+extract | Only the context imports this empty interface. | Remove it with the unused import. |
-| `spec/Spec.Agile.Cipher.fsti` | verify+extract | Only the context imports this empty interface. | Remove it with the unused import. |
 | `src/protocol/DNS.Name.fst` | verify+extract, candidate-verify+extract | Wire order, original case, bounded construction, ASCII case folding, and reversed tree keys. | Both builds use the same name functions. |
 | `src/protocol/DNS.Protocol.fst` | verify+extract, candidate-verify+extract | DNS packet/record types and structural refinements | Reuse pure model |
 | `src/protocol/DNS.Constants.fst` | verify+extract, candidate-verify+extract | Protocol constants | Reuse |
@@ -149,7 +145,9 @@ external seams require explicit review as each replacement is integrated:
 - [x] Review response framing, descriptor handoff, send identity, and release.
 - [x] Compare all 23 EverParse declarations and trace the 19 calls that the parser uses.
 - [x] Review security callers, generated headers, and compatibility symbols.
-- [ ] Retire unused interfaces and demonstrate a complete candidate build for the selected runtime.
+- [x] Remove the three empty interfaces and their imports. Preserve the context and the cache permission.
+- [ ] Retire the unused security models and their two abstract interfaces.
+- [ ] Demonstrate a complete candidate build for the selected runtime.
   Preserve all required contracts and regression tests.
 
 See the [M4 inventory review](#m4-inventory-review) for the evidence and limits of each review.
@@ -1747,35 +1745,35 @@ DR-0059 covers sequential operations only. The proof excludes eviction, negative
 
 ## M4 inventory review
 
-DR-0060 covers the December 2026 review. The inventory includes 92 files.
+DR-0060 covers the December 2026 review. After DR-0061 the inventory includes 89 files.
 Run `make migration-inventory-check` to regenerate the caller and dependency report.
 The table counts source files and interfaces separately. A build can verify a file without emitting C.
 
 | Build coverage | Files | Extraction inputs |
 | --- | ---: | --- |
 | Both compilers | 31 | 13 stable, 11 candidate |
-| Stable only | 27 | 20 stable |
+| Stable only | 24 | 17 stable |
 | Candidate only | 33 | 13 candidate |
 | Separate EverParse build | 1 | The generator supplies the validator C files. |
 
 The scanner found no LowStar, HyperStack, or Steel imports among the 64 candidate files.
-It counts 24 files with direct or transitive legacy imports in the stable build.
-The pure context and its two empty imports account for the other three stable files.
+It counts 23 files with direct or transitive legacy imports in the stable build.
+The pure context is the only other file exclusive to the stable build.
 The pinned EverParse compiler verifies the separate adapter.
 The inventory compares both sets of roots and follows local dependencies through interfaces and implementations.
 The compiler and linker still determine which code runs.
 
 ### Shell and parser buffers
 
-The following groups account for the 20 stable extraction inputs outside the candidate build.
+The following groups account for the 17 stable extraction inputs outside the candidate build.
 
 | Stable inputs | Count | Disposition |
 | --- | ---: | --- |
 | Stream mapping, multiplexer, MsQuic ingress, egress, and completion | 5 | Retain the comparison implementations. Pulse has stream, table, ingress, response, and send contracts. |
 | Minimal worker, scheduler, and both shell boundaries | 4 | Retain the stable ABI. The independent worker uses Pulse through C adapters. The event dispatcher has a standalone C test. |
 | Buffer parser and EverParse runtime interface | 2 | Retain the stable parser for comparisons. The optional parser server uses the Pulse callback. |
-| Steel interfaces | 2 | Remove unused imports after the stable caller review. Keep the cache permission until its caller retires. |
-| Security modules and their four interfaces | 7 | Retain the pure context type. Retire the unused models and imports in a separate change. |
+| Steel interface | 1 | Preserve the generated permission type. Only the stable cache needs the F* interface. |
+| Security modules and their two interfaces | 5 | Retain the pure context type. Retire the unused models and their abstract interfaces separately. |
 
 Seven stable files cover the full worker and its tests, the sequential cache and its tests, scheduler tests, and adapter audit cases.
 The candidate verifies their shared models, Pulse operations, and proof clients.
@@ -1829,9 +1827,51 @@ No local F* caller uses the gateway, handshake, or context. The generated EverCr
 Neither stable shell object calls them. The independent runtime excludes the security and Steel symbols.
 The gateway contract gives buffer liveness and bounds. The handshake contract preserves memory.
 Neither contract establishes authentication. MsQuic supplies TLS in the live test.
-The worker, minimal worker, multiplexer, and stream mapping import both Steel interfaces without using their definitions.
 Only the cache shard permission uses `vprop`. Its unit value gives no concurrency guarantee.
-Retirement must preserve the baseline for rollback and record any lost proof coverage.
+
+### Empty interfaces and rollback
+
+At `068aab6`, the four modules below imported both `Steel.Memory` and `Steel.ST.Util` without using their definitions.
+
+- `DNS.Worker`
+- `DNS.Worker.Minimal`
+- `DNS.QUIC.Multiplexer`
+- `DNS.QUIC.StreamMapping`
+
+DR-0061 removes those imports and the two imports in `DNS.Security.Context`.
+The stable build drops three empty interfaces from verification and extraction.
+
+| Retired interface | Previous callers | Contract effect |
+| --- | --- | --- |
+| `Steel.ST.Util` | Both workers, the multiplexer, and stream mapping | The interface imported `Steel.Memory` and declared no operations. |
+| `EverCrypt.Helpers` | The context | The interface imported `FStar.Bytes`. The context already names `FStar.Bytes.bytes` directly. |
+| `Spec.Agile.Cipher` | The context | The interface declared no algorithm or contract. The context defines both algorithm choices. |
+
+The three interfaces supplied no proof, assumption, or executable function.
+The stable build still verifies the cache and passes `Steel.Memory` to KaRaMeL for header compatibility.
+The gateway and handshake still depend on their abstract interfaces.
+The candidate build and the runtime selection do not change.
+
+The stable build used fresh directories for proofs, extraction, and EverParse.
+All 11 generated KaRaMeL C files and headers matched the previous build except for the invocation comments.
+The six stable smoke binaries retained the same global symbol names and types according to `nm -g`.
+These comparisons cover the repository builds. External F* clients that import a retired module must remove the import or use the earlier revision.
+
+The candidate build passed with its existing proof cache. All 126 migration tests passed.
+Both parsers agreed on 79 fixtures and all 19 validator calls.
+Both C tests, all six stable MsQuic tests, and all seven integration paths passed.
+The stable build still reports warning 250 for `mgcmalloc_of_list_partial`, `filter_map`, and `index`.
+The compiler also reports the existing `KRML_CHECK_SIZE` redefinition.
+
+To reproduce the earlier build, use a separate worktree.
+
+1. Run `git worktree add --detach ../ism-before-import-removal 068aab6` from the repository root.
+2. Enter that worktree.
+3. Run `make migration-inventory-check`.
+4. Run `make verify extract c-compile-smoke c-link-smoke` in the [stable container](../README.md).
+5. Compare the inventory and the generated C files with the current build.
+
+Keep the earlier worktree separate from the current proof cache and generated files.
 
 ### Full worker extraction limits
 
