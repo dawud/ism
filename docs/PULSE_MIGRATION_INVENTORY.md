@@ -17,21 +17,17 @@ The scanner counts unused imports and cannot resolve names like the F* compiler.
 Generated C and external callers need a separate ABI review.
 The inventory test fails if a new file or build root lacks a matching row.
 
-`verify+extract` means included in the stable extraction input list, **not**
-necessarily linked or executable without warning debt. `verify` means the
-mainline proof gate only; `candidate-verify` denotes candidate-only proof roots;
-`candidate-verify+extract` also requires candidate C extraction coverage.
-`everparse-verify` uses the separately pinned generator
-and its own F*/Low* dependencies. Remaining “pure” modules can still depend
-transitively on legacy code and must be checked after splitting those imports.
+The Gate column lists each build that verifies the file. The stable build uses `verify`. The candidate uses `candidate-verify`.
+The suffix `+extract` identifies extraction inputs for that build. Extraction alone does not establish that the linker includes a symbol.
+The separate EverParse build uses `everparse-verify`. The inventory rejects an unlisted candidate dependency or a reference to a legacy API.
 
 ## Complete source inventory
 
 | File | Gate | Contracts and limits to preserve | Migration disposition |
 | --- | --- | --- | --- |
 | `src/transport/DNS.QUIC.StreamMapping.fst` | verify+extract | Exact shared-model transitions and byte-copy footprint, FIN and zero ID, bounds, mutation footprint; body-fragmentation lemma; caller-owned 65535-byte storage | M2 ABI-preserving bridge; retained baseline and M3 differential oracle; mixed shell uses Pulse ingress/FIN |
-| `src/transport/DNS.QUIC.StreamModel.fst` | verify+extract | Shared framing, FIN, DNS ID, copy plan, exact byte effects, and phase validity. Shell codes and empty FIN agreement. | Both compilers verify and extract the shared model. |
-| `src/transport/DNS.QUIC.StreamModel.Tests.fst` | verify | Framing, invalid and terminal phases, FIN, copy bounds, shell codes, and the empty FIN guard. | Both compilers verify these tests. |
+| `src/transport/DNS.QUIC.StreamModel.fst` | verify+extract, candidate-verify+extract | Shared framing, FIN, DNS ID, copy plan, exact byte effects, and phase validity. Shell codes and empty FIN agreement. | Both compilers verify and extract the shared model. |
+| `src/transport/DNS.QUIC.StreamModel.Tests.fst` | verify, candidate-verify | Framing, invalid and terminal phases, FIN, copy bounds, shell codes, and the empty FIN guard. | Both compilers verify these tests. |
 | `migration/DNS.Migration.PulseStream.fst` | candidate-verify+extract | Separate data and FIN dispatch. Exact phase, shell code, and copy effects. Ownership of the context and arrays. | The first five lanes select the extracted dispatch wrappers. The caller supplies a matching stream ID. |
 | `migration/DNS.Migration.PulseStream.Tests.fst` | candidate-verify | Split prefix, byte copies, FIN, invalid and terminal phases, dispatch results, and mismatched ID rejection. | Candidate proof tests only. |
 | `migration/DNS.Migration.PulseIngress.fst` | candidate-verify+extract | Combined fragment dispatch with optional FIN. Exact phase, shell code, and byte effects. Matching ID and separate ownership. | Ingress ABI version 2 exposes the shared code and guard. Authentication remains external. |
@@ -39,12 +35,12 @@ transitively on legacy code and must be checked after splitting those imports.
 | `migration/DNS.Migration.PulseShellBoundary.fst` | candidate-verify | Original reference-based capacity counter; no real DoQ lifecycle | Retained pilot; optional Rust assessment is separate |
 | `migration/DNS.Migration.PulseShellBoundaryValue.fst` | candidate-verify+extract | Original pure value capacity counter; no real DoQ lifecycle | Retained candidate C smoke and optional Rust experiment |
 | `src/transport/DNS.QUIC.Multiplexer.fst` | verify+extract | Lookup and close select the first matching active slot. Close specifies the swap and count. Allocation preserves other active slots under separation. | The caller initializes all slots. Stable workers retain their internal lookups. |
-| `src/transport/DNS.QUIC.TableModel.fst` | verify+extract | Distinct slots, swap properties, and the first matching active slot or a miss. | Stable and Pulse close proofs use the same predicate. Ghost definitions disappear during extraction. |
-| `src/transport/DNS.QUIC.TableModel.Tests.fst` | verify | Slot reuse, duplicate slots, last slot, empty table, and invalid count. The tests reject removal of a later match. | Both compilers verify these proofs. Extraction excludes them. |
+| `src/transport/DNS.QUIC.TableModel.fst` | verify+extract, candidate-verify+extract | Distinct slots, swap properties, and the first matching active slot or a miss. | Stable and Pulse close proofs use the same predicate. Ghost definitions disappear during extraction. |
+| `src/transport/DNS.QUIC.TableModel.Tests.fst` | verify, candidate-verify | Slot reuse, duplicate slots, last slot, empty table, and invalid count. The tests reject removal of a later match. | Both compilers verify these proofs. Extraction excludes them. |
 | `migration/DNS.Migration.PulseMultiplexer.fst` | candidate-verify+extract | Owned table and contexts, first match, rejection of duplicate or full allocation, exact updates, and shell close result. Message storage stays separate. | Table ABI version 2 selects the dispatcher. C adapters remain trusted. |
 | `migration/DNS.Migration.PulseMultiplexer.Tests.fst` | candidate-verify | Real owned-context allocate/close/reopen, failure and byte-preservation regressions | Candidate imperative proof tests; not extracted |
-| `src/transport/DNS.QUIC.ResponseModel.fst` | verify+extract | Exact framed length/rejection, big-endian prefix round trip, byte-exact payload and unchanged tail | Shared stable/Pulse framing specification; checked extraction on both compilers |
-| `src/transport/DNS.QUIC.ResponseModel.Tests.fst` | verify | Zero/max length, exact/short capacity, uint32 rejection and prefix byte boundaries | Stable and candidate verification-only regressions |
+| `src/transport/DNS.QUIC.ResponseModel.fst` | verify+extract, candidate-verify+extract | Frame length, rejection, prefix round trip, exact payload, and unchanged tail. | Both compilers verify and extract the response model. |
+| `src/transport/DNS.QUIC.ResponseModel.Tests.fst` | verify, candidate-verify | Zero/max length, exact/short capacity, uint32 rejection and prefix byte boundaries | Stable and candidate verification-only regressions |
 | `migration/DNS.Migration.PulseResponse.fst` | candidate-verify+extract | Real separate array ownership proves exact framing and unchanged source bytes. Pulse also proves exact synchronous descriptor fields and unchanged response bytes. | The worker lane selects both APIs through trusted C. Response-only and send-enabled lanes select framing with stable descriptor preparation. The C mapping remains trusted. |
 | `migration/DNS.Migration.PulseResponse.Tests.fst` | candidate-verify | Synchronous descriptor fields and owned-byte preservation join the framing regressions. | Candidate proof clients remain outside extraction. |
 | `migration/DNS.Migration.PulseSend.fsti` | candidate-verify+extract | Sealed idle/buffer and guarded connection resources. Non-wrapping generations, descriptor identity, guarded operations, and exact reserved-context completion. | Interface with an implementation, not an axiom. The send-enabled runtime selects its C ABI. The seventh lane selects guarded ingress. The mapping remains trusted. |
@@ -58,13 +54,13 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/transport/DNS.QUIC.MsQuicEgress.fst` | verify+extract | Live response buffer, length bound, and exact descriptor pointer, ID, length, and FIN. No runtime completion proof. | Older lanes retain this descriptor handoff. The worker lane selects synchronous Pulse preparation before the separate send reservation. |
 | `src/transport/DNS.QUIC.MsQuicSendCompletion.fst` | verify+extract | The descriptor and connection must be live. Both outcomes apply the close contract for the descriptor ID. | Runtime notifications remain trusted. A pending Pulse send requires the reserved context and original notification. |
 | `src/concurrency/DNS.Worker.Minimal.fst` | verify+extract | Exact header and question bytes, result lengths, tails, no-write rejection, and conditional selection. Exact copying requires disjoint buffers. | Stable preconditions and executable operations remain unchanged. The Pulse proof slice requires separate arrays. |
-| `src/concurrency/DNS.Worker.QuestionModel.fst` | verify | Bounded name scan, local eligibility, exact question bytes, and response selection conditional on an abstract validator decision. | Shared model with candidate extraction coverage. No DNS-validity theorem for validator success. |
-| `src/concurrency/DNS.Worker.QuestionModel.Tests.fst` | verify | Malformed names, length limits, zero-ID rejection, copying, tails, and conditional result correspondence. | Shared proof-only regressions. |
+| `src/concurrency/DNS.Worker.QuestionModel.fst` | verify, candidate-verify+extract | Bounded name scan, local eligibility, exact question bytes, and response selection conditional on an abstract validator decision. | Shared model with candidate extraction coverage. No DNS-validity theorem for validator success. |
+| `src/concurrency/DNS.Worker.QuestionModel.Tests.fst` | verify, candidate-verify | Malformed names, length limits, zero-ID rejection, copying, tails, and conditional result correspondence. | Shared proof-only regressions. |
 | `migration/DNS.Migration.PulseWorkerQuestion.fst` | candidate-verify+extract | Separate array ownership, exact scan and question output, source preservation, and conditional selection. Source-preserving validator callback with an explicit window. | Neutral C ABI and actual EverParse bridge. The fifth runtime lane selects the question worker through trusted C. |
 | `migration/DNS.Migration.PulseWorkerQuestion.Tests.fst` | candidate-verify | Fixed-result validator clients, malformed requests, capacity limits, exact output, source preservation, and ownership rejection. | Test models only. No runtime-validator equivalence claim. |
-| `src/concurrency/DNS.Worker.MinimalModel.fst` | verify | Exact FORMERR and empty-NOERROR header bytes, result length, rejection, and unchanged tail. | Shared model with candidate extraction coverage. The question selector uses its FORMERR behavior in the fifth lane. |
-| `src/concurrency/DNS.Worker.MinimalModel.Tests.fst` | verify | Length limits, flag masks, counts, rejection, and tail preservation. | Shared proof-only regressions. |
-| `migration/DNS.Migration.PulseWorkerMinimal.fst` | candidate-verify+extract | Separate owned arrays, exact modeled output, unchanged source and tail, and no writes on rejection. | Public header-builder extraction and worker ABI version 2. The fifth lane selects both header builders and the question selector. |
+| `src/concurrency/DNS.Worker.MinimalModel.fst` | verify, candidate-verify+extract | Exact FORMERR and empty-NOERROR header bytes, result length, rejection, and unchanged tail. | Shared model with candidate extraction coverage. The question selector uses its FORMERR behavior in the fifth lane. |
+| `src/concurrency/DNS.Worker.MinimalModel.Tests.fst` | verify, candidate-verify | Length limits, flag masks, counts, rejection, and tail preservation. | Shared proof-only regressions. |
+| `migration/DNS.Migration.PulseWorkerMinimal.fst` | candidate-verify+extract | Pulse proves exact header bytes, input and tail preservation, and rejection without writes. | Worker ABI version 3 selects both header builders through the dispatcher. |
 | `migration/DNS.Migration.PulseWorkerMinimal.Tests.fst` | candidate-verify | Owned-array success and rejection tests, flag masks, source/tail/frame preservation, and alias rejection. | Proof-only clients. No external validator or runtime integration. |
 | `src/concurrency/DNS.ShellBoundary.fst` | verify+extract | Exact data and FIN codes, context updates, data copies, and reset and completion results. Six worker calls share the scheduler contracts. | The stable and Pulse workers share a response model. The Pulse worker shell calls no legacy shell helper. |
 | `src/concurrency/DNS.ShellResponseBoundary.fst` | verify+extract | Exact framing, copies, unchanged source and tail, context preservation, and rejection without writes. Direct completion returns 1 and applies the close contract. | Stable fallback and response oracle. The worker lane replaces descriptor preparation without changing send reservation. |
@@ -72,54 +68,55 @@ transitively on legacy code and must be checked after splitting those imports.
 | `src/concurrency/DNS.ShellScheduler.Tests.fst` | verify | Proof clients cover a combined frame and FIN, both send outcomes, and first-match success and rejection. | Extraction excludes these clients. |
 | `migration/DNS.Migration.PulseShellScheduler.fst` | candidate-verify+extract | Pulse dispatches one fragment, ready event, or send outcome. The postcondition specifies the exact effects for that event. | The standalone C test uses the generated union. See DR-0057. |
 | `migration/DNS.Migration.PulseShellScheduler.Tests.fst` | candidate-verify | Proof clients compose the three events and require separate input storage and an unreserved connection. | Extraction excludes these clients. |
-| `src/concurrency/DNS.Worker.ReadyModel.fst` | verify | Shared results for missing and inactive streams, header builders, and the question selector. | Both compilers verify this model. The selector byte contract requires separate buffers. |
-| `src/concurrency/DNS.Worker.ReadyModel.Tests.fst` | verify | Length limits, nonzero ID rejection, exact FORMERR bytes, and unchanged output on rejection. | Both compilers verify these lemmas. |
+| `src/concurrency/DNS.Worker.ReadyModel.fst` | verify, candidate-verify | Shared results for missing and inactive streams, header builders, and the question selector. | Both compilers verify this model. The selector byte contract requires separate buffers. |
+| `src/concurrency/DNS.Worker.ReadyModel.Tests.fst` | verify, candidate-verify | Length limits, nonzero ID rejection, exact FORMERR bytes, and unchanged output on rejection. | Both compilers verify these lemmas. |
 | `migration/DNS.Migration.PulseWorkerReady.fst` | candidate-verify+extract | First active match, phase test, builder selection, and response bytes. The parser and validator supply separate decisions. | Worker ABI version 3 passes a table snapshot to Pulse. C retains the pending send guard. |
 | `migration/DNS.Migration.PulseWorkerReady.Tests.fst` | candidate-verify | Missing IDs, duplicate IDs, and parser failures leave the destination unchanged in these tests. | The proof clients call the production dispatcher and phase handler. |
 | `src/concurrency/DNS.Worker.fst` | verify | The first matching stream controls response preparation. Success specifies the descriptor and exact output. Rejection preserves memory. | The loop discards the descriptor. The default root contains test data. |
 | `src/concurrency/DNS.Worker.Tests.fst` | verify | Stable proof clients cover a missing stream, a completed first match, and a root query with two buffer capacities. | The stable validator can reject the query. |
-| `src/concurrency/DNS.Worker.FullModel.fst` | verify | The shared model ties the input prefix to the zone response, the serialized bytes, and the unchanged tail. | Both compilers verify the model. |
-| `src/concurrency/DNS.Worker.FullModel.Tests.fst` | verify | Root and A queries, exact response bytes, and capacity limits. | Both compilers verify the examples. |
+| `src/concurrency/DNS.Worker.FullModel.fst` | verify, candidate-verify | The shared model ties the input prefix to the zone response, the serialized bytes, and the unchanged tail. | Both compilers verify the model. |
+| `src/concurrency/DNS.Worker.FullModel.Tests.fst` | verify, candidate-verify | Root and A queries, exact response bytes, and capacity limits. | Both compilers verify the examples. |
 | `migration/DNS.Migration.PulseWorker.fst` | candidate-verify | Pulse owns the selected request and a separate output buffer. The loop with an explicit root returns the descriptor. | See DR-0058. Extraction excludes the full worker. |
 | `migration/DNS.Migration.PulseWorker.Tests.fst` | candidate-verify | Proof clients cover the response bytes, descriptor, alias rejection, short buffers, validator rejection, and first-match lookup. | Fixed validator decisions apply only to these proofs. |
 | `src/concurrency/DNS.Cache.Sharded.fst` | verify | The stable wrappers specify first-shard results and memory effects. The Steel permission has type unit. | DR-0059 covers sequential access only. |
 | `src/concurrency/DNS.Cache.Sharded.Tests.fst` | verify | The stable caller tests empty tables, insertion, rejection, TTL aging, and expiry. | The caller keeps table and entry storage separate. |
 | `src/logic/DNS.Recursive.Cache.fst` | verify | The stable buffer operations implement the first-slot model. Lookup and rejection preserve memory. | Keep the stable API under DR-0059. |
-| `src/logic/DNS.Recursive.CacheModel.fst` | verify | The model specifies insertion, saturated expiry, TTL aging, and preservation of other slots. | Both compilers verify these rules. |
-| `src/logic/DNS.Recursive.CacheModel.Tests.fst` | verify | Test record shape, authority suffix, case folding, time limits, and zero TTL. | Both compilers verify these cases. |
+| `src/logic/DNS.Recursive.CacheModel.fst` | verify, candidate-verify | The model specifies insertion, saturated expiry, TTL aging, and preservation of other slots. | Both compilers verify these rules. |
+| `src/logic/DNS.Recursive.CacheModel.Tests.fst` | verify, candidate-verify | Test record shape, authority suffix, case folding, time limits, and zero TTL. | Both compilers verify these cases. |
 | `migration/DNS.Migration.PulseCache.fst` | candidate-verify | Pulse requires ownership of the table and the first active shard's entries. | DR-0059 excludes extraction and concurrent access. |
 | `migration/DNS.Migration.PulseCache.Tests.fst` | candidate-verify | Test two shards, rejected writes, expiry, zero counts, and missing ownership. | Keep the negative ownership test. |
 | `src/protocol/DNS.Protocol.Parser.fst` | verify+extract | The stable adapter reads an exact snapshot and calls the selected EverParse validator. | Stable buffer API and validator calls. |
-| `src/protocol/DNS.Protocol.ParserModel.fst` | verify+extract | Pure packet parsing, subset priority, and exact snapshot specification. | Shared by both toolchains. |
-| `src/protocol/DNS.Protocol.Payload.fst` | verify+extract | The constructor specifies the length and value of each byte. | The standalone C test supplies its implementation. |
+| `src/protocol/DNS.Protocol.ParserModel.fst` | verify+extract, candidate-verify+extract | Pure packet parsing, subset priority, and exact snapshot specification. | Shared by both toolchains. |
+| `src/protocol/DNS.Protocol.Payload.fst` | verify+extract, candidate-verify+extract | The constructor specifies the length and value of each byte. | The candidate parser uses a trusted C copy in the tests and the optional server. |
 | `migration/DNS.Migration.ParserCall.fst` | candidate-verify+extract | Selects wrapper arguments for the requested subset. | The standalone and loopback tests use the same C bridge. |
 | `migration/DNS.Migration.ParserExtraction.fst` | candidate-verify | The extraction root includes the parser and the call descriptor. | The candidate build supplies both tests. |
 | `migration/DNS.Migration.PulseParser.fst` | candidate-verify+extract | The adapter preserves array ownership and returns the pure parse result after validator acceptance. | Proof with a caller-supplied validator. |
 | `migration/DNS.Migration.PulseParser.Tests.fst` | candidate-verify | Acceptance and rejection clients preserve all input bytes. | Candidate proof clients. |
-| `spec/DNS.Protocol.Parser.EverParseRuntime.fsti` | verify+extract | Trusted external boolean/code API with liveness/bounds but no validator success/failure semantics | M4: replace Low* buffer interface with explicit Pulse/C boundary; keep current trust debt |
-| `spec/Steel.Memory.fsti` | verify+extract | `pointer = buffer`, `vprop = unit`; trusted compatibility only, no concurrency guarantee | M4: remove after all callers migrate; never replace unit with an assumed concurrency theorem |
-| `spec/Steel.ST.Util.fsti` | verify+extract | Empty compatibility import through Steel.Memory | M4: remove only after caller/import review |
-| `src/security/DNS.Security.Context.fst` | verify+extract | Pure legacy crypto record and unused cipher/helper imports; no actual Steel heap protection | M4: retain pure types or retire after caller/C-symbol review |
-| `src/security/DNS.Security.Gateway.fst` | verify+extract | Legacy decrypt/validate uses abstract authentication and ciphertext copy; not runtime cryptography | M4: explicitly retire unused path or port written buffer contracts; update TCB |
-| `src/security/DNS.Security.Handshake.fst` | verify+extract | Abstract ClientHello validation and modeled state transition; not TLS proof | M4: retire unused path or port contracts after caller/TCB review |
-| `spec/EverCrypt.AEAD.fsti` | verify+extract | Abstract authentication/decrypt declaration; no plaintext/authenticity theorem | M4: retire with gateway or retain an explicit trusted interface |
-| `spec/EverCrypt.Cipher.fsti` | verify+extract | Abstract ClientHello check with bounded reads | M4: retire with handshake or retain explicit trust |
-| `spec/EverCrypt.Helpers.fsti` | verify+extract | Empty import shim | M4: retire after Context/import review |
-| `spec/Spec.Agile.Cipher.fsti` | verify+extract | Empty import shim | M4: retire after Context/import review |
-| `src/protocol/DNS.Name.fst` | verify+extract | Wire-order/original-case labels, bounded construction, ASCII-folded equality, distinct TLD-first key conversion | Reuse pure definitions and lemmas; check current F* compatibility |
-| `src/protocol/DNS.Protocol.fst` | verify+extract | DNS packet/record types and structural refinements | Reuse pure model |
-| `src/protocol/DNS.Constants.fst` | verify+extract | Protocol constants | Reuse |
-| `src/protocol/DNS.RCode.fst` | verify+extract | Response-code model/mappings | Reuse |
-| `src/protocol/DNS.Protocol.OPT.fst` | verify+extract | EDNS structural checks, not complete EDNS semantics | Reuse pure checks |
-| `src/protocol/DNS.Protocol.Serializer.fst` | verify+extract | Successful packet serialization parses back byte-exactly through reference parser; compressed opaque RDATA rejected | Reuse checked pure construction and round-trip contract |
-| `src/protocol/DNS.Protocol.Parser.EverParseGenerated.fst` | verify+extract | Handwritten pure subset model; not the external generated validator | Reuse model; preserve explicit distinction from generated C |
-| `src/protocol/DNS.Protocol.Parser.EverParseBoundary.fst` | verify+extract | Pure boundary/reference equivalence on modeled subset, not external runtime equivalence | Reuse lemmas after parser split |
+| `spec/DNS.Protocol.Parser.EverParseRuntime.fsti` | verify+extract | The stable parser and minimal worker require live, bounded input. The byte result has no semantic guarantee. | Keep the stable calls for comparison. Pulse uses a callback and a separate C bridge. |
+| `spec/Steel.Memory.fsti` | verify+extract | The interface aliases pointers to Low* buffers. Its permission has type unit. | Retain the stable cache permission until the callers retire. Pulse uses actual ownership predicates. |
+| `spec/Steel.ST.Util.fsti` | verify+extract | This module imports Steel.Memory and defines no operations. | Remove it with the four unused imports after the stable build review. |
+| `src/security/DNS.Security.Context.fst` | verify+extract | This record has no caller or heap invariant. | Keep the type in the baseline. Retire the unused imports with their empty interfaces. |
+| `src/security/DNS.Security.Gateway.fst` | verify+extract | The gateway copies ciphertext and relies on an abstract call. The result contract gives no authentication theorem. | Retire this unused model and its AEAD interface together after the baseline review. |
+| `src/security/DNS.Security.Handshake.fst` | verify+extract | An abstract ClientHello result controls the state. The proof covers input preservation. | Retire this unused model with its cipher interface. MsQuic handles TLS. |
+| `spec/EverCrypt.AEAD.fsti` | verify+extract | Only the gateway calls this abstract function. | Retire it with the gateway. The runtime has no such call. |
+| `spec/EverCrypt.Cipher.fsti` | verify+extract | Only the handshake model calls this abstract function. | Retire it with the handshake model. The runtime has no such call. |
+| `spec/EverCrypt.Helpers.fsti` | verify+extract | Only the context imports this empty interface. | Remove it with the unused import. |
+| `spec/Spec.Agile.Cipher.fsti` | verify+extract | Only the context imports this empty interface. | Remove it with the unused import. |
+| `src/protocol/DNS.Name.fst` | verify+extract, candidate-verify+extract | Wire order, original case, bounded construction, ASCII case folding, and reversed tree keys. | Both builds use the same name functions. |
+| `src/protocol/DNS.Protocol.fst` | verify+extract, candidate-verify+extract | DNS packet/record types and structural refinements | Reuse pure model |
+| `src/protocol/DNS.Constants.fst` | verify+extract, candidate-verify+extract | Protocol constants | Reuse |
+| `src/protocol/DNS.RCode.fst` | verify+extract, candidate-verify | Response-code model/mappings | Reuse |
+| `src/protocol/DNS.Protocol.OPT.fst` | verify+extract, candidate-verify+extract | The model covers EDNS option structure. | The parser shares the prefix scan. Full EDNS semantics remain open. |
+| `src/protocol/DNS.Protocol.Serializer.fst` | verify+extract, candidate-verify | The reference parser reads the exact packet after successful serialization. The serializer rejects opaque compressed names. | The full worker proof uses the serializer. The candidate C build excludes it. |
+| `src/protocol/DNS.Protocol.Parser.EverParseGenerated.fst` | verify+extract, candidate-verify | This handwritten model describes the subset. | Keep the generated validators in the separate EverParse build. |
+| `src/protocol/DNS.Protocol.Parser.EverParseBoundary.fst` | verify+extract, candidate-verify | The pure boundary agrees with the reference parser on the modeled subset. | Keep the reference lemmas separate from the C validator. |
 | `src/protocol/DNS.Protocol.Parser.EverParseAdapter.fst` | everparse-verify | Links to separately generated DNSProtocol validators; availability constants are not semantic correspondence | Keep separately pinned generator; do not mix its checked files with candidate |
-| `src/protocol/DNS.Protocol.Parser.Tests.fst` | verify | Pure parser/serializer/subset regression lemmas | Retain all regressions after model split |
-| `src/protocol/DNS.ProofAudit.Tests.fst` | verify | Audit regressions for names, compression, serialization, stream framing and cache policy | Retain all regressions; shared model tests expand in M2 |
-| `src/logic/DNS.Recursive.Security.fst` | verify | The owner must have the authority suffix after ASCII case folding. | Both compilers verify the suffix rule. The serializer supplies the record shape rule. |
-| `src/logic/DNS.Zone.Parser.fst` | verify | Bounded one-entry binary zone parser, not text master-file semantics | Reuse pure parser; preserve limited claim |
-| `src/logic/DNS.Zone.RadixTree.fst` | verify | Authoritative lookup and response model with a CNAME hop limit and partial wildcard and RRset semantics. | Both compilers verify this model for the full worker. |
+| `src/protocol/DNS.Protocol.Parser.Tests.fst` | verify, candidate-verify | Parser, serializer, and subset regression lemmas. | Both builds retain all cases. |
+| `src/protocol/DNS.ProofAudit.Tests.fst` | verify | The stable tests include the shared audit cases and exercise the cache and stream adapters. | The candidate tests the same inputs through the shared models. |
+| `src/protocol/DNS.ProofAudit.Model.Tests.fst` | verify, candidate-verify | Both compilers verify the audit cases for parser offsets, names, records, and TTL aging. | Keep these tests outside both extraction sets. |
+| `src/logic/DNS.Recursive.Security.fst` | verify, candidate-verify | The owner must have the authority suffix after ASCII case folding. | Both compilers verify the suffix rule. The serializer supplies the record shape rule. |
+| `src/logic/DNS.Zone.Parser.fst` | verify, candidate-verify | Both compilers verify the binary parser for one zone entry. It enforces A and AAAA lengths. | Keep this parser outside extraction. The full worker receives a zone tree. |
+| `src/logic/DNS.Zone.RadixTree.fst` | verify, candidate-verify | Authoritative lookup and response model with a CNAME hop limit and partial wildcard and RRset semantics. | Both compilers verify this model for the full worker. |
 
 ## Caller and C ABI review checklist
 
@@ -147,24 +144,15 @@ external seams require explicit review as each replacement is integrated:
   Both question-selector shell entry points use the actual EverParse bridge.
   DR-0035 adds all four header-only helpers through ABI version 2 without invoking EverParse.
   See [PULSE_WORKER_INTEGRATION.md](PULSE_WORKER_INTEGRATION.md).
-- [ ] `shell/ism_shell.c`, `ism_event_queue.c`, `msquic_adapter.c`,
-  `msquic_runtime.c`, and `msquic_connection_runtime.c`: calls into
-  `DNS.ShellBoundary` and `DNS.ShellResponseBoundary`, receive/FIN/reset ordering,
-  exact phase codes (length prefix 0, body 1, Processing 2, Done 3, AwaitingFin 4),
-  lengths, return codes, context/table field layout and integer widths.
-- [ ] Stream context, active/available slots, and 65535-byte message buffer:
-  alignment, live storage, disjointness, exclusive access, and ownership through
-  close/reset/reuse. No mixed old/new checked or `.krml` artifacts.
-- [ ] Response buffer and descriptor: two-byte prefix capacity, FIN flag,
-  immutable storage until matching completion/drop, and no premature recycling.
-- [ ] EverParse `DNSProtocolWrapper.c` and `EverParseRuntime` imports: use pinned
-  generated C, review prototypes/lengths and ownership; do not pretend wrapper
-  booleans prove parser equivalence.
-- [ ] `shell/link_krml_compat_stubs.c` and legacy security symbols: generated
-  prototypes, actual link users, proof callers and trusted inventory reviewed
-  before retiring or changing an interface.
-- [ ] M2–M4 exit evidence: source contracts preserved, audit regressions pass,
-  C compile/link and applicable MsQuic smokes select the new implementation.
+- [x] Review the shell, queue, and MsQuic callbacks for phase codes, lengths, and FIN ordering.
+- [x] Trace the stream slots, storage requirements, reset, and reuse.
+- [x] Review response framing, descriptor handoff, send identity, and release.
+- [x] Compare all 23 EverParse declarations and trace the 19 calls that the parser uses.
+- [x] Review security callers, generated headers, and compatibility symbols.
+- [ ] Retire unused interfaces and demonstrate a complete candidate build for the selected runtime.
+  Preserve all required contracts and regression tests.
+
+See the [M4 inventory review](#m4-inventory-review) for the evidence and limits of each review.
 
 ## Toolchain provenance and current gate scope
 
@@ -180,9 +168,8 @@ The base image and OS packages are not digest/version locked; this is a
 reproducible **proof-tool selection**, not a fully reproducible binary supply
 chain.
 
-The candidate job checks the shared models, five real Pulse ports, their regressions, and both original pilots.
-Its C gates test the real ports separately from the value pilot.
-The stream, table, response, send, and worker ports expose checked C ABIs.
+The candidate job verifies shared models, Pulse implementations, proof clients, and both original pilots.
+It builds C for streams, ingress, tables, responses, sends, minimal workers, the scheduler, the parser, and the value pilot.
 The stable CI job also tests the standalone worker with the actual EverParse bridge.
 Send C tests also cover allocation failure and cleanup.
 The stable CI job runs seven opt-in gates:
@@ -197,7 +184,8 @@ The stable CI job runs seven opt-in gates:
 
 DR-0042 adds checked extraction and standalone C tests for guarded ingress during a pending send.
 
-Only checked C archives cross toolchains.
+The integration paths share C archives. The parser comparisons and optional server also use candidate C objects.
+The two toolchains keep their F* proof files and KaRaMeL intermediate files separate.
 The default and older lanes retain their previous selection.
 All C adapters remain trusted.
 Rust experiments remain separate, and whole-project candidate compatibility remains M4/M5 work.
@@ -1600,7 +1588,7 @@ The stable worker proof checked the exact response packet, including its answer 
 `make candidate-parser-verify` and `make migration-inventory-check` passed.
 The stable image passed `make verify extract c-compile-smoke c-link-smoke`.
 KaRaMeL reported garbage-collected list types. The C compiler reported a redefinition of `KRML_CHECK_SIZE`.
-The Pulse validator bridge and C extraction remain open under DR-0044.
+DR-0045 adds the validator bridge and C extraction for the parser. The full worker still has [extraction limits](#full-worker-extraction-limits).
 
 ## M4 parser comparison through EverParse
 
@@ -1625,7 +1613,7 @@ AddressSanitizer, LeakSanitizer, and UndefinedBehaviorSanitizer reported no erro
 
 The optional `pulse-parser-runtime-check` target passed on x86-64 Linux. The worker test passed 33,110 comparisons.
 The live server accepted one 33-byte query and the client received the expected response.
-The linked parser bound was 31,160 bytes. The callback had 8,362,432 bytes available after the reserve.
+The linked parser bound was 31,160 bytes. The worker ABI version 3 run reported 8,361,776 bytes available after the reserve.
 The C adapter releases the packet before the minimal worker builds the response.
 Full worker integration and deployment tests remain open. See DR-0052 and [the loopback assessment](PULSE_PARSER_RESOURCES.md#live-msquic-loopback).
 
@@ -1756,3 +1744,110 @@ The proofs cover these cases.
 - Pulse rejects an insertion when the caller owns only the table of a nonempty cache.
 
 DR-0059 covers sequential operations only. The proof excludes eviction, negative caching, concurrency, and complete recursive answer validation.
+
+## M4 inventory review
+
+DR-0060 covers the December 2026 review. The inventory includes 92 files.
+Run `make migration-inventory-check` to regenerate the caller and dependency report.
+The table counts source files and interfaces separately. A build can verify a file without emitting C.
+
+| Build coverage | Files | Extraction inputs |
+| --- | ---: | --- |
+| Both compilers | 31 | 13 stable, 11 candidate |
+| Stable only | 27 | 20 stable |
+| Candidate only | 33 | 13 candidate |
+| Separate EverParse build | 1 | The generator supplies the validator C files. |
+
+The scanner found no LowStar, HyperStack, or Steel imports among the 64 candidate files.
+It counts 24 files with direct or transitive legacy imports in the stable build.
+The pure context and its two empty imports account for the other three stable files.
+The pinned EverParse compiler verifies the separate adapter.
+The inventory compares both sets of roots and follows local dependencies through interfaces and implementations.
+The compiler and linker still determine which code runs.
+
+### Shell and parser buffers
+
+The following groups account for the 20 stable extraction inputs outside the candidate build.
+
+| Stable inputs | Count | Disposition |
+| --- | ---: | --- |
+| Stream mapping, multiplexer, MsQuic ingress, egress, and completion | 5 | Retain the comparison implementations. Pulse has stream, table, ingress, response, and send contracts. |
+| Minimal worker, scheduler, and both shell boundaries | 4 | Retain the stable ABI. The independent worker uses Pulse through C adapters. The event dispatcher has a standalone C test. |
+| Buffer parser and EverParse runtime interface | 2 | Retain the stable parser for comparisons. The optional parser server uses the Pulse callback. |
+| Steel interfaces | 2 | Remove unused imports after the stable caller review. Keep the cache permission until its caller retires. |
+| Security modules and their four interfaces | 7 | Retain the pure context type. Retire the unused models and imports in a separate change. |
+
+Seven stable files cover the full worker and its tests, the sequential cache and its tests, scheduler tests, and adapter audit cases.
+The candidate verifies their shared models, Pulse operations, and proof clients.
+The original reference and value pilots remain experiments. Neither supplies a runtime operation.
+
+**Receive and reuse.** The [shell](../shell/ism_shell.c) initializes four slots with separate 65,535-byte arrays.
+The [table adapter](../shell/pulse_table_adapter.c) verifies the slot permutation, active flags, and message pointers.
+The [neutral records](../shell/ism_shell_neutral.h) use 64-bit stream IDs, 32-bit counts and lengths, and byte tags.
+The shell maps both length states to 0, body to 1, processing to 2, done to 3, and awaiting FIN to 4.
+These codes differ from the internal tags. Reset restores the slot metadata without erasing the message array.
+
+The [receive callback](../shell/msquic_runtime.c) copies into separate storage before synchronous [queue dispatch](../shell/ism_event_queue.c).
+Combined ingress attaches FIN to the last nonempty buffer. An empty FIN uses the same dispatcher with a zero length.
+The guarded path protects the entire pending send allocation.
+The [connection runtime](../shell/msquic_connection_runtime.c) defers slot release while a send remains in flight.
+Callers must supply aligned, live, disjoint storage and serialize access across callbacks.
+
+**Response and completion.** [The adapter](../shell/msquic_adapter.c) requests a minimal response and a separate send buffer.
+A payload of length `n` needs `n + 2` bytes for DoQ framing. The maximum payload needs 65,537 bytes.
+The descriptor carries the stream ID, pointer, length, and FIN. Preparing it does not reserve a send.
+The send path reserves the buffer before submission. A failed submission follows the drop path.
+The runtime compares the completion cookie and retains a pending reset until release.
+The caller must preserve the allocation until the matching release and drain callbacks before reuse.
+See [send ownership](PULSE_SEND_INTEGRATION.md) and [worker selection](PULSE_WORKER_INTEGRATION.md).
+
+**Parser.** The stable interface declares 23 byte results with a buffer and a 32-bit length.
+The [comparison test](../migration/parser_smoke.py) compares aliases, parameter order, widths, and result types with the generated header.
+The [Pulse bridge](../migration/c/parser_everparse.c) calls 19 wrappers.
+It skips the header, root question, single-label question, and two-label question wrappers.
+The uncompressed question call skips the 12-byte header. The other 18 calls use the packet base.
+A nonzero byte means acceptance. The C functions must preserve the input.
+The Pulse proof relates the result to the supplied decision on the exact prefix.
+It cannot establish that the generated validator and reference parser agree.
+
+The [optional server](../migration/c/parser_worker.c) releases its parser workspace before the minimal worker builds the response.
+Resource failure returns an unavailable result. The caller can retry the ready stream without starting a send.
+The [parser bounds](PULSE_PARSER_RESOURCES.md#live-msquic-loopback) apply to the measured x86-64 Linux binary.
+They exclude zone lookup and response serialization.
+
+### Compatibility and security callers
+
+The stable shell uses `DnsprotocolCheckDnsUncompressedQuestion`.
+The stable protocol and two shell objects have no undefined references to the arithmetic compatibility functions.
+The optional parser server links [the compatibility file](../shell/link_krml_compat_stubs.c) through `PARSER_SUPPORT`.
+The release parser object references ten of its twelve symbols.
+Only `Prims_op_Multiply` and `FStar_UInt32_v` lack a reference from that object.
+The [parser support file](../migration/c/parser_support.c) also supplies payload copies, arithmetic, and conversions.
+Keep these trusted functions until every parser caller has a replacement. The independent worker without the optional parser excludes them.
+
+No local F* caller uses the gateway, handshake, or context. The generated EverCrypt headers declare two functions.
+Neither stable shell object calls them. The independent runtime excludes the security and Steel symbols.
+The gateway contract gives buffer liveness and bounds. The handshake contract preserves memory.
+Neither contract establishes authentication. MsQuic supplies TLS in the live test.
+The worker, minimal worker, multiplexer, and stream mapping import both Steel interfaces without using their definitions.
+Only the cache shard permission uses `vprop`. Its unit value gives no concurrency guarantee.
+Retirement must preserve the baseline for rollback and record any lost proof coverage.
+
+### Full worker extraction limits
+
+The following experiments used the candidate compiler and temporary output directories.
+The input set combined `PARSER_MODEL_MODULES`, `CANDIDATE_WORKER_MODULES`, the response and parser modules, the zone tree, the serializer, and the full worker.
+F* treated warning 250 as an error. KaRaMeL used the parser flags and one worker bundle.
+The experiments kept the repository sources and the normal extraction lists unchanged.
+
+| Input | Result |
+| --- | --- |
+| Complete Pulse worker | F* emitted `out.krml`. KaRaMeL reported 12 zone initializers and stopped at warning 9. A library caller would need `krmlinit_globals()`. |
+| Temporary copy without the default `worker_loop` | The explicit root removed the test zone. The wildcard label still required global initialization. |
+| Same copy with `inline_for_extraction` on `wildcard_label` | KaRaMeL emitted C. The C compiler rejected the list field `hd` because `DNS_Zone_RadixTree_tree_node` was incomplete. |
+
+KaRaMeL also reported recursion in the serializer and zone filter, list allocation, and mathematical integer operations.
+The next extraction experiment needs an explicit root and a C representation for recursive children.
+It also needs a storage lifetime for zone and response data, an allocation failure policy, and a stack bound.
+Keep the full worker and sequential cache outside runtime selection.
+Full worker deployment extends the current minimal responder and remains separate from preserving its existing contract.

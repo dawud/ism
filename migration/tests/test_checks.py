@@ -144,17 +144,39 @@ class InventoryTests(unittest.TestCase):
             self.run_check()
 
     def test_candidate_source_must_be_verified(self):
-        (self.root / "migration/Pulse.fst").write_text("module Pulse\nopen A\n")
+        (self.root / "src/B.fst").write_text("module B\nlet y = 0\n")
+        (self.root / "migration/Pulse.fst").write_text("module Pulse\nopen B\n")
         self.document.write_text(self.rows +
             "| `migration/Pulse.fst` | candidate-verify | ownership | M2 port |\n")
         with self.assertRaisesRegex(ValueError, "coverage drift"):
             self.run_check()
+        self.document.write_text(self.document.read_text().replace("| verify |", "| verify, candidate-verify |"))
         report = inventory(self.root, ["src/A.fst", "src/B.fst"], ["src/A.fst"],
                            ["src/B.fst", "migration/Pulse.fst"])["modules"]
         self.assertTrue(report["migration/Pulse.fst"]["candidate_verified"])
         self.assertTrue(report["src/B.fst"]["candidate_verified"])
         self.assertFalse(report["src/A.fst"]["candidate_verified"])
-        self.assertIn("migration/Pulse.fst", report["src/A.fst"]["local_callers"])
+        self.assertIn("migration/Pulse.fst", report["src/B.fst"]["local_callers"])
+
+    def test_candidate_requires_all_local_dependencies(self):
+        self.document.write_text(self.rows.replace("| verify |", "| verify, candidate-verify |"))
+        with self.assertRaisesRegex(ValueError, "outside verification.*src/A.fst"):
+            inventory(self.root, ["src/A.fst", "src/B.fst"], ["src/A.fst"], ["src/B.fst"])
+
+    def test_candidate_requires_the_implementation_interface(self):
+        (self.root / "src/B.fst").write_text("module B\nlet y = 0\n")
+        (self.root / "src/B.fsti").write_text("module B\nval y : int\n")
+        self.document.write_text(self.rows.replace("| verify |", "| verify, candidate-verify |") +
+                                 "| `src/B.fsti` | verify | interface | reuse |\n")
+        with self.assertRaisesRegex(ValueError, "outside verification.*src/B.fsti"):
+            inventory(self.root, ["src/A.fst", "src/B.fst", "src/B.fsti"], ["src/A.fst"], ["src/B.fst"])
+
+    def test_candidate_rejects_legacy_imports(self):
+        self.document.write_text(self.rows.replace("| verify |", "| verify, candidate-verify |"))
+        for name in ("LowStar.Buffer", "FStar.HyperStack.ST", "FStar.Monotonic.HyperStack", "Steel.Memory"):
+            (self.root / "src/B.fst").write_text(f"module B\nopen {name}\n")
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "legacy APIs.*" + name):
+                inventory(self.root, ["src/A.fst", "src/B.fst"], ["src/A.fst"], ["src/B.fst"])
 
     def test_nonexistent_candidate_root_fails(self):
         with self.assertRaisesRegex(ValueError, "inconsistent"):
@@ -167,6 +189,12 @@ class InventoryTests(unittest.TestCase):
                       [], ["src/B.fst"])
 
     def test_candidate_extraction_coverage_is_recorded(self):
+        (self.root / "src/B.fst").write_text("module B\nlet y = 0\n")
+        self.document.write_text(self.rows.replace("| verify |", "| verify, candidate-verify+extract |"))
+        with self.assertRaisesRegex(ValueError, "coverage drift"):
+            self.run_check()
+        with self.assertRaisesRegex(ValueError, "coverage drift"):
+            inventory(self.root, ["src/A.fst", "src/B.fst"], ["src/A.fst"], ["src/B.fst"])
         report = inventory(self.root, ["src/A.fst", "src/B.fst"], ["src/A.fst"],
                            ["src/B.fst"], ["src/B.fst"])["modules"]
         self.assertTrue(report["src/B.fst"]["candidate_extracted"])
@@ -359,6 +387,23 @@ class MakeTests(unittest.TestCase):
         self.assertNotIn("DNS_Migration_PulseMultiplexer.c", commands)
         self.assertNotIn("candidate-multiplexer-extract", commands)
         self.assertNotIn("-DISM_USE_PULSE_TABLE=1", self.dry_run("pulse-integration-check"))
+
+    def test_candidate_runs_shared_audit_and_binary_zone_cases(self):
+        proof = self.dry_run("candidate-audit-verify", "FSTAR_HOME=/candidate")
+        aggregate = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
+        stable, candidate = self.dry_run("migration-inventory-check").split("--candidate ", 1)
+        verified, extracted = stable.split("--extracted ", 1)
+        pulse, generated = candidate.split("--candidate-extracted ", 1)
+        for path in ("src/logic/DNS.Zone.Parser.fst", "src/protocol/DNS.ProofAudit.Model.Tests.fst",
+                     "src/transport/DNS.QUIC.StreamModel.Tests.fst"):
+            for commands in (proof, aggregate, verified, pulse):
+                self.assertIn(path, commands)
+            for commands in (extracted, generated):
+                self.assertNotIn(path, commands)
+        self.assertIn("src/protocol/DNS.ProofAudit.Tests.fst", verified)
+        self.assertNotIn("src/protocol/DNS.ProofAudit.Tests.fst", proof)
+        self.assertNotIn("--lax", proof)
+        self.assertNotIn("--codegen", proof)
 
     def test_sequential_cache_proofs_and_inventory(self):
         proof = self.dry_run("candidate-cache-verify", "FSTAR_HOME=/candidate")

@@ -204,6 +204,12 @@ Execute these milestones in order, keeping the stable build available:
    Extraction, concurrent access, and a complete resolver policy remain open.
    See [the sequential cache proofs](PULSE_MIGRATION_INVENTORY.md#sequential-cache-proofs).
 
+   DR-0060 records the [M4 inventory review](PULSE_MIGRATION_INVENTORY.md#m4-inventory-review).
+   The candidate verifies 64 of 92 files. The stable build alone verifies 27 files.
+   EverParse verifies the remaining adapter separately.
+   Retire unused imports and security models before the final M4 review.
+   Keep the parser arithmetic helpers until the release parser has a replacement.
+
    DR-0036 removes the remaining legacy helper calls from the selected worker shell object.
    Response ABI version 2 supplies synchronous descriptor preparation with exact fields and unchanged owned bytes.
    The existing send operation remains separate.

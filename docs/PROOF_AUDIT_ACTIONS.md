@@ -25,9 +25,10 @@ executing a stale binary. Named checks identify which linked regression failed.
 
 ## Regression and verification gates
 
-- `make verify` includes `DNS.ProofAudit.Tests.fst`: corrected audit
-  counterexamples, pointer provenance, wire-order lookup, case comparison,
-  invalid serialization, TTL aging and DoQ state transitions.
+- Both `make verify` and `make candidate-audit-verify` run `DNS.ProofAudit.Model.Tests`.
+  The tests cover pointer provenance, wire order, case comparison, serialization, and TTL aging.
+  Both builds run the DoQ cases in `DNS.QUIC.StreamModel.Tests`.
+  The stable build also runs `DNS.ProofAudit.Tests` against the cache and stream adapters.
 - `make c-link-smoke` includes `link_proof_audit_smoke.c`: every two-fragment
   split of valid/overlong queries, all premature-FIN truncations, small lengths,
   zero/nonzero IDs, active/available pointer preservation, and the generated

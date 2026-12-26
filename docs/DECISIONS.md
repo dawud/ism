@@ -1735,3 +1735,20 @@ The suffix rule and the serializer's record requirements do not establish a comp
 Keep both caches in the verification build. Neither extraction path includes the cache.
 The stable Steel permission remains a unit value.
 Concurrent access requires a separate protocol for shard selection, synchronization, and shared ownership.
+
+## DR-0060 Track both proof builds and keep the full worker outside extraction
+
+Record verification and extraction separately for each compiler in the [inventory](PULSE_MIGRATION_INVENTORY.md#m4-inventory-review).
+Reject missing local dependencies and imports of LowStar, HyperStack, or Steel in candidate roots.
+Keep stable adapter regressions alongside the shared model tests.
+Use the protocol model's big-endian decoders for the single-entry binary zone parser.
+
+Keep the minimal worker in the runtime. The full worker needs a zone representation that C can compile and initialize.
+Its zone and response data need explicit lifetimes and resource limits.
+The parser workspace bound covers only the parser.
+Full worker deployment extends the scope of the existing runtime.
+
+Retain the arithmetic compatibility functions while the release parser uses them.
+Remove empty imports separately from the unused security models.
+Preserve the proof and symbol inventory for rollback before retiring any interface.
+Keep the stable toolchain pins and runtime selection unchanged.

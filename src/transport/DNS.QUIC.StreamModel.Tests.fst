@@ -37,6 +37,7 @@ let premature_fin =
   assert_norm (M.finish_doq_phase (M.ReadingLengthHigh 0uy) 0uy 0uy == M.Done);
   assert_norm (M.finish_doq_phase (M.ReadingMessage 12ul 11ul) 0uy 0uy == M.Done)
 let nonzero_id =
+  assert_norm (M.finish_doq_phase (M.AwaitingFin 12ul) 0x12uy 0x34uy == M.Done);
   assert_norm (M.finish_doq_phase (M.AwaitingFin 12ul) 1uy 0uy == M.Done);
   assert_norm (M.finish_doq_phase (M.AwaitingFin 12ul) 0uy 1uy == M.Done)
 let short_or_zero_length =
@@ -48,6 +49,7 @@ let excess_bytes =
   assert_norm (M.fragment_phase (M.AwaitingFin 12ul) 1ul 0uy 0uy == M.Done);
   assert_norm (M.fragment_phase (M.Processing 12ul) 1ul 0uy 0uy == M.Done)
 let closed_never_reopens =
+  assert_norm (M.fragment_phase M.Done 14ul 0uy 12uy == M.Done);
   assert_norm (M.fragment_phase M.Done 0ul 0uy 0uy == M.Done);
   assert_norm (M.fragment_phase M.Done 1ul 0uy 0uy == M.Done);
   assert_norm (M.finish_doq_phase M.Done 0uy 0uy == M.Done)

@@ -121,6 +121,7 @@ The [full worker](docs/PULSE_MIGRATION_INVENTORY.md#full-worker-proofs) uses the
 Both compilers verify its buffer contracts. The runtime still uses the minimal worker.
 Both compilers also verify the [sequential cache](docs/PULSE_MIGRATION_INVENTORY.md#sequential-cache-proofs).
 The cache uses the first slot of the first active shard. The C build excludes the cache.
+The [M4 inventory review](docs/PULSE_MIGRATION_INVENTORY.md#m4-inventory-review) lists the remaining stable files and full worker extraction limits.
 
 The response and send APIs have ownership proofs, standalone C/ABI checks, and separate opt-in runtime lanes.
 The send API permits unrelated guarded table operations while protecting the pending response and reserved context.
@@ -325,6 +326,8 @@ make candidate-worker-verify FSTAR_HOME=/path/to/fstar
 make candidate-full-worker-verify FSTAR_HOME=/path/to/fstar
 # Verify the sequential cache and its ownership tests without extraction.
 make candidate-cache-verify FSTAR_HOME=/path/to/fstar
+# Verify the binary zone parser and shared audit cases.
+make candidate-audit-verify FSTAR_HOME=/path/to/fstar
 # Verify the three shell events and test the standalone C dispatcher.
 make candidate-scheduler-c-smoke FSTAR_HOME=/path/to/fstar
 # Strict send extraction, direct/neutral C tests and allocation-failure checks:

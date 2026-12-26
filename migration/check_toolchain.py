@@ -54,7 +54,10 @@ def check(fstar_home, cc, lock_path):
         "host": platform.platform(),
         "os_release": Path("/etc/os-release").read_text(),
         "everparse": "separate pinned baseline generator; not run by candidate gate",
-        "scope": "The candidate checks cover shared models, Pulse proofs, C extraction, and neutral ABIs. Separate integration gates test four opt-in runtime lanes. Callback routing, truthful transport release, namespace retirement, and whole-toolchain promotion remain external or open.",
+        "scope": ("The candidate build verifies shared models and Pulse proofs. "
+                  "It tests C extraction and standalone ABIs. Separate tests cover seven opt-in integration paths. "
+                  "The caller must route callbacks, report release accurately, and drain old notifications. "
+                  "Toolchain promotion remains open."),
     }
 
 

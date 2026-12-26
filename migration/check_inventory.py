@@ -69,17 +69,24 @@ def inventory(root, verified, extracted, candidate=(), candidate_extracted=()):
         body = re.sub(r"^module\s+[\w.]+", "", source, count=1)
         deps[path] = {other for name in reference.findall(body)
                       for other in by_name[name] if other != path}
+        # An implementation also depends on its local interface.
+        if path.endswith(".fst") and path + "i" in sources:
+            deps[path].add(path + "i")
     direct = {path: sorted(set(re.findall(
         r"\b(?:LowStar(?:\.[A-Z]\w*)+|FStar\.(?:Monotonic\.)?HyperStack(?:\.[A-Z]\w*)*|Steel(?:\.[A-Z]\w*)+)",
         source))) for path, source in sources.items()}
     adapter = "src/protocol/DNS.Protocol.Parser.EverParseAdapter.fst"
     result = {}
     for path in paths:
-        expected = ("verify+extract" if path in extracted else "verify" if path in verified
-                    else "candidate-verify+extract" if path in candidate_extracted
-                    else "candidate-verify" if path in candidate
-                    else "everparse-verify" if path == adapter else "uncovered")
-        if expected == "uncovered" or rows[path]["gate"] != expected:
+        gates = []
+        if path in verified:
+            gates.append("verify+extract" if path in extracted else "verify")
+        if path in candidate:
+            gates.append("candidate-verify+extract" if path in candidate_extracted else "candidate-verify")
+        if path == adapter:
+            gates.append("everparse-verify")
+        expected = ", ".join(gates) or "uncovered"
+        if not gates or rows[path]["gate"] != expected:
             raise ValueError("Build coverage drift for " + path + ": expected " + expected)
         closure = set()
         pending = [path]
@@ -88,10 +95,16 @@ def inventory(root, verified, extracted, candidate=(), candidate_extracted=()):
             if item not in closure:
                 closure.add(item)
                 pending.extend(deps[item])
+        legacy = sorted({d for p in closure for d in direct[p]})
+        if path in candidate:
+            if closure - candidate:
+                raise ValueError(f"Candidate dependency outside verification for {path}: {sorted(closure - candidate)}")
+            if legacy:
+                raise ValueError(f"Candidate imports legacy APIs in {path}: {legacy}")
         result[path] = dict(rows[path], module=names[path], candidate_verified=path in candidate,
                             candidate_extracted=path in candidate_extracted,
                             direct_legacy_dependencies=direct[path],
-                            transitive_legacy_dependencies=sorted({d for p in closure for d in direct[p]}),
+                            transitive_legacy_dependencies=legacy,
                             local_dependencies=sorted(deps[path]),
                             local_callers=sorted(p for p in paths if path in deps[p]))
     return {"method": __doc__, "modules": result}

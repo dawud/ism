@@ -113,6 +113,19 @@ candidate-cache-verify: candidate-parser-verify
 	    $(addprefix --include ,$(PULSE_INCLUDE_DIRS)) $$f || exit $$?; \
 	done
 
+CANDIDATE_AUDIT_FILES = src/logic/DNS.Zone.Parser.fst \
+                        src/protocol/DNS.ProofAudit.Model.Tests.fst
+
+.PHONY: candidate-audit-verify
+candidate-audit-verify: candidate-cache-verify candidate-full-worker-verify
+	@mkdir -p $(CANDIDATE_OBJ_DIR)/audit
+	@for f in $(CANDIDATE_AUDIT_FILES); do \
+	  $(FSTAR_HOME)/bin/fstar.exe $(CANDIDATE_FSTAR_OPTS) \
+	    --odir $(CANDIDATE_OBJ_DIR)/audit --cache_dir $(CANDIDATE_OBJ_DIR)/audit \
+	    $(addprefix --include $(CANDIDATE_OBJ_DIR)/,parser cache full-worker) \
+	    --include src/protocol --include src/logic $$f || exit $$?; \
+	done
+
 CANDIDATE_SCHEDULER_FILES = migration/DNS.Migration.PulseShellScheduler.fst \
                             migration/DNS.Migration.PulseShellScheduler.Tests.fst
 CANDIDATE_SCHEDULER_INCLUDES = $(addprefix --include $(CANDIDATE_OBJ_DIR)/,worker send response ingress multiplexer stream) \
@@ -407,7 +420,7 @@ migration-inventory-check:
 	@mkdir -p $(CANDIDATE_DIST_DIR)
 	python3 migration/check_inventory.py --verified $(ALL_FST_FILES) \
 	  --extracted $(EXTRACT_FST_FILES) \
-	  --candidate $(PULSE_PILOT_FST_FILES) $(CANDIDATE_STREAM_FILES) $(CANDIDATE_INGRESS_FILES) $(CANDIDATE_MULTIPLEXER_FILES) $(CANDIDATE_RESPONSE_FILES) $(CANDIDATE_SEND_FILES) $(CANDIDATE_WORKER_FILES) $(CANDIDATE_SCHEDULER_FILES) $(CANDIDATE_PARSER_FILES) $(CANDIDATE_FULL_WORKER_FILES) $(CANDIDATE_CACHE_FILES) \
+	  --candidate $(PULSE_PILOT_FST_FILES) $(CANDIDATE_STREAM_FILES) $(CANDIDATE_INGRESS_FILES) $(CANDIDATE_MULTIPLEXER_FILES) $(CANDIDATE_RESPONSE_FILES) $(CANDIDATE_SEND_FILES) $(CANDIDATE_WORKER_FILES) $(CANDIDATE_SCHEDULER_FILES) $(CANDIDATE_PARSER_FILES) $(CANDIDATE_FULL_WORKER_FILES) $(CANDIDATE_CACHE_FILES) $(CANDIDATE_AUDIT_FILES) \
 	  --candidate-extracted $(PULSE_VALUE_PILOT_FST_FILE) \
 	    src/protocol/DNS.Name.fst src/protocol/DNS.Constants.fst src/protocol/DNS.Protocol.fst \
 	    src/protocol/DNS.Protocol.Payload.fst src/protocol/DNS.Protocol.OPT.fst src/protocol/DNS.Protocol.ParserModel.fst \
@@ -424,7 +437,7 @@ migration-inventory-check:
 	@mv $(CANDIDATE_DIST_DIR)/inventory.json.tmp $(CANDIDATE_DIST_DIR)/inventory.json
 	@echo "Migration inventory checked; see $(CANDIDATE_DIST_DIR)/inventory.json"
 
-candidate-verify: candidate-cache-verify candidate-scheduler-verify candidate-full-worker-verify candidate-parser-verify candidate-toolchain-check candidate-stream-verify candidate-ingress-verify candidate-multiplexer-verify candidate-response-verify candidate-send-verify candidate-worker-verify
+candidate-verify: candidate-audit-verify candidate-scheduler-verify candidate-toolchain-check candidate-stream-verify candidate-ingress-verify candidate-multiplexer-verify candidate-response-verify candidate-send-verify candidate-worker-verify
 	$(MAKE) verify-pulse-pilot BUILD_LANE=$(CANDIDATE_LANE) \
 	  PULSE_PILOT_FSTAR_OPTS='--odir $(CANDIDATE_OBJ_DIR)/pulse-pilot \
 	    --cache_dir $(CANDIDATE_OBJ_DIR)/pulse-pilot $(CANDIDATE_FSTAR_OPTS) \

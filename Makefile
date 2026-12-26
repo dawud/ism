@@ -155,6 +155,7 @@ ALL_FST_FILES = $(PROTOCOL_FST_FILES) \
                 $(wildcard src/logic/*.fst) \
                 $(wildcard src/concurrency/*.fst) \
                 $(wildcard spec/*.fsti) \
+                src/protocol/DNS.ProofAudit.Model.Tests.fst \
                 src/protocol/DNS.ProofAudit.Tests.fst
 
 # Extraction is narrower than verification while most Phase 3/4 scaffolds still

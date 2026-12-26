@@ -226,8 +226,14 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Prove the exact output, descriptor fields, and preservation of the unused bytes. See DR-0058.
   - [x] Port the sequential cache to Pulse. Preserve the first-slot lookup, TTL, and insertion contracts.
     Prove the shard results and memory effects. Test rejection and missing ownership. See DR-0059.
-  - [ ] Review the remaining shell and parser buffers and the full worker extraction limits.
-    Review all remaining entries in the migration inventory.
+  - [x] Review the shell and parser buffers, full worker extraction limits, and all migration inventory entries.
+    Share the zone parser and audit cases across compilers. See [DR-0060](PULSE_MIGRATION_INVENTORY.md#m4-inventory-review).
+  - [ ] Remove the unused Steel utility imports and the two empty cipher imports.
+    Preserve the context type, stable cache permission, and rollback instructions.
+  - [ ] Retire the unused gateway and handshake models with their abstract interfaces.
+    Record the change in proof coverage and compare the emitted and linked symbols.
+  - [ ] Review the stable comparison targets and remaining C helpers before M4 exit.
+    Verify the selected candidate runtime and all required contracts without legacy F* imports.
 - [ ] **M5: Stable promotion.** Pass full verification, EverParse, extraction,
   C compile/link, and all MsQuic smoke gates on a clean candidate build. Review
   contract/TCB/warning/resource changes, update stable build pins and docs

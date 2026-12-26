@@ -6,17 +6,43 @@ import sys
 from pathlib import Path
 
 
+def check_signatures(header, interface, endianness):
+    if not re.search(r"^typedef\s+uint8_t\s+BOOLEAN\s*;", endianness, re.M):
+        raise ValueError("The EverParse result must be one byte.")
+    signatures = re.findall(r"^BOOLEAN (DnsprotocolCheck\w+)\(([^)]*)\);", header, re.M)
+    params_by_name = dict(signatures)
+    if len(signatures) != 23 or len(params_by_name) != len(signatures):
+        raise ValueError("The parser expects 23 EverParse declarations.")
+    aliases = re.findall(r"^#define DNS_Protocol_Parser_EverParseRuntime_(check_\w+_code) (\w+)", interface, re.M)
+    targets = dict(aliases)
+    declarations = re.findall(r"^val (\w+_code) :\s*(.+(?:\n  .+)*)", interface, re.M)
+    if (len(aliases) != len(signatures) or len(declarations) != len(signatures) or
+            set(targets.values()) != set(params_by_name) or set(dict(declarations)) != set(targets)):
+        raise ValueError("The stable interface must declare each generated wrapper exactly once.")
+    for key, body in declarations:
+        name = targets[key]
+        stem = key.removeprefix("check_").removesuffix("_code")
+        if name != "DnsprotocolCheck" + "".join(word.capitalize() for word in stem.split("_")):
+            raise ValueError(f"Unexpected EverParse mapping for {key}")
+        args = params_by_name[name].split(", ")
+        if args[-2:] != ["uint8_t *base", "uint32_t len"] or any(
+                not re.fullmatch(r"uint32_t \w+", arg) for arg in args[:-2]):
+            raise ValueError(f"Unexpected EverParse parameters for {name}")
+        expected = [arg.split()[1] + ":FStar.UInt32.t" for arg in args[:-2]]
+        expected += ["base:buffer FStar.UInt8.t", "len:FStar.UInt32.t", "ValidatorResult FStar.UInt8.t base len"]
+        if " ".join(body.split()) != " -> ".join(expected):
+            raise ValueError(f"Unexpected EverParse signature for {name}")
+    return signatures
+
+
 def trace(header, directory):
-    signatures = re.findall(r"^BOOLEAN (DnsprotocolCheck\w+)\(([^)]*)\);", header.read_text(), re.M)
-    if not signatures:
-        raise ValueError("Missing EverParse wrapper declarations")
+    signatures = check_signatures(header.read_text(), Path("spec/DNS.Protocol.Parser.EverParseRuntime.fsti").read_text(),
+                                  header.with_name("EverParseEndianness.h").read_text())
     source = ['#include "DNSProtocolWrapper.h"', '#include <stdio.h>', '#include <stddef.h>',
               'extern uint8_t *parser_smoke_prefix;']
     flags = []
     for name, params in signatures:
         fields = [p.split()[-1].strip("*") for p in params.split(", ")]
-        if fields[-2:] != ["base", "len"]:
-            raise ValueError(f"Unexpected parameters for {name}")
         values = ", ".join(["(unsigned)" + f for f in fields[:-2]] +
                            ["base - parser_smoke_prefix", "(unsigned)len", "(unsigned)ok"])
         fmt = "%u," * (len(fields) - 2) + "%td,%u,%u"

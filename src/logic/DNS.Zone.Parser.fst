@@ -17,8 +17,7 @@ type zone_entry = {
   ze_rdata:  FStar.Bytes.bytes; 
 }
 
-(* We use EverParse to generate a validator that checks the consistency 
-   of the RDATA against the RTYPE (e.g., an A record must be exactly 4 bytes) *)
+(* The binary zone parser enforces the RDATA length for A and AAAA records. *)
 val validate_zone_entry : entry:zone_entry -> Tot bool
 let validate_zone_entry e =
   match e.ze_rtype with
@@ -37,18 +36,12 @@ let valid_zone_rdata_length rtype rdlen =
   | AAAA -> rdlen = 16us
   | _ -> true
 
-let u16_from_be (hi:FStar.UInt8.t) (lo:FStar.UInt8.t) : FStar.UInt16.t =
-  FStar.UInt16.uint_to_t (Prims.op_Addition (Prims.op_Multiply (FStar.UInt8.v hi) 256) (FStar.UInt8.v lo))
+let u16_from_be = DNS.Protocol.ParserModel.u16_from_be
+let u32_from_be = DNS.Protocol.ParserModel.u32_from_be
 
-let u32_from_be (b0:FStar.UInt8.t) (b1:FStar.UInt8.t) (b2:FStar.UInt8.t) (b3:FStar.UInt8.t) : FStar.UInt32.t =
-  FStar.UInt32.uint_to_t (
-    Prims.op_Addition
-      (Prims.op_Multiply (FStar.UInt8.v b0) 16777216)
-      (Prims.op_Addition
-        (Prims.op_Multiply (FStar.UInt8.v b1) 65536)
-        (Prims.op_Addition
-          (Prims.op_Multiply (FStar.UInt8.v b2) 256)
-          (FStar.UInt8.v b3))))
+let byte_order_test =
+  assert_norm (u16_from_be 0x80uy 0x01uy == 0x8001us);
+  assert_norm (u32_from_be 0xfeuy 0xdcuy 0xbauy 0x98uy == 0xfedcba98ul)
 
 val bytes_of_list :
   input:list FStar.UInt8.t ->
