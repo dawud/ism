@@ -55,8 +55,8 @@ Phase completion gates are recorded in [DECISIONS.md](DECISIONS.md). Keep this r
 
 ### Cross-cutting: Pulse migration and toolchain update
 
-**Status:** M1 implemented (2026-09-19), M2 implemented (2026-09-20),
-M3 implemented (2026-09-22); M4 in progress (table slice, 2026-10-01), M5 planned.
+M1 through M4 are complete for the existing sequential contracts and the selected minimal runtime.
+M5 covers stable promotion.
 Accepted in DR-0017. Migrate the imperative
 Low* implementation and proofs to **Pulse → KaRaMeL → C**, retaining the C shell,
 MsQuic, and EverParse parser path. Rust extraction remains an independent
@@ -64,9 +64,8 @@ experiment, not a prerequisite or promotion gate for this migration.
 
 The September 18 evaluation verified the existing pilots on F* `v2026.09.13`,
 but they do not implement the real stream lifecycle or replace a linked
-boundary. No blocking Pulse language feature gap has been identified; C-path
-implementation and proof preservation were subsequently demonstrated for the
-stream boundary in M2/M3; remaining imperative surfaces still need migration.
+boundary. M2 and M3 added the stream proof and C implementation.
+M4 covers the [remaining contracts and selected runtime](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime).
 The reference pilot's Rust extraction failure is not evidence of a C blocker.
 
 Execute these milestones in order, keeping the stable build available:
@@ -119,8 +118,7 @@ Execute these milestones in order, keeping the stable build available:
    differential cases and all existing C/MsQuic smokes with Pulse ingress/FIN.
    See [DR-0020](DECISIONS.md#dr-0020-integrate-the-pulse-stream-port-through-a-versioned-c-only-boundary)
    and [PULSE_C_ABI.md](PULSE_C_ABI.md). Marshalers remain trusted C with explicit
-   ownership/lifetime obligations, not a new ownership theorem. Stable defaults
-   and tool pins are unchanged; M4/M5 remain open.
+   ownership and lifetime obligations. Stable defaults and tool pins remain unchanged.
 4. **M4 — Remaining imperative surfaces.** Port stream-table lookup/allocation/
    close, ingress/egress, send completion, minimal worker and shell/scheduler
    boundaries, then parser buffer adapters, full-worker buffers, and sequential
@@ -188,7 +186,6 @@ Execute these milestones in order, keeping the stable build available:
    DR-0056 adds worker ABI version 3. Pulse selects the first active match and handles the stream phase for all six helpers.
    In the parser build, Pulse also selects the response from the parser result.
    See [the worker ABI contract](PULSE_WORKER_C_ABI.md) and [integration review](PULSE_WORKER_INTEGRATION.md).
-   This does not complete M4 or promote the toolchain.
 
    DR-0057 adds a standalone Pulse dispatcher for the three shell events.
    The stable and Pulse contracts specify the phase and bytes after ingress, the ready response, and the table after completion.
@@ -207,20 +204,17 @@ Execute these milestones in order, keeping the stable build available:
    DR-0060 records the [M4 inventory review](PULSE_MIGRATION_INVENTORY.md#m4-inventory-review).
    DR-0061 retires [three empty interfaces](PULSE_MIGRATION_INVENTORY.md#empty-interfaces-and-rollback) and keeps the context type and cache permission.
    DR-0062 retires the [gateway and handshake models](PULSE_MIGRATION_INVENTORY.md#retired-security-models) and their abstract interfaces.
-   The candidate verifies 64 of 85 files. The stable build alone verifies 20 files.
+   DR-0063 adds the security context to the candidate proof build.
+   The candidate verifies 65 of 85 files. The stable build alone verifies 19 files.
    EverParse verifies the remaining adapter separately.
-   Review the stable comparison targets and remaining C helpers before M4 exit.
-   Keep the parser arithmetic helpers until the release parser has a replacement.
 
    DR-0036 removes the remaining legacy helper calls from the selected worker shell object.
    Response ABI version 2 supplies synchronous descriptor preparation with exact fields and unchanged owned bytes.
    The existing send operation remains separate.
-   This does not remove stable generated types or complete M4.
 
    DR-0037 removes generated shell types from the selected worker runtime.
    A separate runtime build checks dependency files and linked symbols for legacy dependencies.
    Baseline comparisons retain the actual legacy shell through a test-only field bridge.
-   Remaining M4 ports and M5 promotion stay open.
 
    DR-0038 adds the combined ingress proof.
    It proves exact data-then-FIN effects and preserves separate input ownership.
@@ -238,6 +232,10 @@ Execute these milestones in order, keeping the stable build available:
    Send ABI version 3 adds an input check before receive copies.
    The C adapters and live/session mapping remain trusted.
    See [the guarded ingress integration review](PULSE_GUARDED_INGRESS_INTEGRATION.md) for the pending-state compatibility exception.
+
+   **M4 exit.** The [isolated build](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) runs the candidate proofs and C extraction without stable-only F* inputs.
+   Guarded ingress and the minimal worker run with the Pulse archives and the pinned EverParse generator.
+   The stable and mixed targets retain the comparison implementations. Only the parser targets link the arithmetic helpers.
 
 5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,
    `make everparse-verify`, `make extract`, `make c-compile-smoke`,

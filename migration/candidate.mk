@@ -113,7 +113,8 @@ candidate-cache-verify: candidate-parser-verify
 	    $(addprefix --include ,$(PULSE_INCLUDE_DIRS)) $$f || exit $$?; \
 	done
 
-CANDIDATE_AUDIT_FILES = src/logic/DNS.Zone.Parser.fst \
+CANDIDATE_AUDIT_FILES = src/security/DNS.Security.Context.fst \
+                        src/logic/DNS.Zone.Parser.fst \
                         src/protocol/DNS.ProofAudit.Model.Tests.fst
 
 .PHONY: candidate-audit-verify
@@ -123,7 +124,7 @@ candidate-audit-verify: candidate-cache-verify candidate-full-worker-verify
 	  $(FSTAR_HOME)/bin/fstar.exe $(CANDIDATE_FSTAR_OPTS) \
 	    --odir $(CANDIDATE_OBJ_DIR)/audit --cache_dir $(CANDIDATE_OBJ_DIR)/audit \
 	    $(addprefix --include $(CANDIDATE_OBJ_DIR)/,parser cache full-worker) \
-	    --include src/protocol --include src/logic $$f || exit $$?; \
+	    --include src/protocol --include src/logic --include src/security $$f || exit $$?; \
 	done
 
 CANDIDATE_SCHEDULER_FILES = migration/DNS.Migration.PulseShellScheduler.fst \
@@ -212,7 +213,7 @@ candidate-worker-c-smoke: candidate-worker-library
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -I migration/c \
 	  migration/c/pulse_worker_smoke.c $(CANDIDATE_WORKER_ARCHIVE) -o $(CANDIDATE_WORKER_C_DIR)/pulse-worker-abi-smoke
 	$(CANDIDATE_WORKER_C_DIR)/pulse-worker-abi-smoke
-	python3 migration/check_worker_artifacts.py record --directory $(CANDIDATE_WORKER_C_DIR) --cc '$(CC)'
+	python3 migration/check_worker_artifacts.py record --root "$(MANIFEST_ROOT)" --directory $(CANDIDATE_WORKER_C_DIR) --cc '$(CC)'
 
 PULSE_WORKER_CHECK_DIR = dist/pulse-worker-everparse-$(FSTAR_VERSION)
 pulse-worker-artifacts-check:
@@ -228,7 +229,7 @@ pulse-worker-everparse-check: extract pulse-worker-artifacts-check
 	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \
 	$(CC) $(C_SMOKE_CFLAGS) -I migration/c \
 	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
-	  migration/c/pulse_worker_everparse_smoke.c shell/link_krml_compat_stubs.c \
+	  migration/c/pulse_worker_everparse_smoke.c \
 	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_WORKER_CHECK_DIR)/ism_pulse_worker_everparse.o \
 	  $(CANDIDATE_WORKER_ARCHIVE) -Wl,--wrap=DnsprotocolCheckDnsUncompressedQuestion \
 	  -Wl,--wrap=DNSProtocolEverParseError \
@@ -304,7 +305,7 @@ candidate-send-c-smoke: candidate-send-library
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -I migration/c \
 	  migration/c/pulse_send_ingress_smoke.c $(CANDIDATE_SEND_ARCHIVE) -o $(CANDIDATE_SEND_C_DIR)/pulse-send-ingress-abi-smoke
 	$(CANDIDATE_SEND_C_DIR)/pulse-send-ingress-abi-smoke
-	python3 migration/check_send_artifacts.py record --directory $(CANDIDATE_SEND_C_DIR) --cc '$(CC)'
+	python3 migration/check_send_artifacts.py record --root "$(MANIFEST_ROOT)" --directory $(CANDIDATE_SEND_C_DIR) --cc '$(CC)'
 
 .PHONY: candidate-response-verify
 candidate-response-verify: candidate-stream-verify
@@ -345,7 +346,7 @@ candidate-response-c-smoke: candidate-response-library
 	  migration/c/pulse_response_smoke.c $(CANDIDATE_RESPONSE_ARCHIVE) \
 	  -o $(CANDIDATE_RESPONSE_C_DIR)/pulse-response-smoke
 	$(CANDIDATE_RESPONSE_C_DIR)/pulse-response-smoke
-	python3 migration/check_response_artifacts.py record --directory $(CANDIDATE_RESPONSE_C_DIR) --cc '$(CC)'
+	python3 migration/check_response_artifacts.py record --root "$(MANIFEST_ROOT)" --directory $(CANDIDATE_RESPONSE_C_DIR) --cc '$(CC)'
 
 CANDIDATE_MULTIPLEXER_FILES = src/transport/DNS.QUIC.TableModel.fst \
                               src/transport/DNS.QUIC.TableModel.Tests.fst \
@@ -398,7 +399,7 @@ candidate-multiplexer-c-smoke: candidate-table-library
 	$(CC) $(CANDIDATE_STREAM_CFLAGS) migration/c/pulse_table_abi_smoke.c \
 	  $(CANDIDATE_TABLE_ARCHIVE) -o $(CANDIDATE_MULTIPLEXER_C_DIR)/pulse-table-abi-smoke
 	$(CANDIDATE_MULTIPLEXER_C_DIR)/pulse-table-abi-smoke
-	python3 migration/check_table_artifacts.py record --directory $(CANDIDATE_MULTIPLEXER_C_DIR) --cc '$(CC)'
+	python3 migration/check_table_artifacts.py record --root "$(MANIFEST_ROOT)" --directory $(CANDIDATE_MULTIPLEXER_C_DIR) --cc '$(CC)'
 
 candidate-stream-verify: candidate-toolchain-check
 	@mkdir -p $(CANDIDATE_OBJ_DIR)/stream
@@ -496,9 +497,15 @@ candidate-stream-c-smoke: candidate-stream-library
 	$(CC) $(CANDIDATE_STREAM_CFLAGS) migration/c/pulse_stream_smoke.c \
 	  $(CANDIDATE_STREAM_ARCHIVE) -o $(CANDIDATE_STREAM_C_DIR)/pulse-stream-smoke
 	$(CANDIDATE_STREAM_C_DIR)/pulse-stream-smoke
-	python3 migration/check_stream_artifacts.py record --directory $(CANDIDATE_STREAM_C_DIR) --cc '$(CC)'
+	python3 migration/check_stream_artifacts.py record --root "$(MANIFEST_ROOT)" --directory $(CANDIDATE_STREAM_C_DIR) --cc '$(CC)'
 
-candidate-check: candidate-scheduler-c-smoke candidate-parser-extract migration-inventory-check candidate-c-smoke candidate-stream-c-smoke candidate-ingress-c-smoke candidate-multiplexer-c-smoke candidate-response-c-smoke candidate-send-c-smoke candidate-worker-c-smoke
+MANIFEST_ROOT = .
+.PHONY: candidate-isolated-check candidate-products
+candidate-isolated-check: migration-inventory-check
+	python3 migration/isolated_candidate.py $(CANDIDATE_DIST_DIR)
+
+candidate-check: migration-inventory-check candidate-products
+candidate-products: candidate-scheduler-c-smoke candidate-parser-extract candidate-c-smoke candidate-stream-c-smoke candidate-ingress-c-smoke candidate-multiplexer-c-smoke candidate-response-c-smoke candidate-send-c-smoke candidate-worker-c-smoke
 
 # Run with the STABLE image after candidate-check has produced the archive.
 # Only C objects and the neutral ABI cross this boundary. A manifest rejects
@@ -626,7 +633,7 @@ endif
 	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \
 	$(CC) $(C_SMOKE_CFLAGS) $(PULSE_SHELL_FLAGS) $(MSQUIC_CFLAGS) -DISM_ENABLE_MSQUIC=1 -I shell \
 	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
-	  migration/c/pulse_send_runtime_smoke.c shell/link_krml_compat_stubs.c shell/link_everparse_smoke.c \
+	  migration/c/pulse_send_runtime_smoke.c shell/link_everparse_smoke.c \
 	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o \
 	  $(PULSE_INTEGRATION_OBJ_DIR)/msquic_adapter.o $(PULSE_INTEGRATION_OBJ_DIR)/msquic_runtime.o \
 	  $(PULSE_INTEGRATION_OBJ_DIR)/ism_event_queue.o $(PULSE_SHELL_OBJECTS) \
@@ -645,7 +652,7 @@ ifeq ($(PULSE_WORKER_ENABLED),1)
 	$(CC) $(C_SMOKE_CFLAGS) $(PULSE_SHELL_FLAGS) -I shell -O2 \
 	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
 	  migration/c/pulse_worker_differential.c migration/c/legacy_shell_oracle.c \
-	  shell/link_krml_compat_stubs.c shell/link_everparse_smoke.c \
+	  shell/link_everparse_smoke.c \
 	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o $(PULSE_SHELL_OBJECTS) \
 	  -Wl,--wrap=ism_pulse_worker_dispatch,--wrap=ism_pulse_worker_abi_version \
 	  -Wl,--wrap=ism_pulse_worker_validate_question \
@@ -654,7 +661,7 @@ ifeq ($(PULSE_WORKER_ENABLED),1)
 	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \
 	$(CC) $(C_SMOKE_CFLAGS) $(PULSE_SHELL_FLAGS) -I shell -O2 \
 	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
-	  migration/c/pulse_worker_runtime_smoke.c shell/link_krml_compat_stubs.c shell/link_everparse_smoke.c \
+	  migration/c/pulse_worker_runtime_smoke.c shell/link_everparse_smoke.c \
 	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o \
 	  $(PULSE_INTEGRATION_OBJ_DIR)/msquic_adapter.o $(PULSE_INTEGRATION_OBJ_DIR)/ism_event_queue.o \
 	  $(PULSE_SHELL_OBJECTS) -Wl,--wrap=ism_pulse_worker_dispatch \
@@ -677,7 +684,7 @@ ifeq ($(PULSE_RESPONSE_ENABLED),1)
 	$(CC) $(C_SMOKE_CFLAGS) $(if $(filter 1,$(PULSE_SEND_ENABLED)),$(PULSE_SHELL_FLAGS)) -I migration/c -I shell \
 	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
 	  migration/c/pulse_response_differential.c migration/c/legacy_shell_oracle.c \
-	  shell/link_krml_compat_stubs.c shell/link_everparse_smoke.c \
+	  shell/link_everparse_smoke.c \
 	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o $(PULSE_SHELL_OBJECTS) \
 	  -o $(PULSE_INTEGRATION_DIR)/response-differential && $(PULSE_INTEGRATION_DIR)/response-differential
 endif
@@ -690,7 +697,7 @@ ifeq ($(PULSE_TABLE_ENABLED),1)
 	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
 	  migration/c/pulse_table_differential.c migration/c/legacy_shell_oracle.c \
 	  -Wl,--wrap=ism_pulse_table_apply,--wrap=ism_pulse_table_abi_version \
-	  shell/link_krml_compat_stubs.c shell/link_everparse_smoke.c \
+	  shell/link_everparse_smoke.c \
 	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_INTEGRATION_OBJ_DIR)/ism_shell.o $(PULSE_SHELL_OBJECTS) \
 	  -o $(PULSE_INTEGRATION_DIR)/table-differential && $(PULSE_INTEGRATION_DIR)/table-differential
 endif
@@ -698,7 +705,7 @@ endif
 	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \
 	$(CC) $(C_SMOKE_CFLAGS) $(if $(filter 1,$(PULSE_WORKER_ENABLED)),$(PULSE_SHELL_FLAGS)) -I migration/c -I shell \
 	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
-	  migration/c/pulse_stream_differential.c $(if $(filter 1,$(PULSE_WORKER_ENABLED)),migration/c/legacy_shell_oracle.c) shell/link_krml_compat_stubs.c \
+	  migration/c/pulse_stream_differential.c $(if $(filter 1,$(PULSE_WORKER_ENABLED)),migration/c/legacy_shell_oracle.c) \
 	  shell/link_everparse_smoke.c \
 	  $(C_COMPILE_SMOKE_SOURCES) $(PULSE_SHELL_OBJECTS) \
 	  -o $(PULSE_INTEGRATION_DIR)/stream-differential && \

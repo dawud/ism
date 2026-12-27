@@ -1781,3 +1781,22 @@ Preserve the MsQuic tests and the existing runtime selection.
 Remove stale generated headers before extraction.
 Reject retired names in the generated C files, headers, and smoke binaries that link the extracted shell.
 Use `3e6b5f3` to reproduce the previous proof and extraction inputs.
+
+## DR-0063 Isolate the Pulse build and select guarded ingress for M4
+
+Use the [isolated candidate build](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) to test the M4 proof and C inputs.
+Include the pure security context in both proof builds. Keep its extraction in the stable build.
+Start without checked files and copy only candidate F* sources into the build directory.
+Require proof outputs for every candidate source and interface.
+Preserve the comparison hashes from the full checkout and all seven mixed integration tests.
+
+Select guarded ingress and the minimal question and FORMERR worker for the independent runtime.
+Keep the parser server optional. Its stack evidence applies only to the measured platform and binary.
+Limit arithmetic compatibility functions to the parser targets. Retain the conversion that the stable parser calls.
+Remove the unused multiplication helper and exclude link test objects from the independent MsQuic callbacks.
+
+The full worker and sequential cache retain their proofs. The server still excludes both.
+The shell dispatcher has a standalone C test. The server still calls separate operations.
+EverParse retains its separate compiler, validator, and adapter test.
+The C adapters and the caller obligations for authentication, exclusive access, and send notifications remain trusted.
+Keep the stable pins and defaults until M5. Revision `d05154d` restores the previous build and comparison targets.

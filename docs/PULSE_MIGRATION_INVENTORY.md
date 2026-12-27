@@ -93,7 +93,7 @@ The separate EverParse build uses `everparse-verify`. The inventory rejects an u
 | `migration/DNS.Migration.PulseParser.Tests.fst` | candidate-verify | Acceptance and rejection clients preserve all input bytes. | Candidate proof clients. |
 | `spec/DNS.Protocol.Parser.EverParseRuntime.fsti` | verify+extract | The stable parser and minimal worker require live, bounded input. The byte result has no semantic guarantee. | Keep the stable calls for comparison. Pulse uses a callback and a separate C bridge. |
 | `spec/Steel.Memory.fsti` | verify+extract | Only the stable cache imports this interface. The pointer aliases a Low* buffer. The permission has type unit. | Keep the cache permission and the generated `Steel_Memory.h` for compatibility. |
-| `src/security/DNS.Security.Context.fst` | verify+extract | This record has no caller or heap invariant. | Keep the algorithm choices and the context fields in the stable build. |
+| `src/security/DNS.Security.Context.fst` | verify+extract, candidate-verify | This record has no caller or heap invariant. | Both compilers verify the record. Only the stable build extracts it. |
 | `src/protocol/DNS.Name.fst` | verify+extract, candidate-verify+extract | Wire order, original case, bounded construction, ASCII case folding, and reversed tree keys. | Both builds use the same name functions. |
 | `src/protocol/DNS.Protocol.fst` | verify+extract, candidate-verify+extract | DNS packet/record types and structural refinements | Reuse pure model |
 | `src/protocol/DNS.Constants.fst` | verify+extract, candidate-verify+extract | Protocol constants | Reuse |
@@ -164,7 +164,9 @@ chain.
 
 The candidate job verifies shared models, Pulse implementations, proof clients, and both original pilots.
 It builds C for streams, ingress, tables, responses, sends, minimal workers, the scheduler, the parser, and the value pilot.
-The stable CI job also tests the standalone worker with the actual EverParse bridge.
+The stable CI job runs the [isolated candidate build](#isolated-candidate-and-runtime) before the mixed comparisons.
+It tests the independent guarded runtime with the stable compiler paths set to `/missing`.
+It also tests the standalone worker with the actual EverParse bridge.
 Send C tests also cover allocation failure and cleanup.
 The stable CI job runs seven opt-in gates:
 
@@ -182,7 +184,7 @@ The integration paths share C archives. The parser comparisons and optional serv
 The two toolchains keep their F* proof files and KaRaMeL intermediate files separate.
 The default and older lanes retain their previous selection.
 All C adapters remain trusted.
-Rust experiments remain separate, and whole-project candidate compatibility remains M4/M5 work.
+Rust experiments remain separate. M5 covers the stable toolchain and default build.
 
 The worker gate also requires `pulse-worker-runtime-check` under DR-0037.
 That build uses independent shell records and links no legacy shell, protocol, security, or compatibility objects.
@@ -494,7 +496,10 @@ Candidate proof tests call real imperative operations using stack-owned arrays
 and references. These proofs do not establish C integration by themselves; M3
 adds the separate extraction/ABI/runtime gates below. Neither milestone proves
 full-stream fragmentation equivalence, authentication, whole-runtime race
-freedom or full DNS semantics. M4/M5 remain open.
+freedom or full DNS semantics.
+
+The dated evidence below describes each milestone at the time of its tests.
+See the [M4 inventory review](#m4-inventory-review) for current coverage and the selected runtime.
 
 ## M1 validation evidence (2026-09-19)
 
@@ -1741,27 +1746,89 @@ DR-0059 covers sequential operations only. The proof excludes eviction, negative
 
 ## M4 inventory review
 
-DR-0060 covers the December 2026 review. After DR-0062 the inventory includes 85 files.
+DR-0060 covers the December 2026 review. After DR-0063 the inventory includes 85 files.
 Run `make migration-inventory-check` to regenerate the caller and dependency report.
 The table counts source files and interfaces separately. A build can verify a file without emitting C.
 
 | Build coverage | Files | Extraction inputs |
 | --- | ---: | --- |
-| Both compilers | 31 | 13 stable, 11 candidate |
-| Stable only | 20 | 13 stable |
+| Both compilers | 32 | 14 stable, 11 candidate |
+| Stable only | 19 | 12 stable |
 | Candidate only | 33 | 13 candidate |
 | Separate EverParse build | 1 | The generator supplies the validator C files. |
 
-The scanner found no LowStar, HyperStack, or Steel imports among the 64 candidate files.
+The scanner found no LowStar, HyperStack, or Steel imports among the 65 candidate files.
 It counts 19 files with direct or transitive legacy imports in the stable build.
-The pure context is the only other file exclusive to the stable build.
+Both compilers verify the pure security context. Only the stable build extracts it.
 The pinned EverParse compiler verifies the separate adapter.
 The inventory compares both sets of roots and follows local dependencies through interfaces and implementations.
 The compiler and linker still determine which code runs.
 
+### Isolated candidate and runtime
+
+DR-0063 selects guarded ingress with the minimal question and FORMERR worker for M4.
+The default build still uses the stable compiler. M5 covers promotion.
+
+1. Run `make candidate-isolated-check` in the candidate image.
+2. In the same checkout, run `make FSTAR_HOME=/missing KRML_HOME=/missing pulse-guarded-ingress-runtime-check` in the stable image.
+
+The first command checks the inventory against the full checkout.
+It copies only the 65 candidate F* inputs, build files, and C sources into a temporary directory.
+The directory starts without checked modules, extraction products, or stable-only F* sources.
+The build uses the pinned candidate compiler and its bundled KaRaMeL.
+It runs the same proof, extraction, and standalone C targets as `candidate-check`.
+The gate requires a nonempty checked file for each input, including both files for the sealed send module.
+It rejects unexpected checked files in the proof directory.
+The manifest tools still hash the original comparison sources. These hashes detect changes to the comparison baseline.
+F* compiles only the candidate inputs. The temporary directory separates build inputs but provides no security sandbox.
+
+The second command checks the archives and builds the runtime without the stable F* and KaRaMeL installations.
+EverParse still uses its own pinned tools. Its separate adapter has a dedicated `everparse-verify` target.
+The runtime links the combined ingress, table, response, send, and worker archives.
+The dependency and symbol tests cover seven binaries, including the MsQuic connection and stream tests.
+Those two binaries also exclude the `link_*` test objects. The link test still exercises the shell and callback tests.
+
+| Target or contract | M4 disposition |
+| --- | --- |
+| `verify`, `extract`, C and MsQuic smoke tests | Keep the stable default for comparison and rollback. Use the same tests in the mixed builds. |
+| `pulse-ingress-differential-check` and `pulse-worker-everparse-check` | Compare the combined ingress and minimal worker with the stable implementations. Keep the validator bridge and error callback. |
+| `pulse-integration-check` and six other integration targets | Keep each selection test and the stable comparison code. The last three variants also run independent worker, ingress, and guarded ingress tests. |
+| `pulse-parser-everparse-check` | Compare both parser implementations and validator calls. Keep the stable parser and arithmetic helpers for this test. |
+| Optional `pulse-parser-runtime-check` | Keep the separate resource tests. Measure the stack again for each deployment target. |
+| Scheduler, full worker, and sequential cache | Both proof builds cover all three. Test the extracted dispatcher separately. The live runtime uses separate shell helpers and excludes the full worker and cache. |
+
+The tests use the [guarded ingress contract](PULSE_GUARDED_INGRESS_INTEGRATION.md), including its pending-send exception.
+The existing caller obligations for authentication, storage, serialization, and notification handling still apply.
+Neither archive hashes nor loopback tests establish equivalence between EverParse and the pure parser.
+
+**Evidence from the December 2026 review**
+
+The stable and standard candidate builds passed. The stable build reused checked files.
+F* detected stale entries and repeated the affected verification.
+The isolated build started with an empty proof directory and verified all 65 candidate inputs.
+The independent guarded runtime passed with the isolated archives and both stable compiler paths set to `/missing`.
+The mixed tests and optional parser used the standard candidate build.
+
+The six archives exposed the same symbols in both builds.
+The eight generated C files and their headers matched after normalization of the build paths.
+The archives contained different timestamps. The send object also contained a different source path for an error message.
+The disassembly and relocations for that object matched.
+
+All 134 migration tests, both stable C tests, the six MsQuic tests, and all seven mixed builds passed.
+The comparison programs passed 6,208 ingress cases and 33,110 worker comparisons.
+Both parser implementations agreed on 79 fixtures and all 19 validator calls.
+The optional parser server passed the live test with the same 31,160-byte bound on x86-64 Linux.
+
+The symbol review covered 75 mixed binaries, 18 independent binaries, six stable binaries, and two comparison programs.
+None contained the parser arithmetic helpers.
+Stable F* still reported warning 250 for `mgcmalloc_of_list_partial`, `filter_map`, and `index`.
+The stable C compiler still reported the `KRML_CHECK_SIZE` redefinition.
+The candidate parser still had nine recursion warnings, 175 warnings about types and operations outside Low*, and three Boolean rewrites.
+These counts match the previous candidate build. The M5 review must cover the remaining warnings and resource limits.
+
 ### Shell and parser buffers
 
-The following groups account for the 13 stable extraction inputs outside the candidate build.
+The following groups account for the 12 stable extraction inputs outside candidate verification.
 
 | Stable inputs | Count | Disposition |
 | --- | ---: | --- |
@@ -1769,7 +1836,6 @@ The following groups account for the 13 stable extraction inputs outside the can
 | Minimal worker, scheduler, and both shell boundaries | 4 | Retain the stable ABI. The independent worker uses Pulse through C adapters. The event dispatcher has a standalone C test. |
 | Buffer parser and EverParse runtime interface | 2 | Retain the stable parser for comparisons. The optional parser server uses the Pulse callback. |
 | Steel interface | 1 | Preserve the generated permission type. Only the stable cache needs the F* interface. |
-| Security context | 1 | Preserve the algorithm choices and the context record. MsQuic handles TLS. |
 
 Seven stable files cover the full worker and its tests, the sequential cache and its tests, scheduler tests, and adapter audit cases.
 The candidate verifies their shared models, Pulse operations, and proof clients.
@@ -1814,10 +1880,15 @@ They exclude zone lookup and response serialization.
 The stable shell uses `DnsprotocolCheckDnsUncompressedQuestion`.
 The stable protocol and two shell objects have no undefined references to the arithmetic compatibility functions.
 The optional parser server links [the compatibility file](../shell/link_krml_compat_stubs.c) through `PARSER_SUPPORT`.
-The release parser object references ten of its twelve symbols.
-Only `Prims_op_Multiply` and `FStar_UInt32_v` lack a reference from that object.
-The [parser support file](../migration/c/parser_support.c) also supplies payload copies, arithmetic, and conversions.
-Keep these trusted functions until every parser caller has a replacement. The independent worker without the optional parser excludes them.
+The release parser object references ten of the eleven functions. The stable parser also calls `FStar_UInt32_v`.
+DR-0063 removes `Prims_op_Multiply`. Neither parser calls it.
+Only the parser targets link these functions. The stable shell, mixed tests, and minimal Pulse runtime exclude the compatibility file.
+The optional parser still uses the payload and integer adapters in `migration/c/parser_support.c`.
+The release object references `DNS_Protocol_Payload_bytes_of_prefix`, `FStar_Bytes_empty_bytes`, `FStar_Int_mul`, `Prims_op_Division`, `Prims_op_Modulus`, and `FStar_Int_Cast_uint8_to_uint32`.
+The generated header also declares `DNS_Protocol_Payload_bytes_of_payload`. The server symbol test requires that adapter.
+The release object has no reference to `FStar_UInt8_uint_to_t`. The name model still uses that conversion for ASCII case changes.
+These C functions have no F* implementation proof.
+Keep the parser helpers outside the minimal worker.
 
 No local F* caller uses the security context. The independent runtime excludes the security and Steel symbols.
 MsQuic supplies TLS in the live test. The [retirement record](#retired-security-models) describes the removed contracts.
@@ -1884,7 +1955,7 @@ The function had postcondition `True`. The abstract result established no relati
 The handshake model could enter `Connected` on a single Boolean result. Its contract specified no TLS state transition or identity policy.
 
 The stable build drops from 55 to 51 verification inputs and from 30 to 26 extraction inputs.
-The candidate retains all 64 verification inputs and 24 extraction inputs. EverParse still verifies its adapter separately.
+At DR-0062 the candidate retained all 64 verification inputs and 24 extraction inputs. DR-0063 adds the security context to verification. EverParse verifies its adapter separately.
 The shell continues to rely on MsQuic and its TLS provider for authentication.
 The unit values at the stable ingress boundary provide no authentication evidence.
 

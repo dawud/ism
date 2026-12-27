@@ -37,7 +37,7 @@ candidate-ingress-c-smoke: candidate-ingress-library
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -I migration/c \
 	  migration/c/pulse_ingress_smoke.c $(CANDIDATE_INGRESS_ARCHIVE) -o $(CANDIDATE_INGRESS_C_DIR)/pulse-ingress-abi-smoke
 	$(CANDIDATE_INGRESS_C_DIR)/pulse-ingress-abi-smoke
-	python3 migration/check_ingress_artifacts.py record --directory $(CANDIDATE_INGRESS_C_DIR) --cc '$(CC)'
+	python3 migration/check_ingress_artifacts.py record --root "$(MANIFEST_ROOT)" --directory $(CANDIDATE_INGRESS_C_DIR) --cc '$(CC)'
 
 PULSE_INGRESS_CHECK_DIR = dist/pulse-ingress-differential-$(FSTAR_VERSION)
 .PHONY: pulse-ingress-integration-check pulse-ingress-runtime-check
@@ -65,7 +65,7 @@ pulse-ingress-differential-check: extract pulse-ingress-artifacts-check
 	KRML_LIBDIR="$$($(KRML_HOME)/krml -locate-krmllib)"; \
 	$(CC) $(C_SMOKE_CFLAGS) -O2 -I migration/c -DISM_INGRESS_LEGACY_TEST \
 	  -I "$$KRML_INCLUDEDIR" -I "$$KRML_LIBDIR/dist/minimal" \
-	  migration/c/pulse_ingress_smoke.c shell/link_krml_compat_stubs.c shell/link_everparse_smoke.c \
+	  migration/c/pulse_ingress_smoke.c shell/link_everparse_smoke.c \
 	  $(filter-out $(DIST_DIR)/DNS_ShellBoundary.c,$(C_COMPILE_SMOKE_SOURCES)) \
 	  $(CANDIDATE_INGRESS_ARCHIVE) -o $(PULSE_INGRESS_CHECK_DIR)/pulse-ingress-differential
 	$(PULSE_INGRESS_CHECK_DIR)/pulse-ingress-differential

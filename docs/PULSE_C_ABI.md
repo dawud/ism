@@ -145,5 +145,5 @@ rejects changed sources. Artifact directories are separate from stable output.
 
 Rollback means using the ordinary stable targets, without `ISM_USE_PULSE_STREAM`
 or `SHELL_INGRESS_*` overrides; the default implementation and pins never changed.
-Remaining imperative ports, whole-project candidate verification and stable
-promotion are M4/M5. Rust is outside these C-path gates.
+See the [M4 review](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) for the selected runtime.
+M5 covers stable promotion. Rust remains separate.

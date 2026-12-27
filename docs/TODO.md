@@ -88,7 +88,7 @@ C/MsQuic shell. Rust is not on this migration's critical path.
   compiled-selection guards prevent stale/legacy test substitution. See
   [PULSE_C_ABI.md](PULSE_C_ABI.md) and DR-0020 for caller/trust obligations.
   Stable defaults and pins remain unchanged; this is not M4/M5 promotion.
-- [/] **M4: Remaining modules.** Port multiplexer, egress/completion, worker/
+- [x] **M4: Remaining modules.** Port multiplexer, egress/completion, worker/
   shell boundaries, parser buffer adapters, and sequential cache operations.
   Reuse pure models; explicitly port or retire unused legacy interfaces without
   silently dropping proof coverage. Review every inventory entry.
@@ -213,7 +213,6 @@ C/MsQuic shell. Rust is not on this migration's critical path.
   - [x] Reduce allocations for TXT, OPT, and packet data. Check full acceptance coverage within 2 MiB. See DR-0051.
   - [x] Check the linked Pulse parser and the available callback stack in the x86-64 Linux MsQuic loopback server.
     Test resource failure, retry, and concurrent access to the single workspace. See DR-0052.
-  - [ ] Check the final server binary and the available stack on each deployment target after parser integration.
   - [x] Port shell data, FIN, and combined fragment results to Pulse. Prove agreement with the stable shell codes. See DR-0053.
   - [x] Prove which stream closes on reset and send completion. Use Pulse for the shell result when no send is pending.
     Test direct and scheduled completion, dropped sends, duplicate IDs, and missing IDs. See DR-0054.
@@ -232,12 +231,13 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Preserve the context type and stable cache permission. See [DR-0061 and rollback instructions](PULSE_MIGRATION_INVENTORY.md#empty-interfaces-and-rollback).
   - [x] Retire the unused gateway and handshake models with their abstract interfaces.
     See [DR-0062](PULSE_MIGRATION_INVENTORY.md#retired-security-models) for proof coverage, C symbols, and rollback.
-  - [ ] Review the stable comparison targets and remaining C helpers before M4 exit.
-    Verify the selected candidate runtime and all required contracts without legacy F* imports.
+  - [x] Review the stable comparisons and C helpers. Limit the arithmetic helpers to parser builds.
+    Run the [isolated candidate build and guarded runtime](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) without stable F* imports. See DR-0063.
 - [ ] **M5: Stable promotion.** Pass full verification, EverParse, extraction,
   C compile/link, and all MsQuic smoke gates on a clean candidate build. Review
   contract/TCB/warning/resource changes, update stable build pins and docs
   together, and retain baseline rollback instructions.
+- [ ] **Optional parser deployment.** Measure the final server binary and the available stack on each deployment target.
 
 Full concurrency, RFC completeness, and runtime-validator equivalence remain
 separate gates; do not make those unimplemented guarantees a prerequisite for

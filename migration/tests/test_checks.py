@@ -17,6 +17,7 @@ import check_worker_artifacts as worker_checks
 import check_runtime_independence as runtime_checks
 import check_retired_security as retired_security
 import check_ingress_artifacts as ingress_checks
+import isolated_candidate
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -201,6 +202,39 @@ class InventoryTests(unittest.TestCase):
         self.assertTrue(report["src/B.fst"]["candidate_extracted"])
 
 
+class IsolatedCandidateTests(unittest.TestCase):
+    def test_only_candidate_inputs_enter_the_build(self):
+        with tempfile.TemporaryDirectory() as output:
+            work = Path(output)
+            paths = {"src/security/DNS.Security.Context.fst", "migration/DNS.Migration.PulseSend.fsti",
+                     "migration/DNS.Migration.PulseSend.fst"}
+            modules = {name: {"candidate_verified": True} for name in paths}
+            modules["src/concurrency/DNS.ShellBoundary.fst"] = {"candidate_verified": False}
+            candidates, inputs = isolated_candidate.stage(ROOT, work, modules)
+            self.assertEqual(candidates, {Path(path) for path in paths})
+            self.assertEqual({name.relative_to(work) for name in work.rglob("*.fst*")}, candidates)
+            self.assertIn(Path("migration/toolchain.lock"), inputs)
+            self.assertFalse(any(work.rglob("*.checked")))
+            self.assertFalse(any(work.rglob("*.krml")))
+            with self.assertRaisesRegex(ValueError, "empty"):
+                isolated_candidate.stage(ROOT, work, {})
+
+    def test_proof_coverage_requires_both_interface_and_implementation(self):
+        with tempfile.TemporaryDirectory() as output:
+            obj = Path(output)
+            candidates = {Path("src/A.fst"), Path("src/A.fsti")}
+            (obj / "A.fst.checked").write_bytes(b"impl")
+            interface = obj / "A.fsti.checked"
+            interface.touch()
+            with self.assertRaisesRegex(ValueError, "A.fsti.checked"):
+                isolated_candidate.check_coverage(candidates, obj)
+            interface.write_bytes(b"interface")
+            isolated_candidate.check_coverage(candidates, obj)
+            (obj / "B.fst.checked").write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "B.fst.checked"):
+                isolated_candidate.check_coverage(candidates, obj)
+
+
 class MakeTests(unittest.TestCase):
     def dry_run(self, target, *args):
         return subprocess.check_output(["make", "-n", target, *args], cwd=ROOT, text=True)
@@ -214,6 +248,29 @@ class MakeTests(unittest.TestCase):
         self.assertIn("-fstar /candidate/bin/fstar.exe", commands)
         self.assertIn("--smt /candidate/lib/fstar/z3-4.13.3/bin/z3", commands)
         self.assertIn("-fsopt --cache_dir -fsopt dist/candidate-v2026.09.13/pulse-c/checked", commands)
+
+    def test_isolated_build_and_selected_runtime(self):
+        commands = self.dry_run("candidate-isolated-check")
+        self.assertLess(commands.index("check_inventory.py"), commands.index("isolated_candidate.py"))
+        workflow = (ROOT / ".github/workflows/verify.yml").read_text()
+        self.assertIn("make candidate-isolated-check", workflow)
+        self.assertIn("FSTAR_HOME=/missing KRML_HOME=/missing pulse-guarded-ingress-runtime-check", workflow)
+        runtime = self.dry_run("pulse-guarded-ingress-runtime-check", "FSTAR_HOME=/missing", "KRML_HOME=/missing")
+        for forbidden in ("/missing/", "fstar.exe", "legacy_shell_oracle.c", "DNS_ShellBoundary.c"):
+            self.assertNotIn(forbidden, runtime)
+        callbacks = [line for line in runtime.splitlines() if "_smoke.o " in line and "cc " in line
+                     and ("msquic_connection_smoke.o" in line or "msquic_stream_smoke.o" in line)]
+        self.assertEqual(len(callbacks), 2)
+        for link in callbacks:
+            self.assertNotIn("/link_", link)
+
+    def test_arithmetic_helpers_are_specific_to_the_parser(self):
+        for target in ("c-link-smoke", "msquic-runtime-connection-smoke", "msquic-runtime-stream-smoke",
+                       "pulse-ingress-differential-check", "pulse-worker-everparse-check",
+                       "pulse-guarded-ingress-integration-check"):
+            with self.subTest(target=target):
+                self.assertNotIn("link_krml_compat_stubs.c", self.dry_run(target))
+        self.assertIn("link_krml_compat_stubs.c", self.dry_run("pulse-parser-everparse-check"))
 
     def test_exploration_artifacts_are_isolated(self):
         commands = self.dry_run("verify", "BUILD_LANE=exploration-test", "FSTAR_HOME=/other")
@@ -420,7 +477,9 @@ class MakeTests(unittest.TestCase):
             self.assertNotIn(name, names)
 
         context = modules["src/security/DNS.Security.Context.fst"]
-        self.assertEqual(context["gate"], "verify+extract")
+        self.assertEqual(context["gate"], "verify+extract, candidate-verify")
+        self.assertIn("src/security/DNS.Security.Context.fst", self.dry_run("candidate-audit-verify"))
+        self.assertFalse(context["candidate_extracted"])
         self.assertEqual(context["local_dependencies"], [])
         self.assertEqual(context["transitive_legacy_dependencies"], [])
         memory = modules["spec/Steel.Memory.fsti"]
@@ -1655,6 +1714,15 @@ class RuntimeIndependenceTests(unittest.TestCase):
         for missing in required:
             with self.assertRaisesRegex(ValueError, "missing"):
                 runtime_checks.check_symbols(required - {missing})
+
+    def test_minimal_binaries_reject_parser_helpers(self):
+        for name in ("Prims_op_Addition", "FStar_UInt32_v", "FStar_UInt16_uint_to_t", "FStar_Int_mul",
+                     "ism_parser_parse", "parser_support.c", "link_krml_compat_stubs.c"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, "parser helper"):
+                runtime_checks.check_symbols(runtime_checks.REQUIRED | {name})
+            with patch("check_retired_security.subprocess.check_output", return_value=f"0001 T main\nU {name}\n"):
+                with self.assertRaisesRegex(ValueError, "parser helper"):
+                    retired_security.check_binary("smoke")
 
     def test_linked_legacy_objects_fail(self):
         for prefix in runtime_checks.FORBIDDEN:

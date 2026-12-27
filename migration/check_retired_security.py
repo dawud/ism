@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 import subprocess
 
+from check_runtime_independence import check_minimal_helpers
+
 
 RETIRED = re.compile(r"\b(?:DNS_Security_(?:Gateway|Handshake)|EverCrypt_(?:AEAD|Cipher))(?:_|\b)")
 
@@ -25,6 +27,7 @@ def check_binary(path):
     symbols = {line.split()[-1] for line in output.splitlines() if len(line.split()) >= 2}
     if "main" not in symbols:
         raise ValueError(f"The binary lacks a main symbol: {path}")
+    check_minimal_helpers(symbols)
     for name in symbols:
         if RETIRED.search(name):
             raise ValueError(f"The binary contains a retired security symbol: {path}: {name}")

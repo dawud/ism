@@ -140,4 +140,4 @@ The lane retains all earlier differential tests and C/MsQuic gates, including li
 The shell adapter, neutral adapter, and EverParse bridge remain trusted C.
 No new F* admission, assumption, or ownership axiom supports this integration.
 Tests do not prove C-to-Pulse ownership correspondence, external-validator equivalence, asynchronous lifetime safety, or full DNS semantics.
-M4 and M5 remain open.
+The [M4 review](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) selects guarded ingress with the minimal worker. M5 covers stable promotion.

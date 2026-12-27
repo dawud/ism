@@ -20,7 +20,7 @@ PULSE_RUNTIME_TESTS = migration/c/pulse_runtime_link_smoke.c migration/c/pulse_s
   $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),migration/c/pulse_ingress_runtime_smoke.c) \
   $(if $(filter 1,$(PULSE_GUARDED_INGRESS_ENABLED)),migration/c/pulse_guarded_ingress_runtime_smoke.c)
 PULSE_RUNTIME_OBJECTS = $(addprefix $(PULSE_RUNTIME_OBJ_DIR)/,$(notdir $(PULSE_RUNTIME_SOURCES:.c=.o)))
-PULSE_RUNTIME_CALLBACK_OBJECTS = $(filter-out $(PULSE_RUNTIME_OBJ_DIR)/link_everparse_smoke.o,$(PULSE_RUNTIME_OBJECTS))
+PULSE_RUNTIME_CALLBACK_OBJECTS = $(filter-out $(PULSE_RUNTIME_OBJ_DIR)/link_%.o,$(PULSE_RUNTIME_OBJECTS))
 PULSE_RUNTIME_TEST_OBJECTS = $(addprefix $(PULSE_RUNTIME_OBJ_DIR)/,$(notdir $(PULSE_RUNTIME_TESTS:.c=.o)))
 PULSE_RUNTIME_ARCHIVES = $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),$(CANDIDATE_INGRESS_ARCHIVE),$(CANDIDATE_STREAM_ARCHIVE)) $(CANDIDATE_TABLE_ARCHIVE) \
   $(CANDIDATE_RESPONSE_ARCHIVE) $(CANDIDATE_SEND_ARCHIVE) $(CANDIDATE_WORKER_ARCHIVE)

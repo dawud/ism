@@ -130,5 +130,4 @@ Run `candidate-check` in the candidate image, then `pulse-table-integration-chec
 in the stable image on the same checkout. Outputs use
 `dist/pulse-table-integration-v2026.09.13/` and the corresponding `obj/` directory.
 Use ordinary stable targets to roll back both substitutions, or the separate
-`pulse-integration-check` to retain Pulse ingress/FIN only. Neither default tool
-pins nor the normal build are promoted. Remaining M4 modules and M5 remain open.
+`pulse-integration-check` to retain Pulse ingress/FIN only. M5 covers stable promotion.

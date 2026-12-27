@@ -100,7 +100,7 @@ If the local image is missing, build it from the checked-in `Containerfile`:
 podman build -t localhost/verified-dns-server:latest -f Containerfile .
 ```
 
-To run the pinned candidate checks for M1–M3 and the implemented M4 slices:
+Run the pinned candidate tests for M1 through M4.
 
 ```bash
 podman build -t localhost/verified-dns-server:pulse-candidate -f Containerfile.candidate .
@@ -122,6 +122,16 @@ Both compilers verify its buffer contracts. The runtime still uses the minimal w
 Both compilers also verify the [sequential cache](docs/PULSE_MIGRATION_INVENTORY.md#sequential-cache-proofs).
 The cache uses the first slot of the first active shard. The C build excludes the cache.
 The [M4 inventory review](docs/PULSE_MIGRATION_INVENTORY.md#m4-inventory-review) lists the remaining stable files and full worker extraction limits.
+
+To reproduce the [isolated build](docs/PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime), use the same checkout for both commands.
+
+1. Run `make candidate-isolated-check` in the candidate image.
+2. Run `make FSTAR_HOME=/missing KRML_HOME=/missing pulse-guarded-ingress-runtime-check` in the stable image.
+
+The first command builds the Pulse archives from a clean directory with only the candidate F* sources.
+The manifests still record hashes for the stable comparisons.
+The second command tests guarded ingress, the minimal worker, and live MsQuic with those archives.
+EverParse uses its own pinned tools. The stable build remains the default.
 
 The response and send APIs have ownership proofs, standalone C/ABI checks, and separate opt-in runtime lanes.
 The send API permits unrelated guarded table operations while protecting the pending response and reserved context.

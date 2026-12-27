@@ -146,4 +146,4 @@ The last gate exchanges real query and response bytes with test-only credentials
 These checks supplement review of unverified C.
 They do not prove callback authenticity, concurrent ownership, full DNS correctness, or production event-loop behavior.
 No F* admission, ownership axiom, or proof weakening is necessary for this integration.
-M4 remaining imperative ports and M5 toolchain promotion remain open.
+The [M4 review](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) selects guarded ingress with the minimal worker. M5 covers stable promotion.

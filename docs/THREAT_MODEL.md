@@ -34,6 +34,11 @@ DR-0062 removed the [gateway and handshake models](PULSE_MIGRATION_INVENTORY.md#
 No surviving proof used those calls. The shell still trusts MsQuic, its configuration, and its TLS provider.
 The loopback client disables certificate validation. Its tests supply no evidence of peer identity.
 
+DR-0063 restricts the [isolated build](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) to candidate F* inputs.
+The inventory, build scripts, toolchain, and manifest tools remain trusted.
+The manifest tools read stable comparison files to detect stale inputs. The build directory provides no protection against a malicious tool.
+The selected runtime still trusts the C adapters, EverParse validator, and callback order.
+
 | Boundary | What is trusted or incomplete | Required closure |
 | --- | --- | --- |
 | F*, Pulse, Z3, libraries, extraction, C compiler/runtime | Proof checking, Pulse elaboration/library contracts, and Low*/KaRaMeL translations; generated C is not independently verified. Warning-15 GC/list extraction debt remains. CompCert is not in the build. | Audit/pin dependencies, reduce extraction debt, retain extraction and C gates |
@@ -42,7 +47,7 @@ The loopback client disables certificate validation. Its tests supply no evidenc
 | Unit authentication/borrow tokens | `msquic_authenticated` and `msquic_stream_borrow` are `unit`, not unforgeable authentication or ownership capabilities | Caller must establish the documented preconditions |
 | EverParse C wrapper and adapter | Generated grammar verifies separately. Runtime wrapper booleans have no success/failure semantic refinement in the local interface. The pure `EverParseGenerated` module is handwritten, not the generated implementation. | Relate generated success/failure to the byte-level model; runtime completeness/equivalence remains open |
 | General buffer parser | Accepted values match the pure parser on the exact input prefix. The validator can reject a supported packet. | The signature test covers all 23 declarations. It cannot establish validator equivalence. See the [parser contract](PARSER_EQUIVALENCE.md). |
-| Parser arithmetic and payloads | The optional server uses ten functions from `shell/link_krml_compat_stubs.c` and the C payload and arithmetic adapters in `migration/c/parser_support.c`. | The caller and C helpers must preserve bounds, integer ranges, and workspace lifetime. See [the caller review](PULSE_MIGRATION_INVENTORY.md#compatibility-and-security-callers). |
+| Parser arithmetic and payloads | The optional server uses ten functions from `shell/link_krml_compat_stubs.c`. The stable parser also calls `FStar_UInt32_v`. Both use `migration/c/parser_support.c`. | Trust the C helpers for bounds, integer ranges, payload copies, and workspace lifetime. The minimal runtime excludes them. See [the caller review](PULSE_MIGRATION_INVENTORY.md#compatibility-and-security-callers). |
 | Compression model | Structural name-offset scanner excludes non-name fields; chains decrease and names are bounded. Standalone generated validators do not establish contextual target provenance. | Extend supported contexts and prove grammar-wide scanner/parser correspondence |
 | Serializer / raw RDATA | Successful packet serialization round-trips through the reference parser. Embedded compressed RDATA is rejected rather than relocated; opaque types only receive structural checks. | Typed semantic RDATA and completeness on a declared full domain |
 | `Steel.Memory.fsti` and cache shards | Only the stable cache imports this interface. `shard_permission` returns unit. Pulse requires separate ownership of the table and first active shard's entries. | Serialize all access. Neither implementation proves race freedom. See DR-0059 and DR-0061. |
@@ -122,8 +127,8 @@ It cannot establish pointer provenance, exclusive access, or authentication.
 
 The stable oracle includes the generated stable bundle in a test-only translation unit.
 It calls the actual combined wrapper without replacing its algorithm or adding a production mock.
-The stable comparison reuses the existing KaRaMeL compatibility stubs and EverParse error callback for the unrelated linked bundle.
-Those test helpers do not replace the combined ingress algorithm or enter the candidate archive.
+The stable comparison links the EverParse error callback. It excludes the parser arithmetic helpers.
+The candidate archive contains neither the stable wrapper nor the error callback.
 See DR-0038, DR-0039, and [the ingress ABI review](PULSE_INGRESS_C_ABI.md).
 
 DR-0040 selects the combined wrapper in a sixth opt-in runtime lane.

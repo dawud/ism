@@ -3,11 +3,6 @@
 
 #include "krmllib.h"
 
-krml_checked_int_t Prims_op_Multiply(krml_checked_int_t x, krml_checked_int_t y)
-{
-  return x * y;
-}
-
 krml_checked_int_t Prims_op_Subtraction(krml_checked_int_t x, krml_checked_int_t y)
 {
   return x - y;

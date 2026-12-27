@@ -123,7 +123,6 @@ C_LINK_SMOKE_SOURCES = shell/link_smoke.c \
                        shell/msquic_adapter.c \
                        shell/msquic_runtime.c \
                        $(SHELL_IMPL_SOURCE) \
-                       shell/link_krml_compat_stubs.c \
                        $(C_COMPILE_SMOKE_SOURCES) $(SHELL_INGRESS_OBJECTS)
 MSQUIC_CFLAGS ?= -I $(MSQUIC_HOME)/include
 MSQUIC_LDFLAGS ?= -L $(MSQUIC_HOME)/lib -Wl,-rpath,$(MSQUIC_HOME)/lib -lmsquic
@@ -353,7 +352,6 @@ msquic-runtime-connection-smoke: extract
 	  shell/ism_event_queue.c \
 	  shell/msquic_adapter.c \
 	  $(SHELL_IMPL_SOURCE) \
-	  shell/link_krml_compat_stubs.c \
 	  $(C_COMPILE_SMOKE_SOURCES) \
 	  $(SHELL_INGRESS_OBJECTS) \
 	  -o $(MSQUIC_CONNECTION_SMOKE) && \
@@ -374,7 +372,6 @@ msquic-runtime-stream-smoke: extract
 	  shell/ism_event_queue.c \
 	  shell/msquic_adapter.c \
 	  $(SHELL_IMPL_SOURCE) \
-	  shell/link_krml_compat_stubs.c \
 	  $(C_COMPILE_SMOKE_SOURCES) \
 	  $(SHELL_INGRESS_OBJECTS) \
 	  $(MSQUIC_LDFLAGS) \

@@ -1,7 +1,6 @@
 PARSER_RUNTIME_DIR = dist/pulse-parser-runtime-$(FSTAR_VERSION)
 PARSER_RUNTIME_FLAGS = $(PULSE_RUNTIME_FLAGS) -DISM_USE_PULSE_PARSER=1 -pthread
-PARSER_RUNTIME_OBJECTS = $(filter-out $(PULSE_RUNTIME_OBJ_DIR)/link_%.o \
-  $(addprefix $(PULSE_RUNTIME_OBJ_DIR)/,pulse_worker_adapter.o DNSProtocol.o DNSProtocolWrapper.o everparse_error.o),\
+PARSER_RUNTIME_OBJECTS = $(filter-out $(addprefix $(PULSE_RUNTIME_OBJ_DIR)/,pulse_worker_adapter.o DNSProtocol.o DNSProtocolWrapper.o everparse_error.o),\
   $(PULSE_RUNTIME_CALLBACK_OBJECTS)) $(filter-out %/parser_workspace_test.o,$(PARSER_STACK_OBJECTS)) \
   $(PARSER_RUNTIME_DIR)/parser_worker.o $(PARSER_RUNTIME_DIR)/pulse_worker_adapter.o
 

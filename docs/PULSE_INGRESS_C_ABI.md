@@ -92,8 +92,8 @@ The neutral test needs no generated header.
 `pulse-ingress-differential-check` runs with the stable toolchain after stable verification and extraction.
 Its test-only translation unit includes the generated stable bundle to access the actual private combined wrapper.
 It does not rewrite the stable algorithm.
-The stable comparison reuses the existing KaRaMeL compatibility stubs and EverParse error callback for the unrelated linked bundle.
-Those test helpers do not replace the combined ingress algorithm or enter the candidate archive.
+The stable comparison links the EverParse error callback. It excludes the parser arithmetic helpers.
+The candidate archive contains neither the stable wrapper nor the error callback.
 Only the neutral header and candidate archive cross the toolchain boundary.
 No candidate generated header or checked module enters the stable compilation.
 
@@ -126,4 +126,4 @@ make pulse-ingress-differential-check
 Candidate files use `dist/<candidate-lane>/pulse-ingress/`.
 Stable comparison files use `dist/pulse-ingress-differential-v2026.09.13/`.
 The toolchain pins remain unchanged.
-Remaining M4 ports and M5 promotion remain open.
+The [M4 review](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) selects guarded ingress with the minimal worker. M5 covers stable promotion.

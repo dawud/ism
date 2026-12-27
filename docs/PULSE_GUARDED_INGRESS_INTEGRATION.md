@@ -99,4 +99,4 @@ The integration command includes the independent runtime tests.
 The runtime command omits baseline comparisons.
 Outputs use `dist/pulse-guarded-ingress-integration-v2026.09.13/` and `dist/pulse-guarded-ingress-runtime-v2026.09.13/`, with matching `obj/` directories.
 Use `pulse-ingress-integration-check` to select the earlier combined path.
-Remaining M4 ports and M5 promotion remain open.
+The [M4 review](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) selects guarded ingress with the minimal worker. M5 covers stable promotion.

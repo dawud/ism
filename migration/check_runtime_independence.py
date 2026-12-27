@@ -24,7 +24,18 @@ def check_dependencies(text):
             raise ValueError("A legacy dependency entered the runtime build.")
 
 
-def check_symbols(symbols, ingress=False, guarded=False):
+def check_minimal_helpers(symbols):
+    for name in symbols:
+        if name.startswith(("Prims_op_", "FStar_Int_", "ism_parser_")) or name in {
+                "FStar_UInt8_v", "FStar_UInt16_v", "FStar_UInt32_v", "FStar_UInt8_uint_to_t",
+                "FStar_UInt16_uint_to_t", "FStar_UInt32_uint_to_t", "FStar_Bytes_empty_bytes",
+                "link_krml_compat_stubs.c", "parser_support.c"}:
+            raise ValueError(f"The minimal runtime contains a parser helper: {name}")
+
+
+def check_symbols(symbols, ingress=False, guarded=False, *, parser=False):
+    if not parser:
+        check_minimal_helpers(symbols)
     if any(name.startswith(FORBIDDEN) for name in symbols):
         raise ValueError("A legacy dependency entered the runtime build.")
     required = REQUIRED.copy()

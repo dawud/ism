@@ -243,7 +243,7 @@ def check_binary(binary, frames, edges, aliases, indirect, server=False):
         helpers = PAYLOAD_SCANS | {PAYLOAD_COPY, QUESTIONS, RECORDS, "DNS_Protocol_Payload_bytes_of_payload"}
         if not helpers | {PULSE, "ism_msquic_stream_smoke_server_stream_callback"} <= names:
             raise ValueError("The server requires the parser and the MsQuic stream callback.")
-        check_symbols(names - helpers, ingress=True, guarded=True)
+        check_symbols(names - helpers, ingress=True, guarded=True, parser=True)
     calls = defaultdict(set)
     linked_indirect = Counter()
     seen = set()

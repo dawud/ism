@@ -18,6 +18,7 @@ from check_toolchain import read_lock
 SHELL_TYPE_SOURCES = (
     "shell/ism_shell_limits.h", "shell/ism_shell_neutral.h", "shell/ism_shell_types.h",
     "migration/runtime.mk", "migration/check_runtime_independence.py", "shell/everparse_error.c",
+    "migration/isolated_candidate.py", "migration/check_inventory.py",
     "migration/c/legacy_shell_neutral_bridge.h", "migration/c/pulse_runtime_link_smoke.c",
 )
 

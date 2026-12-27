@@ -109,12 +109,19 @@ jobs:
       - name: Build pinned Pulse image for mixed C integration
         run: docker build -t localhost/verified-dns-server:pulse-candidate -f Containerfile.candidate .
 
-      - name: Check Pulse proofs and standalone C archives
+      - name: Build the Pulse archives without stable F* inputs
         run: |
           docker run --rm \
             --user "$(id -u):$(id -g)" -e HOME=/tmp \
             -v "${PWD}:/workspace" \
-            localhost/verified-dns-server:pulse-candidate
+            localhost/verified-dns-server:pulse-candidate make candidate-isolated-check
+
+      - name: Test guarded ingress without the stable F* and KaRaMeL tools
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "${PWD}:/workspace" \
+            localhost/verified-dns-server:latest make FSTAR_HOME=/missing KRML_HOME=/missing pulse-guarded-ingress-runtime-check
 
       - name: Check the worker and ingress archives against the stable boundaries
         run: |
@@ -168,7 +175,7 @@ jobs:
             dist/candidate-*/parser-smoke/
 
   pulse-candidate:
-    name: Pinned Pulse candidate (M1–M3, M4 table and response framing)
+    name: Pinned Pulse candidate (M1–M4)
     runs-on: ubuntu-latest
 
     steps:
