@@ -151,9 +151,10 @@ It does not include MsQuic headers or own sockets, real
 MsQuic callbacks, polling, timers, dynamic allocation, or production event-loop
 integration. The separate `make msquic-runtime-stream-smoke` gate starts a live
 loopback MsQuic client/server exchange with test-only credentials and asserts
-that a valid DoQ query reaches the real receive callback boundary and prepares
-the expected response bytes, but it still bypasses production polling and
-MsQuic send-path wiring. `shell/ism_event_queue.c` adds a fixed-capacity ring for
+that a valid DoQ query reaches the receive callback.
+The test compares the bytes that the client receives after a real `StreamSend`.
+The loopback test bypasses certificate validation and production polling.
+`shell/ism_event_queue.c` adds a fixed-capacity ring for
 shell-selected authenticated-ingress, ready-response, send-completion, and reset
 events; when authenticated ingress reaches `Processing`, the queue dispatcher
 services the ready response immediately instead of enqueueing a derived
@@ -167,15 +168,14 @@ DR-0057 adds a standalone Pulse version of the three-event dispatcher.
 Its ready branch builds a minimal FORMERR response when the first matching stream and the output capacity permit it.
 The C queue retains its existing routing and send reservations.
 
-`DNS.Security.Handshake.process_crypto_frame` and
-`DNS.Security.Gateway.decrypt_and_validate` are legacy transitional adapter
-entry points. They should be bypassed once MsQuic owns TLS handshake,
-authentication policy, packet protection, and authenticated stream delivery.
+The shell must deliver authenticated stream bytes to the stable or Pulse ingress functions.
+The stable tokens `msquic_authenticated` and `msquic_stream_borrow` have type `unit`.
+They carry no evidence of authentication or ownership.
+DR-0062 retired the unused [gateway and handshake models](PULSE_MIGRATION_INVENTORY.md#retired-security-models).
 
-QUIC/TLS authenticity, handshake acceptance, certificate/authentication policy,
-packet protection, key updates, flow control, recovery, and connection lifecycle
-are trusted through the MsQuic shell stack and adapter interfaces listed in
-`docs/THREAT_MODEL.md`.
+The shell relies on MsQuic and its TLS provider for handshake acceptance, certificate policy, packet protection, and key updates.
+MsQuic also handles flow control, recovery, and the connection lifecycle.
+See the [trusted boundaries](THREAT_MODEL.md).
 
 ## Pulse/Rust Migration ABI
 

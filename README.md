@@ -1,6 +1,6 @@
 # Verified DNS-over-QUIC Server in F*
 
-This project aims to implement a mathematically verified DNS server using F*, Low*, and the Project Everest ecosystem (HACL*, EverCrypt, EverParse, Steel).
+This project uses F*, Low*, Pulse, and EverParse to verify parts of a DNS server. MsQuic and its TLS provider handle transport security.
 
 ## Documentation
 
@@ -20,7 +20,7 @@ This project aims to implement a mathematically verified DNS server using F*, Lo
 ## Project Structure
 
 - `src/protocol`: DNS wire format and protocol definitions.
-- `src/security`: Legacy cryptographic/handshake adapters, not the runtime TLS stack.
+- `src/security` contains the session context type. See the [security model retirement](docs/PULSE_MIGRATION_INVENTORY.md#retired-security-models) for the removed interfaces.
 - `src/transport`: QUIC stream mapping and framing.
 - `src/logic`: Core DNS lookup logic (Authoritative & Recursive).
 - `src/concurrency` contains sequential workers, the cache, and the shell boundary. Only the stable cache imports `Steel.Memory`.
@@ -533,4 +533,6 @@ docker run --rm \
 ```
 
 ### Manual Build
-See the [Makefile](Makefile) for details. Requires F* v2026.03.24 and KaRaMel.
+See the [Makefile](Makefile) for the stable F* v2026.03.24, KaRaMeL, and EverParse settings.
+Extraction also uses Python 3 to inspect the generated C files and headers.
+The shell link tests use `nm` from binutils to detect retired security symbols.

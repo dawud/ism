@@ -15,6 +15,7 @@ import check_response_artifacts as response_checks
 import check_send_artifacts as send_checks
 import check_worker_artifacts as worker_checks
 import check_runtime_independence as runtime_checks
+import check_retired_security as retired_security
 import check_ingress_artifacts as ingress_checks
 
 
@@ -413,8 +414,10 @@ class MakeTests(unittest.TestCase):
                 ["make", "migration-inventory-check", f"CANDIDATE_DIST_DIR={output}"], cwd=ROOT)
             modules = json.loads((Path(output) / "inventory.json").read_text())["modules"]
 
-        for name in ("Steel.ST.Util", "EverCrypt.Helpers", "Spec.Agile.Cipher"):
-            self.assertNotIn(name, {entry["module"] for entry in modules.values()})
+        names = {entry["module"] for entry in modules.values()}
+        for name in ("Steel.ST.Util", "EverCrypt.Helpers", "Spec.Agile.Cipher",
+                     "DNS.Security.Gateway", "DNS.Security.Handshake", "EverCrypt.AEAD", "EverCrypt.Cipher"):
+            self.assertNotIn(name, names)
 
         context = modules["src/security/DNS.Security.Context.fst"]
         self.assertEqual(context["gate"], "verify+extract")
@@ -423,6 +426,16 @@ class MakeTests(unittest.TestCase):
         memory = modules["spec/Steel.Memory.fsti"]
         self.assertEqual(memory["gate"], "verify+extract")
         self.assertEqual(memory["local_callers"], ["src/concurrency/DNS.Cache.Sharded.fst"])
+
+    def test_retired_security_checks_run_before_smoke_binaries(self):
+        extraction = self.dry_run("extract")
+        self.assertIn("-bundle DNS.ShellBoundary=DNS.Security.Context,", extraction)
+        self.assertIn("check_retired_security.py --generated dist", extraction)
+        for target in ("c-link-smoke", "msquic-runtime-connection-smoke", "msquic-runtime-stream-smoke"):
+            commands = self.dry_run(target, "SMOKE_DIR=custom")
+            check = f"check_retired_security.py --binary custom/{target}"
+            self.assertLess(commands.index(f"-o custom/{target}"), commands.index(check))
+            self.assertLess(commands.index(check), commands.rindex(f"\ncustom/{target}"))
 
     def test_sequential_cache_proofs_and_inventory(self):
         proof = self.dry_run("candidate-cache-verify", "FSTAR_HOME=/candidate")
@@ -829,6 +842,45 @@ class MakeTests(unittest.TestCase):
                 text=True, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(calls.read_text().splitlines(), ["ok.fst", "fail.fst"])
+
+
+class RetiredSecurityTests(unittest.TestCase):
+    def test_generated_files_reject_retired_names_and_declarations(self):
+        with tempfile.TemporaryDirectory() as output:
+            root = Path(output)
+            (root / "internal").mkdir()
+            header = root / "internal/DNS_ShellBoundary.h"
+            header.write_text("typedef int DNS_Security_Context_supported_alg;\n")
+            (root / "DNS_Protocol.c").write_text("int dns(void) { return 0; }\n")
+            manifest = root / "Makefile.include"
+            entries = "ALL_C_FILES=DNS_Protocol.c\nALL_H_FILES=internal/DNS_ShellBoundary.h"
+            manifest.write_text(entries + "\n")
+            retired_security.check_generated(root)
+            for name in ("EverCrypt_AEAD.h", "EverCrypt_Cipher.h"):
+                manifest.write_text(entries + f" {name}\n")
+                with self.assertRaisesRegex(ValueError, name):
+                    retired_security.check_generated(root)
+            manifest.write_text(entries + "\n")
+            header.write_text("extern int EverCrypt_Cipher_validate_client_hello(void);\n")
+            with self.assertRaisesRegex(ValueError, "retired security symbol"):
+                retired_security.check_generated(root)
+            manifest.write_text("ALL_C_FILES=DNS_Protocol.c\n")
+            with self.assertRaisesRegex(ValueError, "ALL_H_FILES"):
+                retired_security.check_generated(root)
+
+    def test_linked_symbols_reject_imports_and_definitions(self):
+        with patch("check_retired_security.subprocess.check_output") as nm:
+            nm.return_value = ""
+            with self.assertRaisesRegex(ValueError, "main"):
+                retired_security.check_binary("smoke")
+            clean = "0001 T main\n0002 T DNS_ShellBoundary_dispatch\n"
+            nm.return_value = clean
+            retired_security.check_binary("smoke")
+            for symbol in ("U EverCrypt_AEAD_decrypt_authenticated", "U EverCrypt_Cipher_validate_client_hello",
+                           "0003 t DNS_Security_Gateway_decrypt", "0004 T DNS_Security_Handshake_process_crypto_frame"):
+                nm.return_value = clean + symbol + "\n"
+                with self.subTest(symbol=symbol), self.assertRaisesRegex(ValueError, "retired security symbol"):
+                    retired_security.check_binary("smoke")
 
 
 class HandoffTests(unittest.TestCase):

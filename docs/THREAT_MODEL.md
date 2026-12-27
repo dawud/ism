@@ -29,14 +29,15 @@ One live workspace limits parser storage in this path. A busy workspace can prev
 
 ## Trusted-boundary inventory
 
-Keep this inventory current when assumptions, mocks, interfaces, or adapters change. No new admissions or cryptographic/concurrency axioms are introduced by the proof-audit remediation.
+Keep this inventory current when assumptions, mocks, interfaces, or adapters change.
+DR-0062 removed the [gateway and handshake models](PULSE_MIGRATION_INVENTORY.md#retired-security-models) and their abstract EverCrypt calls.
+No surviving proof used those calls. The shell still trusts MsQuic, its configuration, and its TLS provider.
+The loopback client disables certificate validation. Its tests supply no evidence of peer identity.
 
 | Boundary | What is trusted or incomplete | Required closure |
 | --- | --- | --- |
 | F*, Pulse, Z3, libraries, extraction, C compiler/runtime | Proof checking, Pulse elaboration/library contracts, and Low*/KaRaMeL translations; generated C is not independently verified. Warning-15 GC/list extraction debt remains. CompCert is not in the build. | Audit/pin dependencies, reduce extraction debt, retain extraction and C gates |
 | Local `spec/*.fsti` | Abstract declarations are trusted contracts even without `admit`. Real imported Low* contracts do establish sequential bounds/liveness, but do not strengthen weaker local interfaces automatically. | Review each interface against linked implementation |
-| `EverCrypt.AEAD.fsti` | Legacy `decrypt_authenticated` result is abstract; authenticity/plaintext semantics are not proved. Gateway copying ciphertext after this result is not a cryptographic implementation. | Keep legacy path outside runtime; retire or replace with real contracts |
-| `EverCrypt.Cipher.fsti` | Only the legacy handshake model uses the abstract ClientHello result. It supplies no authentication proof. | Keep the model outside the runtime. MsQuic handles TLS. |
 | MsQuic / TLS / OS / hardware | Authentication, certificate policy, encryption, address validation, flow control, socket I/O, timers, ordering, and machine behavior | Audit configuration and integration; no local crypto theorem |
 | Unit authentication/borrow tokens | `msquic_authenticated` and `msquic_stream_borrow` are `unit`, not unforgeable authentication or ownership capabilities | Caller must establish the documented preconditions |
 | EverParse C wrapper and adapter | Generated grammar verifies separately. Runtime wrapper booleans have no success/failure semantic refinement in the local interface. The pure `EverParseGenerated` module is handwritten, not the generated implementation. | Relate generated success/failure to the byte-level model; runtime completeness/equivalence remains open |

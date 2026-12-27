@@ -78,7 +78,7 @@ EVERPARSE_FSTAR_OPTS = --odir $(EVERPARSE_OUT_DIR) --cache_dir $(EVERPARSE_OUT_D
 KRML_OPTS   = -drop 'FStar.Tactics.*' -drop 'FStar.Reflection.*' \
               -fsopt --include -fsopt src/concurrency \
               -bundle DNS.Protocol=DNS.Protocol,DNS.Name,DNS.Constants,DNS.RCode,DNS.Protocol.* \
-              -bundle DNS.ShellBoundary=DNS.Security.*,DNS.QUIC.*,DNS.Worker.Minimal,DNS.ShellScheduler,DNS.ShellBoundary \
+              -bundle DNS.ShellBoundary=DNS.Security.Context,DNS.QUIC.*,DNS.Worker.Minimal,DNS.ShellScheduler,DNS.ShellBoundary \
               -bundle DNS.ShellResponseBoundary=DNS.ShellResponseBoundary \
               -add-include '"krml/internal/compat.h"' \
               -tmpdir $(DIST_DIR) -skip-compilation
@@ -278,7 +278,10 @@ pulse-rust-smoke: assess-pulse-pilot-rust
 extract: everparse-verify verify
 	@echo "Extracting to C in $(DIST_DIR)..."
 	mkdir -p $(DIST_DIR)
+	# Remove obsolete generated headers before extraction so an incremental build cannot reuse them.
+	$(RM) $(DIST_DIR)/EverCrypt_AEAD.h $(DIST_DIR)/EverCrypt_Cipher.h
 	$(KRML_HOME)/krml $(KRML_OPTS) $(EXTRACT_FST_FILES)
+	python3 migration/check_retired_security.py --generated $(DIST_DIR)
 
 c-compile-smoke: extract
 	@echo "Syntax-checking generated C artifacts..."
@@ -298,6 +301,7 @@ c-link-smoke: extract
 	  -I "$$KRML_LIBDIR/dist/minimal" \
 	  $(C_LINK_SMOKE_SOURCES) \
 	  -o $(C_LINK_SMOKE) && \
+	python3 migration/check_retired_security.py --binary $(C_LINK_SMOKE) && \
 	$(C_LINK_SMOKE)
 
 msquic-runtime-compile-smoke: extract
@@ -353,6 +357,7 @@ msquic-runtime-connection-smoke: extract
 	  $(C_COMPILE_SMOKE_SOURCES) \
 	  $(SHELL_INGRESS_OBJECTS) \
 	  -o $(MSQUIC_CONNECTION_SMOKE) && \
+	python3 migration/check_retired_security.py --binary $(MSQUIC_CONNECTION_SMOKE) && \
 	$(MSQUIC_CONNECTION_SMOKE)
 
 msquic-runtime-stream-smoke: extract
@@ -375,6 +380,7 @@ msquic-runtime-stream-smoke: extract
 	  $(MSQUIC_LDFLAGS) \
 	  -pthread \
 	  -o $(MSQUIC_STREAM_SMOKE) && \
+	python3 migration/check_retired_security.py --binary $(MSQUIC_STREAM_SMOKE) && \
 	$(MSQUIC_STREAM_SMOKE) $(MSQUIC_STREAM_CERT) $(MSQUIC_STREAM_KEY)
 
 # 4. EverParse generation scaffold

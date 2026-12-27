@@ -206,9 +206,10 @@ Execute these milestones in order, keeping the stable build available:
 
    DR-0060 records the [M4 inventory review](PULSE_MIGRATION_INVENTORY.md#m4-inventory-review).
    DR-0061 retires [three empty interfaces](PULSE_MIGRATION_INVENTORY.md#empty-interfaces-and-rollback) and keeps the context type and cache permission.
-   The candidate verifies 64 of 89 files. The stable build alone verifies 24 files.
+   DR-0062 retires the [gateway and handshake models](PULSE_MIGRATION_INVENTORY.md#retired-security-models) and their abstract interfaces.
+   The candidate verifies 64 of 85 files. The stable build alone verifies 20 files.
    EverParse verifies the remaining adapter separately.
-   Retire the unused gateway and handshake models with their abstract interfaces before the final M4 review.
+   Review the stable comparison targets and remaining C helpers before M4 exit.
    Keep the parser arithmetic helpers until the release parser has a replacement.
 
    DR-0036 removes the remaining legacy helper calls from the selected worker shell object.
@@ -281,7 +282,9 @@ Track completion in [TODO.md](TODO.md#pulse-to-c-migration-and-toolchain-update)
   - **2A: DNS-over-QUIC framing:** Implement the RFC 9250 two-octet DNS message length prefix, reject malformed frame boundaries, and prove bounds on frame accumulation.
   - **2B: Stream accumulation:** Implement `ReadingLength`, `ReadingLengthHigh`, `ReadingMessage`, `AwaitingFin`, `Processing`, and cleanup transitions without admitted state changes; require a zero ID and exact body length before peer FIN permits processing.
   - **2C: Stream multiplexing:** Implement stream lookup/allocation/close with explicit resource bounds and denial-of-service behavior.
-  - **2D: Shell TLS/AEAD contract:** Replace the current trusted AEAD decrypt adapter path with an authenticated stream-byte contract exported by the MsQuic shell stack. Current work adds `DNS.QUIC.MsQuicIngress.handle_authenticated_stream_fragment` as the verified ingress boundary.
+  - **2D. Shell authentication contract.** MsQuic supplies stream bytes to the shell.
+    The stable boundary uses `DNS.QUIC.MsQuicIngress.handle_authenticated_stream_fragment`.
+    The stable and Pulse proofs rely on the caller for authenticity.
   - **2E: Transport lifecycle contract:** Document session teardown, key update, authentication, and forward-secrecy requirements as shell-stack obligations.
   - **2F: MsQuic shell integration:** Wire MsQuic as the preferred maintained QUIC/TLS implementation in the unverified shell, keeping its trust assumptions visible. Current work defines ingress and egress F* handoff boundaries, routes worker response bytes into a caller-provided Low* response buffer, wraps response bytes with the RFC 9250 two-octet DoQ length prefix before preparing a MsQuic send descriptor, exposes a send-completion/drop cleanup boundary that closes the stream, adds generated C ingress, minimal worker response, scheduler-helper, response handoff/completion, and stream-reset/drop ABIs, adds a verified shell-event dispatcher over those boundaries, adds a fixed-capacity C shell scaffold that owns connection/stream buffers over the generated ABIs, adds a MsQuic-shaped C adapter scaffold whose fake callback smoke coverage exercises validated question-echo and FORMERR responses plus single-send in-flight tracking and reset/drop cleanup, adds a fixed-capacity C shell event queue that services derived ready responses synchronously when ingress reaches `Processing`, adds a real-MsQuic stream callback seam that copies `QUIC_STREAM_EVENT` receive bytes into shell-owned ingress storage before queueing and maps send-completion/reset events into that queue/adapter path, adds a real-MsQuic connection callback seam that accepts listener `NEW_CONNECTION` events, sets connection configuration, maps peer-started streams into fixed shell-owned stream slots, and installs the stream callback, checks those callback seams against a pinned upstream `msquic.h` header in CI, adds a fake-API behavior smoke for listener new-connection handling, peer-started stream mapping, stream callback installation, shutdown cleanup, and rejected-stream closure, links/runs a no-network `MsQuicOpen2`/`MsQuicClose` smoke against the pinned MsQuic shared library, opens/closes no-network MsQuic registration, configuration, and listener handles, starts/stops a loopback listener on an ephemeral local port, and runs a live loopback stream smoke with test-only credentials through the receive and real `StreamSend` callback boundaries; production polling, timer handling, rich-dispatcher C ABI coverage, production event-loop integration, allocation, and multi-send support remain.
 - **Tasks:**
@@ -327,13 +330,33 @@ The accepted stack decision is recorded in [DECISIONS.md](DECISIONS.md).
 
 ## 5. Verification, Extraction, and CI
 
-Verification, extraction, C syntax checking, and C link smoke checking are separate gates. Current extraction, `make c-compile-smoke`, and `make c-link-smoke` are generated-artifact smoke tests until the remaining warning-15 debt is acceptable for CI and the shell is linkable. See [DECISIONS.md](DECISIONS.md).
+CI runs separate gates for verification, extraction, C compilation, and linking.
+These tests cover generated artifacts and selected runtime paths. The project still tracks extraction warnings.
 
-The extraction gate verifies all scaffold modules and sends the current protocol/security/transport boundary plus `DNS.Worker.Minimal` and the shell-event dispatcher path to KaRaMeL. The clean emitted C/link surface covers the protocol/EverParse parser boundary, `DNS.ShellBoundary.dispatch_authenticated_stream_data`, `DNS.ShellBoundary.process_ready_stream_for_response`, `DNS.ShellBoundary.process_ready_stream_for_empty_response`, `DNS.ShellBoundary.process_ready_stream_for_validated_minimal_response`, `DNS.ShellBoundary.*_via_scheduler` C-shaped scheduler helpers, and `DNS.ShellResponseBoundary` response send handoff/completion plus DoQ egress framing. The full authoritative `DNS.Worker` parser/serializer/zone path, verification-only parser tests, and the broader Phase 3/4 cache/concurrency scaffolds stay out of extraction until they are rewritten into Low* or explicitly marked as trusted/specification-only boundaries.
+The stable build verifies the F* sources and interfaces before extraction.
+KaRaMeL receives the protocol and transport modules, `DNS.Security.Context`, the minimal worker, the scheduler, and both shell boundaries.
+Only the context module remains in `src/security`. The [retirement record](PULSE_MIGRATION_INVENTORY.md#retired-security-models) lists the removed interfaces.
+The full worker, its zone tree, and the cache remain outside extraction.
 
-The C compile smoke gate syntax-checks the current KaRaMeL bundle and the generated EverParse validator/wrapper with the ordinary C compiler. It does not link a runnable shell or claim runtime integration.
+The shell exposes authenticated stream dispatch and the three ready-response helpers for FORMERR, empty NOERROR, and question echoes after EverParse acceptance.
+The stable smoke tests also cover the scheduler helpers, DoQ framing, response handoff, and completion.
 
-The C link smoke gate links and runs a tiny harness against the current extracted protocol bundle, generated EverParse wrapper, shell ingress boundary, minimal worker FORMERR, header-only empty NOERROR, validated question-echo response boundaries, DoQ egress response framing, C-shaped scheduler helpers, response send handoff/completion boundary, stream reset/drop boundary, fixed-capacity C shell scaffold, MsQuic-shaped adapter scaffold over fake callback data for validated question-echo, invalid FORMERR, busy-send rejection, mismatched-completion rejection, reset-before-response, reset-during-send, and repeated-reset cases, the fixed-capacity C shell event queue with synchronous ready-response service for completed ingress, and the dependency-free MsQuic runtime receive-copy/send-completion/reset seam with overflow rejection. It does not link the rich `DNS.ShellScheduler.dispatch_shell_event` union or a real MsQuic event-loop path yet; `make msquic-runtime-compile-smoke` syntax-checks the `QUIC_STREAM_EVENT`, `QUIC_CONNECTION_EVENT`, and `QUIC_LISTENER_EVENT` wrappers against the pinned upstream `msquic.h` header installed in the stable container, `make msquic-runtime-connection-smoke` links/runs a fake-API behavior check for the listener/connection/peer-stream callback seam, `make msquic-runtime-link-smoke` links/runs a no-network MsQuic API-table open/close smoke against the pinned shared library, `make msquic-runtime-lifecycle-smoke` opens/closes no-network registration, configuration, and listener handles, and `make msquic-runtime-listener-smoke` starts/stops a loopback listener on an ephemeral local port.
+The following tests exercise the C boundary.
+Extraction inspects the generated files for retired security names.
+The link, connection, and stream tests inspect the symbols in each binary that includes the extracted shell.
+
+| Target | Coverage |
+| --- | --- |
+| `c-compile-smoke` | Compile the KaRaMeL bundle and EverParse wrapper for syntax errors. |
+| `c-link-smoke` | Link the generated code with the shell, event queue, and fake callbacks. Test receive copies, overflow, busy sends, mismatched completions, and repeated resets. |
+| `msquic-runtime-compile-smoke` | Compile listener, connection, and stream callbacks against the pinned MsQuic header. |
+| `msquic-runtime-connection-smoke` | Test connection and peer stream dispatch with a fake API. |
+| `msquic-runtime-link-smoke` | Open and close the MsQuic API table without network traffic. |
+| `msquic-runtime-lifecycle-smoke` | Open and close registration, configuration, and listener handles. |
+| `msquic-runtime-listener-smoke` | Start and stop a loopback listener on an ephemeral port. |
+| `msquic-runtime-stream-smoke` | Exchange a query and response on a live loopback stream with test credentials. |
+
+The tests use separate shell helpers. The stable binary excludes the full `DNS.ShellScheduler.dispatch_shell_event` union and the production event loop.
 
 The remaining warning-15 debt is concentrated in the protocol model:
 - DoQ stream accumulation, including the two-octet length-prefix byte widening,
@@ -447,8 +470,8 @@ Maintain a compliance matrix for each protocol area. See [DECISIONS.md](DECISION
 | [RFC 6891](https://datatracker.ietf.org/doc/html/rfc6891) | EDNS0 OPT | OPT pseudo-RR | Partial | Parser tests cover valid additional-section OPT, non-root OPT owner rejection, unsupported EDNS version rejection, truncated option rejection, unknown option acceptance, basic OPT option serialization round-trips, minimal OPT response serialization, and packet-level OPT construction; generated-boundary tests cover valid OPT, non-root owner rejection, unsupported version rejection, Padding option payloads, unknown option payloads, and truncated option header/data rejection. | Full DNS response generation integration is incomplete. |
 | [RFC 6895](https://datatracker.ietf.org/doc/html/rfc6895) | DNS IANA considerations | RR TYPE, CLASS, OpCode, RCODE, and header-bit registry policy | Reference | `qtype` mappings cover assigned RR TYPE constants; `rcode` models assigned response codes; tests preserve unknown QTYPE/RR TYPE values. | BCP 42 registry policy, included to govern numeric constants and allocation ranges rather than runtime packet behavior. Track the 6895bis draft only if it becomes an RFC. |
 | [RFC 7830](https://datatracker.ietf.org/doc/html/rfc7830) | EDNS0 Padding | Padding option for encrypted DNS traffic | Partial | Parser tests cover structurally valid Padding option data and truncation rejection; generated-boundary tests cover Padding option payload shape; padding length helper verifies; padding option serialization accounts for the option header and round-trips through the parser. | Response construction does not yet apply padding policy automatically. |
-| [RFC 8310](https://datatracker.ietf.org/doc/html/rfc8310) | Authentication profiles | Strict/opportunistic authentication profile considerations | Trusted | ClientHello validation now branches on a trusted TLS adapter result instead of unconditional success. | DoQ uses QUIC/TLS, but identity validation and authentication profile policy are delegated to the MsQuic shell stack. |
-| [RFC 8446](https://datatracker.ietf.org/doc/html/rfc8446) | TLS 1.3 | Authenticated transport | Trusted | AEAD decrypt and ClientHello validation now branch on trusted adapter results instead of unconditional success. | TLS handshake, key schedule, certificate policy, and AEAD authenticity are delegated to the MsQuic shell stack. |
+| [RFC 8310](https://datatracker.ietf.org/doc/html/rfc8310) | Authentication profiles | Strict and opportunistic authentication | Trusted | The loopback client disables certificate validation. | The shell and its configuration determine the authentication profile and identity policy. |
+| [RFC 8446](https://datatracker.ietf.org/doc/html/rfc8446) | TLS 1.3 | Authenticated transport | Trusted | The live test exercises MsQuic with test credentials. | The shell trusts MsQuic and its TLS provider for the handshake, keys, certificate policy, and packet protection. |
 | [RFC 8467](https://datatracker.ietf.org/doc/html/rfc8467) | EDNS0 padding policy | Block-length padding guidance | Partial | Block padding helper verifies zero block size and remainder behavior, and padding option serialization handles zero block size. | Policy selection and full response-side integration are incomplete. |
 | [RFC 8914](https://datatracker.ietf.org/doc/html/rfc8914) | Extended DNS Errors | EDE responses such as Too Early for 0-RTT handling | Not implemented | None | No 0-RTT or EDE response handling exists yet. |
 | [RFC 9000](https://datatracker.ietf.org/doc/html/rfc9000) | QUIC transport | Streams, connection lifecycle, and flow-control model | Trusted | None | Transport is delegated to the MsQuic shell stack. |
@@ -462,7 +485,9 @@ Non-RFC standards dependencies to track separately:
 - [draft-ietf-tls-ecdhe-mlkem](https://datatracker.ietf.org/doc/draft-ietf-tls-ecdhe-mlkem/) for hybrid ML-KEM + X25519 TLS 1.3 key agreement until an RFC is published.
 - [draft-ietf-tls-mldsa](https://datatracker.ietf.org/doc/draft-ietf-tls-mldsa/) for ML-DSA in TLS 1.3 until an RFC is published.
 
-Extraction status: containerized `make extract` is now a CI smoke gate. It verifies all F*/spec modules first, then sends the current protocol/security/transport boundary plus `DNS.Worker.Minimal`, `DNS.ShellScheduler`, `DNS.ShellBoundary`, and `DNS.ShellResponseBoundary` to KaRaMeL; the full `DNS.Worker`/`DNS.Zone.RadixTree` response path and broader Phase 3/4 cache/concurrency scaffolds remain verification-only. `make c-compile-smoke` syntax-checks the extracted C bundle and EverParse wrapper, `make c-link-smoke` links and runs the current emitted protocol/EverParse, shell-ingress, minimal 12-byte FORMERR worker error-response, header-only empty NOERROR response, generated-validator-backed question-echo response selector, DoQ egress response framing, scheduler-helper, response handoff/completion, fixed-capacity C shell scaffold, MsQuic-shaped adapter smoke path for validated question-echo and invalid FORMERR responses, and fixed-capacity C shell event queue without linking a final shell binary, `make msquic-runtime-compile-smoke` syntax-checks real MsQuic stream, connection, and listener callback wrappers, `make msquic-runtime-connection-smoke` links and runs the fake-API connection and `StreamSend` callback behavior harness, `make msquic-runtime-link-smoke` links and runs a no-network MsQuic API-table open/close check against the pinned shared library, `make msquic-runtime-lifecycle-smoke` opens/closes no-network registration, configuration, and listener handles, `make msquic-runtime-listener-smoke` starts/stops a loopback listener on an ephemeral local port, and `make msquic-runtime-stream-smoke` runs a live loopback client/server stream exchange through the real receive/send callback boundary using test-only credentials.
+The [CI gates](#5-verification-extraction-and-ci) cover extraction, the generated C files, and the MsQuic integration.
+The live stream test exercises the receive and send callbacks with test credentials.
+It supplies no proof of peer authentication.
 
 ## 8. Threat Model Summary
 

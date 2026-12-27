@@ -1766,3 +1766,18 @@ The unit permission still supplies no protection against concurrent access.
 
 Keep the gateway, handshake, and their two abstract interfaces until the separate review of proof coverage and linked symbols.
 See the [comparison and rollback instructions](PULSE_MIGRATION_INVENTORY.md#empty-interfaces-and-rollback) for the previous build at `068aab6`.
+
+## DR-0062 Retire the unused gateway and handshake models
+
+Remove `DNS.Security.Gateway` and `DNS.Security.Handshake` together with `EverCrypt.AEAD` and `EverCrypt.Cipher`.
+The models had no local callers. Their proof obligations covered sequential memory effects and call preconditions.
+Neither model established authentication. The [retirement record](PULSE_MIGRATION_INVENTORY.md#retired-security-models) describes the lost proof coverage and rollback.
+
+Keep `DNS.Security.Context` as a data type in the stable build.
+Keep the shell responsible for authenticated stream delivery under DR-0011 and DR-0012.
+The stable and Pulse ingress contracts rely on the caller for authenticity.
+Preserve the MsQuic tests and the existing runtime selection.
+
+Remove stale generated headers before extraction.
+Reject retired names in the generated C files, headers, and smoke binaries that link the extracted shell.
+Use `3e6b5f3` to reproduce the previous proof and extraction inputs.

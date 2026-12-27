@@ -1,7 +1,7 @@
 # Pulse migration contract and ABI inventory
 
 The M1 review used `b51de95` on 2026-09-19. The table tracks current files and build coverage.
-The [retirement record](#empty-interfaces-and-rollback) lists removed interfaces and the rollback revision.
+The inventory records the [empty interfaces](#empty-interfaces-and-rollback) and [security models](#retired-security-models) with their rollback revisions.
 M2–M4 must preserve the written contracts. See [DR-0017](DECISIONS.md#dr-0017-migrate-to-pulse-with-c-extraction-before-updating-the-stable-toolchain)
 and the [trusted inventory](THREAT_MODEL.md).
 
@@ -94,10 +94,6 @@ The separate EverParse build uses `everparse-verify`. The inventory rejects an u
 | `spec/DNS.Protocol.Parser.EverParseRuntime.fsti` | verify+extract | The stable parser and minimal worker require live, bounded input. The byte result has no semantic guarantee. | Keep the stable calls for comparison. Pulse uses a callback and a separate C bridge. |
 | `spec/Steel.Memory.fsti` | verify+extract | Only the stable cache imports this interface. The pointer aliases a Low* buffer. The permission has type unit. | Keep the cache permission and the generated `Steel_Memory.h` for compatibility. |
 | `src/security/DNS.Security.Context.fst` | verify+extract | This record has no caller or heap invariant. | Keep the algorithm choices and the context fields in the stable build. |
-| `src/security/DNS.Security.Gateway.fst` | verify+extract | The gateway copies ciphertext and relies on an abstract call. The result contract gives no authentication theorem. | Retire this unused model and its AEAD interface together after the baseline review. |
-| `src/security/DNS.Security.Handshake.fst` | verify+extract | An abstract ClientHello result controls the state. The proof covers input preservation. | Retire this unused model with its cipher interface. MsQuic handles TLS. |
-| `spec/EverCrypt.AEAD.fsti` | verify+extract | Only the gateway calls this abstract function. | Retire it with the gateway. The runtime has no such call. |
-| `spec/EverCrypt.Cipher.fsti` | verify+extract | Only the handshake model calls this abstract function. | Retire it with the handshake model. The runtime has no such call. |
 | `src/protocol/DNS.Name.fst` | verify+extract, candidate-verify+extract | Wire order, original case, bounded construction, ASCII case folding, and reversed tree keys. | Both builds use the same name functions. |
 | `src/protocol/DNS.Protocol.fst` | verify+extract, candidate-verify+extract | DNS packet/record types and structural refinements | Reuse pure model |
 | `src/protocol/DNS.Constants.fst` | verify+extract, candidate-verify+extract | Protocol constants | Reuse |
@@ -146,7 +142,7 @@ external seams require explicit review as each replacement is integrated:
 - [x] Compare all 23 EverParse declarations and trace the 19 calls that the parser uses.
 - [x] Review security callers, generated headers, and compatibility symbols.
 - [x] Remove the three empty interfaces and their imports. Preserve the context and the cache permission.
-- [ ] Retire the unused security models and their two abstract interfaces.
+- [x] Retire the unused security models and their two abstract interfaces. Compare the proof coverage and C symbols.
 - [ ] Demonstrate a complete candidate build for the selected runtime.
   Preserve all required contracts and regression tests.
 
@@ -1745,19 +1741,19 @@ DR-0059 covers sequential operations only. The proof excludes eviction, negative
 
 ## M4 inventory review
 
-DR-0060 covers the December 2026 review. After DR-0061 the inventory includes 89 files.
+DR-0060 covers the December 2026 review. After DR-0062 the inventory includes 85 files.
 Run `make migration-inventory-check` to regenerate the caller and dependency report.
 The table counts source files and interfaces separately. A build can verify a file without emitting C.
 
 | Build coverage | Files | Extraction inputs |
 | --- | ---: | --- |
 | Both compilers | 31 | 13 stable, 11 candidate |
-| Stable only | 24 | 17 stable |
+| Stable only | 20 | 13 stable |
 | Candidate only | 33 | 13 candidate |
 | Separate EverParse build | 1 | The generator supplies the validator C files. |
 
 The scanner found no LowStar, HyperStack, or Steel imports among the 64 candidate files.
-It counts 23 files with direct or transitive legacy imports in the stable build.
+It counts 19 files with direct or transitive legacy imports in the stable build.
 The pure context is the only other file exclusive to the stable build.
 The pinned EverParse compiler verifies the separate adapter.
 The inventory compares both sets of roots and follows local dependencies through interfaces and implementations.
@@ -1765,7 +1761,7 @@ The compiler and linker still determine which code runs.
 
 ### Shell and parser buffers
 
-The following groups account for the 17 stable extraction inputs outside the candidate build.
+The following groups account for the 13 stable extraction inputs outside the candidate build.
 
 | Stable inputs | Count | Disposition |
 | --- | ---: | --- |
@@ -1773,7 +1769,7 @@ The following groups account for the 17 stable extraction inputs outside the can
 | Minimal worker, scheduler, and both shell boundaries | 4 | Retain the stable ABI. The independent worker uses Pulse through C adapters. The event dispatcher has a standalone C test. |
 | Buffer parser and EverParse runtime interface | 2 | Retain the stable parser for comparisons. The optional parser server uses the Pulse callback. |
 | Steel interface | 1 | Preserve the generated permission type. Only the stable cache needs the F* interface. |
-| Security modules and their two interfaces | 5 | Retain the pure context type. Retire the unused models and their abstract interfaces separately. |
+| Security context | 1 | Preserve the algorithm choices and the context record. MsQuic handles TLS. |
 
 Seven stable files cover the full worker and its tests, the sequential cache and its tests, scheduler tests, and adapter audit cases.
 The candidate verifies their shared models, Pulse operations, and proof clients.
@@ -1823,10 +1819,8 @@ Only `Prims_op_Multiply` and `FStar_UInt32_v` lack a reference from that object.
 The [parser support file](../migration/c/parser_support.c) also supplies payload copies, arithmetic, and conversions.
 Keep these trusted functions until every parser caller has a replacement. The independent worker without the optional parser excludes them.
 
-No local F* caller uses the gateway, handshake, or context. The generated EverCrypt headers declare two functions.
-Neither stable shell object calls them. The independent runtime excludes the security and Steel symbols.
-The gateway contract gives buffer liveness and bounds. The handshake contract preserves memory.
-Neither contract establishes authentication. MsQuic supplies TLS in the live test.
+No local F* caller uses the security context. The independent runtime excludes the security and Steel symbols.
+MsQuic supplies TLS in the live test. The [retirement record](#retired-security-models) describes the removed contracts.
 Only the cache shard permission uses `vprop`. Its unit value gives no concurrency guarantee.
 
 ### Empty interfaces and rollback
@@ -1849,8 +1843,8 @@ The stable build drops three empty interfaces from verification and extraction.
 
 The three interfaces supplied no proof, assumption, or executable function.
 The stable build still verifies the cache and passes `Steel.Memory` to KaRaMeL for header compatibility.
-The gateway and handshake still depend on their abstract interfaces.
-The candidate build and the runtime selection do not change.
+At this step the gateway and handshake still depended on their abstract interfaces.
+DR-0061 preserved the candidate build and runtime selection.
 
 The stable build used fresh directories for proofs, extraction, and EverParse.
 All 11 generated KaRaMeL C files and headers matched the previous build except for the invocation comments.
@@ -1872,6 +1866,63 @@ To reproduce the earlier build, use a separate worktree.
 5. Compare the inventory and the generated C files with the current build.
 
 Keep the earlier worktree separate from the current proof cache and generated files.
+
+### Retired security models
+
+DR-0062 removes two stable modules and their abstract interfaces. The previous build used `3e6b5f3`.
+Neither module had an F* caller. Each interface had exactly one caller.
+The stable build retains `DNS.Security.Context` and the separate `DNS.Recursive.Security` model.
+
+| Retired module | Abstract call | Proof obligations that left the stable build |
+| --- | --- | --- |
+| `DNS.Security.Gateway` | `EverCrypt.AEAD.decrypt_authenticated` | Given live buffers and sufficient space, `decrypt` preserved output liveness and the length bound. |
+| `DNS.Security.Handshake` | `EverCrypt.Cipher.validate_client_hello` | Given a live input and a valid length, `verify_client_hello` and `process_crypto_frame` established `modifies_none`. |
+
+For nonempty input, `decrypt_and_validate` allocated a buffer and copied the bounded ciphertext range.
+F* verified the call preconditions for the copy, the abstract operation, and the parser on the success branch.
+The function had postcondition `True`. The abstract result established no relationship between the output bytes and authenticated plaintext.
+The handshake model could enter `Connected` on a single Boolean result. Its contract specified no TLS state transition or identity policy.
+
+The stable build drops from 55 to 51 verification inputs and from 30 to 26 extraction inputs.
+The candidate retains all 64 verification inputs and 24 extraction inputs. EverParse still verifies its adapter separately.
+The shell continues to rely on MsQuic and its TLS provider for authentication.
+The unit values at the stable ingress boundary provide no authentication evidence.
+
+**C and linkage.** The previous KaRaMeL output included two headers that declared external functions.
+
+| Removed header | Removed declaration |
+| --- | --- |
+| `EverCrypt_AEAD.h` | `EverCrypt_AEAD_decrypt_authenticated` |
+| `EverCrypt_Cipher.h` | `EverCrypt_Cipher_validate_client_hello` |
+
+Neither model emitted a C function in the earlier build.
+All three C files and the six remaining headers matched byte for byte after excluding the KaRaMeL invocation comments.
+The six stable smoke binaries retained identical symbol names and types under `nm -a`.
+The comparison ignores addresses. It says nothing about external clients or the behavior of shared libraries.
+
+The [build test](../migration/check_retired_security.py) scans the C files and headers in KaRaMeL's `Makefile.include`.
+Extraction removes the two obsolete headers first to prevent stale copies in incremental builds.
+The link, connection, and stream tests inspect the binary symbols before execution in both stable and mixed builds.
+The independent Pulse runtime retains its separate dependency tests.
+
+**Build results.** The stable build used fresh output directories. The candidate reused its proof cache.
+Both builds, all 129 migration tests, both stable C tests, all six stable MsQuic tests, and all seven integration paths passed.
+The 42 mixed smoke binaries also retained the same symbol names and types.
+Both parsers agreed on 79 fixtures and 19 validator calls.
+The stable build still reports warning 250 for `mgcmalloc_of_list_partial`, `filter_map`, and `index`.
+The compiler still reports the `KRML_CHECK_SIZE` redefinition.
+The incremental build also passed and removed both obsolete headers from `dist/`.
+
+**Rollback.** External F* imports of the retired modules and C includes of the removed headers require changes.
+To reproduce the earlier interfaces, use the following procedure.
+
+1. Run `git worktree add --detach ../ism-before-security-retirement 3e6b5f3` from the repository root.
+2. Enter that worktree.
+3. Run `make migration-inventory-check`.
+4. Run `make verify extract c-compile-smoke c-link-smoke` in the [stable container](../README.md#using-podmandocker-recommended).
+5. Compare `dist/Makefile.include` and the output of `nm -a dist/c-link-smoke` between builds.
+
+Keep each build's headers, proof cache, generated C files, and binaries together.
 
 ### Full worker extraction limits
 

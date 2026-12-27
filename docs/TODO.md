@@ -44,7 +44,7 @@ The containerized `make extract` command now completes and emits C/H files under
 - [x] Remove all remaining `admit()` calls from worker processing.
 - [x] Replace `assume` uses with real refinements or lemmas.
 - [x] Replace local mock interfaces under `spec/` with real Project Everest / Low* / Steel dependencies or explicitly documented trusted interfaces.
-- [x] Replace placeholder functions that return fixed values. Client hello validation and AEAD decrypt now branch on trusted adapter results, but the accepted architecture delegates real QUIC/TLS to a maintained unverified shell stack, with MsQuic preferred.
+- [x] Remove the placeholder authentication calls. MsQuic and its TLS provider handle authentication under DR-0011 and DR-0012.
 - [x] Add or document the unverified shell boundary for socket/QUIC I/O, buffer ownership transfer, and scheduler/thread integration. See [UNVERIFIED_SHELL.md](UNVERIFIED_SHELL.md).
 - [/] Run extraction with KaRaMeL after implementation gaps are reduced, not only `make verify`. Current `make extract` completes, but generated C still carries non-Low* warning debt.
 - [ ] Keep the trusted-boundary inventory in `docs/THREAT_MODEL.md` current whenever a mock, admission, assumption, or unverified adapter is added or removed.
@@ -230,8 +230,8 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Share the zone parser and audit cases across compilers. See [DR-0060](PULSE_MIGRATION_INVENTORY.md#m4-inventory-review).
   - [x] Remove unused Steel and cipher imports and retire the three empty interfaces.
     Preserve the context type and stable cache permission. See [DR-0061 and rollback instructions](PULSE_MIGRATION_INVENTORY.md#empty-interfaces-and-rollback).
-  - [ ] Retire the unused gateway and handshake models with their abstract interfaces.
-    Record the change in proof coverage and compare the emitted and linked symbols.
+  - [x] Retire the unused gateway and handshake models with their abstract interfaces.
+    See [DR-0062](PULSE_MIGRATION_INVENTORY.md#retired-security-models) for proof coverage, C symbols, and rollback.
   - [ ] Review the stable comparison targets and remaining C helpers before M4 exit.
     Verify the selected candidate runtime and all required contracts without legacy F* imports.
 - [ ] **M5: Stable promotion.** Pass full verification, EverParse, extraction,
@@ -301,13 +301,20 @@ preserving the existing sequential ones.
   - [x] classify and reduce warning-15 non-Low* extraction debt;
   - [x] add extraction to CI once warning debt is understood and acceptable.
 
-  Extraction currently verifies all scaffold modules and sends the current protocol/security/transport boundary plus narrow `DNS.Worker.Minimal` shell response helpers to KaRaMeL. The clean emitted C/link surface covers the protocol/EverParse parser boundary, generated-wrapper acceptance for a covered generated-subset packet, generated-wrapper rejection for representative reference-only shapes, `DNS.ShellBoundary.dispatch_authenticated_stream_data`, `DNS.ShellBoundary.process_ready_stream_for_response` minimal 12-byte FORMERR header for an already-processing stream, `DNS.ShellBoundary.process_ready_stream_for_empty_response` header-only empty NOERROR response for an already-processing stream, `DNS.ShellBoundary.process_ready_stream_for_validated_minimal_response` generated-validator-backed selection between a question-echoing zero-answer NOERROR response and FORMERR for uncompressed question-only requests, `DNS.ShellBoundary.dispatch_stream_reset_via_scheduler` reset/drop cleanup, verified DoQ egress framing for response bytes, `DNS.ShellBoundary.*_via_scheduler` wrappers for ingress/minimal worker/send-completion events, `DNS.ShellResponseBoundary` response send handoff/completion, a fixed-capacity C shell scaffold over those generated ABIs, a MsQuic-shaped adapter smoke path that exercises validated question-echo, invalid FORMERR, busy-send rejection, mismatched-completion rejection, reset-before-response, reset-during-send, and repeated-reset cases over fake callback data, a fixed-capacity C shell event queue that stages shell-selected events while servicing derived ready responses synchronously when ingress reaches `Processing`, a dependency-free MsQuic runtime seam that copies receive bytes into shell-owned storage before queueing and translates send-completion/reset events into the queue/adapter path, a CI `make msquic-runtime-compile-smoke` gate that syntax-checks the real stream, connection, and listener callback seams against the pinned upstream `msquic.h` header installed in the stable container, fake-API connection callback behavior coverage, no-network real MsQuic API-table link/load coverage, no-network MsQuic registration/configuration/listener lifecycle coverage, loopback ephemeral listener start/stop coverage, and a live loopback stream smoke that uses test-only credentials, permits one incoming bidirectional stream, sends a valid DoQ query, and asserts that the server callback boundary copies real MsQuic receive bytes into shell-owned storage before submitting the expected generated-validator-backed DoQ response through the real MsQuic send path and validating the exact bytes received by the client. The full `DNS.Worker` authoritative parser/serializer/zone path remains verification-only until it is rewritten into an extraction-friendly representation. Broader rich-dispatcher integration, production polling/timer integration, and Phase 3/4 cache/concurrency scaffolds stay out of the linked smoke surface until they are rewritten into Low* or explicitly marked as trusted/specification-only boundaries.
+  The [extraction and CI gates](PLAN.md#5-verification-extraction-and-ci) cover the protocol, transport, minimal worker, and shell boundaries.
+  The stable build retains the context type and excludes the full worker and cache from extraction.
+  The parser tests cover generated acceptance and rejection. The shell tests cover FORMERR, empty NOERROR, and question echoes after EverParse acceptance.
+  The adapter tests cover busy sends, mismatched completions, and resets before and during a send.
+  The event queue handles a ready response synchronously when ingress reaches `Processing`.
+  The connection tests cover callback dispatch with a fake API.
+  The live test uses one bidirectional stream and test credentials. It compares exact DoQ bytes after a real `StreamSend`.
+  Production polling, timers, and a complete event loop remain open.
 - [x] Replace local mock specs with real dependencies or documented trusted interfaces:
-  - [x] EverCrypt AEAD;
-  - [x] EverCrypt cipher interface. DR-0061 removed the empty helper interfaces.
+  - [x] DR-0061 removed the empty helper interfaces.
+  - [x] DR-0062 removed both abstract EverCrypt interfaces.
   - [x] LowParse/Low* parser interfaces;
   - [x] Steel memory interface. DR-0061 removed the empty utility interface.
-- [x] Make gateway allocation real by replacing the admitted plaintext buffer with verified Low* allocation/copying and explicit size/ownership proofs.
+- [x] Replace the admitted gateway allocation with a bounded Low* copy. DR-0062 later removed the unused gateway and this proof.
 - [x] Maintain the RFC compliance matrix in `docs/PLAN.md` as parser, transport, EDNS0, and TLS work changes status.
 - [/] Execute parser strategy decision:
   - [x] Keep the handwritten F*/Low* parser as the bootstrap/reference parser.
@@ -334,7 +341,7 @@ Prioritize Phase 1 parser closure before transport, cache, or worker work:
 - [x] Replace `validate_dns_packet = len >= 12` with real DNS wire validation. The obsolete length-only shim was removed; pure byte-list validation uses `parse_dns_packet_bytes`, and the Low* boundary now reads the live plaintext buffer with `read_buffer_range` before parsing.
 - [x] Parse DNS header fields from bytes instead of constructing dummy zero headers.
 - [x] Parse at least the question section with length-safe QNAME/QTYPE/QCLASS handling.
-- [x] Remove the dummy zero-header return from `DNS.Security.Gateway`; successful decrypt now parses the Low* plaintext buffer and returns the parsed packet header.
+- [x] Remove the dummy gateway header. DR-0062 retired that caller. The stable parser retains its buffer contract.
 - [x] Add proof obligations for header and question length safety. The parser is total, rejects short inputs structurally, and has admitted-free named lemmas for header, question, buffer parsing, and flag round-tripping.
 - [x] Re-run containerized `make verify` after each parser closure step.
 
@@ -352,12 +359,15 @@ Prioritize Phase 1 parser closure before transport, cache, or worker work:
 *Goal: Verified DoQ stream handling above a maintained unverified QUIC/TLS shell stack.*
 
 - [x] Define `crypto_context` for session state.
-- [/] Delegate TLS 1.3 handshake and authentication policy to the MsQuic shell stack. Current `DNS.Security.Handshake` defines the state type and transitions, but `verify_client_hello` still delegates success/failure to the trusted `EverCrypt.Cipher.validate_client_hello` bootstrap adapter until the shell boundary bypasses it.
-- [/] Replace `DNS.Security.Gateway` authenticated decryption with authenticated stream-byte ingress from the MsQuic shell stack. Current decrypt delegates success/failure to the trusted `EverCrypt.AEAD.decrypt_authenticated` bootstrap adapter, and the gateway copies the bounded ciphertext range into a concrete Low* plaintext workspace before parsing it instead of admitting allocation; `DNS.QUIC.MsQuicIngress.handle_authenticated_stream_fragment` is now the preferred verified ingress boundary for authenticated MsQuic stream bytes.
+- [x] Delegate the TLS handshake to MsQuic and its TLS provider. The shell still owns authentication policy.
+- [x] Retire the unused gateway. The stable and Pulse ingress functions require authenticated stream bytes from the shell.
 - [/] Implement `DNS.QUIC.StreamMapping` state machine. Bounded Low* reads and copies handle split length prefixes and body fragments. Exact completion enters `AwaitingFin`; explicit peer FIN with a zero message ID permits `Processing`. Short lengths, premature FIN, and excess bytes (including later fragments) fail. State transitions have semantic contracts and a body-count fragmentation lemma; whole-trace byte accumulation, callback refinement, and global resource proofs remain incomplete.
 - [/] Implement Stream ID Multiplexer under serialized access. `find_stream` specifies matching IDs; allocation refuses duplicates and preserves other active contexts under disjointness preconditions. Close swaps removed/last pointers, retaining distinct active and available slots. A full connection invariant spanning IDs, message buffers, initialization, and wrappers remains open; this is not a concurrent ownership proof.
 - [/] Implement EDNS0 (OPT) handling and padding policy. Padding length helpers and basic option serialization exist, and structural OPT parsing accepts version 0 with bounded options. Automatic response-policy integration and traffic-analysis protection are not established.
-- [/] **Validation:** Prove the verified core only processes authenticated stream bytes. Current code models the boundary through a trusted AEAD adapter result; the accepted architecture moves authenticity to the MsQuic shell stack, `DNS.QUIC.MsQuicIngress` defines the explicit shell/core ingress contract, and the C shell now has a MsQuic-shaped adapter scaffold over fake callback data that routes ready streams through the generated-validator-backed response selector. The stable container also links/runs no-network MsQuic API-table, registration/configuration/listener lifecycle, loopback listener-start, and live loopback stream smokes against the pinned shared library, syntax-checks listener new-connection, connection peer-stream, and stream callback seams against the pinned upstream header, and runs fake-API behavior coverage for connection and peer-stream callback dispatch. Remaining work is to wire production socket polling, timers, event-loop behavior to that contract and bypass the legacy decrypt/client-hello adapters.
+- [/] Verify that production callbacks supply only authenticated stream bytes to the core.
+  The stable and Pulse proofs assume authentic delivery. The live MsQuic test exercises receive and send with test credentials.
+  The loopback client disables certificate validation.
+  Production certificate policy, polling, timers, and callback integration remain open.
 
 ## Phase 3: Verified Core Logic & Backend
 *Goal: Functional correctness of lookup and response generation.*
