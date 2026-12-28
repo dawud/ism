@@ -2,11 +2,17 @@
 
 This is a prototype with conditional component proofs. It does not establish end-to-end DNS correctness, race freedom, cryptographic security, constant-time behavior, or deployment safety.
 
+The [M5 build](PULSE_MIGRATION_INVENTORY.md#m5-promotion) selects guarded Pulse ingress, the pending send guard, and the minimal worker.
+The earlier reviews use “stable” for the Low* comparison and “candidate” for Pulse.
+The default runtime now depends on the unverified C adapters for table operations, combined ingress, response framing, send receipts, and worker dispatch.
+The selection and symbol tests detect incorrect linkage. They cannot establish that C supplied the Pulse ownership resources.
+The change adds no F* admission, assumption, or production mock.
+
 ## Current protections and limits
 
 | Threat | Implemented protection | Limit |
 | --- | --- | --- |
-| Malformed wire input | Bounds-checked Low* access, bounded names, structural parsing, generated subset validators, contextual compression checks | Supported grammar only; not all DNS/RDATA semantics |
+| Malformed wire input | Guarded Pulse framing, bounded scan, and EverParse validation | The minimal responder handles a subset of DNS. The full parser runs in separate tests. |
 | Stream confusion | Active/available slot swap, allocation preservation contract, zero-ID check, exact length plus FIN before processing | Requires disjoint caller-owned storage and serialized calls |
 | Cache poisoning | Case-insensitive label-suffix check at insertion, record-shape check | Not complete recursive response validation, DNSSEC, ranking, or referral policy |
 | Expired cache answers | Lookup rejects expiry and decreases returned TTL | First-slot cache only; trusted monotonic time; no negative cache |
@@ -71,11 +77,11 @@ The selected runtime still trusts the C adapters, EverParse validator, and callb
 | Pulse table candidate (M4) | Pulse proves which slot matches, when allocation fails, and how the contexts and table change. The dispatcher returns 1 for a match or a miss. It preserves context values and separate message storage. | These proofs cover the local Pulse table. C maps that table to persistent shell storage. See [table correspondence](PULSE_MIGRATION_INVENTORY.md#m4-table-contract-correspondence). |
 | Pulse send candidate (M4) | Sealed buffer, table, context, and control resources track the reserved context through compaction. Non-wrapping generations reject same-session replay. Matching completion removes that context and preserves owned bytes and current shadow values. The implementation backs all predicates. Strict extraction produces a C archive that the send-enabled lane selects. | One pending send per guarded connection. No concurrency or raw-C ownership theorem. Cross-session routing, truthful release, external aliases, and namespace draining remain trusted. Stable descriptor tokens remain in earlier lanes. See DR-0027, DR-0028, and DR-0030. |
 | Pulse send C adapter (M4) | `migration/c/ism_pulse_send.c`, native range/phase helpers, metadata correspondence, and idle/pending dispatch remain unverified. Persistent contexts prevent per-call descriptor pointers. Allocation checks handle session and Box failure. Idle reload preserves generations. Tests cover partial cleanup and pending destruction rejection. | Keep the [send ABI contract](PULSE_SEND_C_ABI.md). Supply live, aligned metadata, truthful capacities, and separate byte storage. Preserve full response capacity until truthful release. Serialize calls and drain the callback namespace before destruction. The adapter never frees caller bytes. Generated Box allocation success is not automatic. |
-| Pulse send runtime mapping (M4, opt-in) | `shell/pulse_send_adapter.c` and the changed shell, adapter, queue, and MsQuic dispatch paths are unverified C. Retained receipts and opaque generation cookies reject same-session replay. Guarded operations update persistent shadow metadata. Completion imports order and flags without overwriting unrelated live phases. | Keep the [runtime mapping contract](PULSE_SEND_INTEGRATION.md). Shadow correspondence is not a proof over live shell phases. The native 64-bit cookie representation is implementation-defined. Correct routing, truthful release, serialization, live separate buffers, and drained namespaces remain external obligations. Runtime tests supplement review, not proof. |
+| Pulse send runtime mapping (default and mixed builds) | `shell/pulse_send_adapter.c` and the changed shell, adapter, queue, and MsQuic dispatch paths are unverified C. Retained receipts and opaque generation cookies reject same-session replay. Guarded operations update persistent shadow metadata. Completion imports order and flags without overwriting unrelated live phases. | Keep the [runtime mapping contract](PULSE_SEND_INTEGRATION.md). Shadow correspondence is not a proof over live shell phases. The native 64-bit cookie representation is implementation-defined. Correct routing, truthful release, serialization, live separate buffers, and drained namespaces remain external obligations. Runtime tests supplement review, not proof. |
 | Pulse table C adapters / cleanup dispatch (M4) | The shell selects the operation. `shell/pulse_table_adapter.c` and `migration/c/ism_pulse_table.c` inspect and convert the snapshot and apply the result. These C functions and the flag updates remain trusted. The pending send interface rejects `DISPATCH_CLOSE`. | Keep live embedded storage, accurate capacities, exclusive access, immediate flag updates, and serialized callbacks. The runtime controls response lifetime. See [table ABI version 2](PULSE_TABLE_C_ABI.md) and DR-0054. |
 | Pulse C marshalers (M3) | `shell/pulse_stream_adapter.c` and `migration/c/ism_pulse_stream.c` are new unverified C adapters. Explicit conversions, range/alias checks, fixed layouts, artifact hashes and differential tests supplement review, not a proof that raw pointers establish Pulse resources. True liveness/capacity, disjoint context/message/input and exclusive access remain caller obligations. Runtime copies receive data into owned ingress storage before synchronous dispatch. | Retain the [ABI/ownership contract](PULSE_C_ABI.md), review callers and both conversions; no forged-pointer safety or end-to-end C ownership theorem. Stable default is unchanged |
 | Migration Pulse/C and Rust pilots | Original pilots still checked independently of real stream C extraction and integration. Separate optional Rust extern wrapper remains unverified. | Keep pilot evidence distinct from real stream proof/integration evidence; Rust gates remain separate |
-| Build reproducibility | Stable pins unchanged. Candidate F*/Pulse/KaRaMeL/solver bundle has a checked archive digest and tool identities; compiler/OS provenance recorded. Base image, system/opam packages and remaining transitive inputs are not fully locked. | Do not claim a fully reproducible supply chain |
+| Build reproducibility | The default build checks the F* bundle digest and tool identities. It records compiler and OS versions. The Low* image supplies EverParse and MsQuic. | Base images and system packages can change. Trust the builder and both local input images. |
 
 The response handoff smoke uses a test-only descriptor observer in
 `migration/c/pulse_response_handoff_smoke.c` to check context/pointer/length/FIN
@@ -85,7 +91,7 @@ not replace the production descriptor implementation or justify its contract.
 DR-0036 extends the trusted response adapters with a neutral descriptor output and stable-context ID mapping.
 The Pulse proof preserves the owned bytes and returns exact pointer, ID, length, and FIN fields.
 The C adapters still establish their own correspondence and caller checks outside F*.
-Only the worker lane replaces the stable descriptor helper.
+The worker and guarded runtimes use the Pulse descriptor helper.
 The test-only worker observer calls the real ABI before checking its output.
 
 No new mock or assumption supports production code.
@@ -94,7 +100,7 @@ The Done-code constant remains part of the trusted neutral C mapping.
 DR-0037 adds independent shell records and explicit mappings to the trusted C boundary.
 The selected worker runtime no longer requires legacy generated shell types.
 The earlier lanes retain those types.
-The test-only baseline bridge copies fields and bytes before calling the actual default shell.
+The test-only comparison bridge copies fields and bytes before calling the Low* shell.
 Its fixtures require valid embedded tables and separate response storage.
 It adds no production mock, admission, or ownership axiom.
 

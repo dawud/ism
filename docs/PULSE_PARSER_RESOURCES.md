@@ -187,7 +187,7 @@ Both compiler profiles exercise the 65,535-byte packet under the 64 KiB stack li
 
 ### Reproduce the workspace checks
 
-Run `make candidate-parser-extract` in the candidate image. Then run `make pulse-parser-everparse-check` in the stable image.
+Run `make candidate-parser-extract` in the candidate image. Then run `make pulse-parser-everparse-check` in the Low* image.
 The comparison covers 79 existing fixtures and 54 additional workspace cases.
 The test allocator counts the aligned demand of the unrestricted Pulse extraction, including the final root on success.
 It excludes its own tracking metadata. The test compares packet fields and validator calls with the stable parser.
@@ -320,7 +320,7 @@ For each selected class, the calculation allows all wrapper branches and combine
 
 ### Compiled call chains
 
-The candidate image used GCC 16.2.1 for the extracted parser. The stable image used GCC 16.1.1 for the adapters, validators, and shell hook.
+The candidate image used GCC 16.2.1 for the extracted parser. The Low* image used GCC 16.1.1 for the adapters, validators, and shell hook.
 Both targeted x86-64 Linux. The release check uses the Pulse runtime compiler flags at `-O2` with `-pthread`.
 The assessment multiplies each recursive frame size by its depth and adds the largest child bound.
 It counts bounded dynamic frames at their maximum and adds 128 bytes once for the x86-64 red zone.
@@ -350,6 +350,9 @@ These callback totals exclude the red zone. A different hook needs its own bound
 Both assessment binaries use `-Wl,-z,now` to resolve library symbols before parser entry.
 The release check requires eager binding, a single direct dependency on `libc.so.6`, and the reviewed build ID.
 The reviewed library is `glibc-2.43-4.fc44.x86_64`, build ID `79bea8ccf296ed42137a854a0cb75020bb783545`.
+The M5 rebuild of the Low* image used glibc `2.43-10.fc44`.
+Use the reviewed image for the optional test or repeat the library review before changing the expected build ID.
+For images from before M5, add `ISM_BACKEND=lowstar` to each Low* Make command.
 Use standard library bindings without interposition, profiling, or audit hooks.
 
 The release check adds the following costs from the library disassembly to the corresponding project frames.
@@ -379,8 +382,8 @@ The release check rejects unexpected library calls, callback targets, and change
 Run these targets on the same checkout, in order.
 
 1. Run `make candidate-parser-stack-frames` in the pinned candidate image.
-2. Run `make pulse-parser-release-check` in the pinned stable image.
-3. For the optional assessment of project frames at `-O1`, run `make pulse-parser-stack-assess` in the stable image.
+2. Run `make pulse-parser-release-check` in the pinned Low* image.
+3. For the optional assessment of project frames at `-O1`, run `make pulse-parser-stack-assess` in the Low* image.
 
 Each stable target checks the candidate hashes. It links the measured objects and runs the workspace test under a 64 KiB process stack limit.
 The script rejects unknown frames, unexpected recursion, and bounds above 64 KiB.
@@ -400,7 +403,7 @@ The [optional build](../migration/parser_runtime.mk) checks the parser in the ex
 Run these commands in order on one checkout.
 
 1. In the candidate image, run `make candidate-parser-stack-frames candidate-check`.
-2. In the stable image, run `make pulse-parser-runtime-check`.
+2. In the Low* image, run `make pulse-parser-runtime-check`.
 
 The stable target first checks the standalone release parser and the guarded ingress runtime.
 It links the measured parser, validators, arithmetic helpers, and shell error hook with the checked Pulse archives.

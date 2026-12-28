@@ -53,11 +53,11 @@ def check(fstar_home, cc, lock_path):
         "c_target": output(*shlex.split(cc), "-dumpmachine"),
         "host": platform.platform(),
         "os_release": Path("/etc/os-release").read_text(),
-        "everparse": "separate pinned baseline generator; not run by candidate gate",
+        "everparse": "separate pinned baseline generator for the release and comparison builds",
         "scope": ("The candidate build verifies shared models and Pulse proofs. "
                   "It tests C extraction and standalone ABIs. Separate tests cover seven opt-in integration paths. "
                   "The caller must route callbacks, report release accurately, and drain old notifications. "
-                  "Toolchain promotion remains open."),
+                  "The Pulse runtime uses guarded ingress and the minimal worker."),
     }
 
 

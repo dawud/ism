@@ -1,4 +1,7 @@
 .git/
+.aws/
+.agents/
+.codex/
 obj/
 dist/
 generated/

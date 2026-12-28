@@ -2,7 +2,7 @@
 
 DR-0040 adds a sixth opt-in lane through `pulse-ingress-integration-check`.
 It extends the worker lane with `ISM_USE_PULSE_INGRESS=1`.
-The default lane still uses Low*. The first five Pulse lanes use separate data and FIN calls. The toolchain pins remain unchanged.
+The first five mixed builds use separate data and FIN calls. The default Pulse build uses guarded ingress.
 
 ## Selected path
 
@@ -105,7 +105,7 @@ Both paths return error code 3 without changing bytes.
 See [the guarded ingress integration review](PULSE_GUARDED_INGRESS_INTEGRATION.md) for the exact scope and required gates.
 
 Run `make candidate-check` in the pinned candidate image first.
-Run these commands in the pinned stable image on the same checkout:
+Run these commands in the pinned Low* image on the same checkout.
 
 ```bash
 make pulse-ingress-integration-check
@@ -115,4 +115,4 @@ make pulse-ingress-runtime-check
 The second command runs the independent runtime checks without repeating the baseline comparisons.
 Outputs use `dist/pulse-ingress-integration-v2026.09.13/` and `dist/pulse-ingress-runtime-v2026.09.13/`, with matching `obj/` directories.
 Use an earlier lane to restore separate data and FIN calls.
-Remaining imperative ports and M5 toolchain promotion remain open.
+See [M5](PULSE_MIGRATION_INVENTORY.md#m5-promotion) for the default build and rollback.

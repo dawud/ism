@@ -88,7 +88,7 @@ DR-0053 strengthens the F* contracts without new admissions or assumptions.
 
 Run `make candidate-check` in the pinned candidate image first.
 Use the same `CANDIDATE_LANE` value for both images.
-Run either command in the pinned stable image on the same checkout:
+Run either command in the pinned Low* image on the same checkout.
 
 ```bash
 make pulse-guarded-ingress-integration-check
@@ -99,4 +99,5 @@ The integration command includes the independent runtime tests.
 The runtime command omits baseline comparisons.
 Outputs use `dist/pulse-guarded-ingress-integration-v2026.09.13/` and `dist/pulse-guarded-ingress-runtime-v2026.09.13/`, with matching `obj/` directories.
 Use `pulse-ingress-integration-check` to select the earlier combined path.
-The [M4 review](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) selects guarded ingress with the minimal worker. M5 covers stable promotion.
+[M5](PULSE_MIGRATION_INVENTORY.md#m5-promotion) selects guarded ingress and the minimal worker for the default build.
+Run `make check` in the default image to test the independent runtime.

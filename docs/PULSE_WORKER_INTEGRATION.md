@@ -1,7 +1,8 @@
 # Pulse worker runtime integration
 
 DR-0034 through DR-0037 define this opt-in lane.
-Stable defaults and toolchain pins remain unchanged. DR-0055 strengthens the stable contracts without changing their caller requirements.
+DR-0055 strengthens the Low* contracts without changing their caller requirements.
+The default runtime selects these worker operations with guarded ingress.
 
 ## Ready stream contract
 
@@ -24,14 +25,14 @@ The negative test requires Pulse to reject a parser that changes the request.
 ## Selection and build
 
 First run `make candidate-check` in the pinned candidate image.
-Then run `make pulse-worker-integration-check` in the stable image.
+Then run `make pulse-worker-integration-check` in the Low* image.
 Use the same `CANDIDATE_LANE` value for both commands if you override it.
 
 The fifth lane enables `ISM_USE_PULSE_WORKER` with all four earlier Pulse selections.
 The worker flag requires the send flag, which requires stream, table, and response selection.
 All translation units that share shell records must use the same flags.
 The worker flag selects independent shell records with a distinct phase layout and tags 16 through 21.
-The default and earlier four lanes retain their generated types through aliases.
+The Low* build and the first four mixed builds retain the generated types through aliases.
 These shell layouts are not interchangeable.
 The worker requires ABI version 3. The other four interfaces retain their versions.
 
@@ -73,7 +74,7 @@ The target runs shell regressions, send failures and replay, worker queue tests,
 Its outputs use `dist/pulse-worker-runtime-v2026.09.13/` and the matching `obj/` directory.
 The earlier mixed gate remains available for generated-boundary tests and baseline comparisons.
 
-The baseline comparison bridge calls the independently compiled default shell.
+The comparison bridge calls the independently compiled Low* shell.
 It copies fields and message bytes between distinct records and maps table pointers by physical slot.
 It requires valid embedded storage and separate response buffers.
 It does not replace a production algorithm or prove equivalence for arbitrary aliases.

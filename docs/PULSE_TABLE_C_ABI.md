@@ -2,9 +2,7 @@
 
 `make pulse-table-integration-check` selects Pulse for shell lookup/open and
 the close performed by reset, direct completion and dispatched completion. It
-also selects the existing Pulse ingress/FIN path. Default stable builds and
-the separate M3 `pulse-integration-check` retain the original table lifecycle.
-The public shell/context layout and stable pins do not change. See DR-0022.
+also selects the existing Pulse ingress/FIN path. The Low* build and the M3 comparison retain the original table lifecycle and shell layout. See DR-0022.
 
 DR-0054 extends the table proof to shell reset and completion by ID.
 The stable worker still reads the stable table in lanes that use that worker.
@@ -127,7 +125,6 @@ table operations. This is a structural resource review, not a latency/throughput
 benchmark or proof of whole-runtime memory ownership.
 
 Run `candidate-check` in the candidate image, then `pulse-table-integration-check`
-in the stable image on the same checkout. Outputs use
+in the Low* image on the same checkout. Outputs use
 `dist/pulse-table-integration-v2026.09.13/` and the corresponding `obj/` directory.
-Use ordinary stable targets to roll back both substitutions, or the separate
-`pulse-integration-check` to retain Pulse ingress/FIN only. M5 covers stable promotion.
+Run `make check` in the Low* image for rollback. Use `pulse-integration-check` for Pulse data and FIN only.

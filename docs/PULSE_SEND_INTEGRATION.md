@@ -1,7 +1,7 @@
 # Pulse send runtime integration
 
 DR-0030, reviewed 2026-10-09. This opt-in lane connects the [send ABI](PULSE_SEND_C_ABI.md) to the C/MsQuic runtime.
-It does not change the stable defaults, toolchain pins, or F* proof contracts.
+The default Pulse runtime also uses this ABI and checks pending ingress.
 It is not an end-to-end ownership proof.
 
 DR-0043 adds a seventh lane through `pulse-guarded-ingress-integration-check`.
@@ -11,14 +11,14 @@ Its stronger state checks and compatibility limits appear in [the guarded ingres
 ## Selection and build
 
 First run `make candidate-check` in the pinned candidate image.
-Then run `make pulse-send-integration-check` in the stable image.
+Then run `make pulse-send-integration-check` in the Low* image.
 Use the same `CANDIDATE_LANE` value for both commands if you override it.
 
 The lane enables `ISM_USE_PULSE_STREAM`, `ISM_USE_PULSE_TABLE`, `ISM_USE_PULSE_RESPONSE`, and `ISM_USE_PULSE_SEND`.
 The send flag requires the other three flags.
 All translation units that share shell records must use the same flags.
 The opt-in flag extends shell, adapter, event, and runtime records.
-It does not change the layout of the default build or the neutral send ABI.
+The Low* baseline keeps its previous layout. The default build requires the extended records.
 
 Outputs use `dist/pulse-send-integration-v2026.09.13/` and the matching `obj/` directory.
 The gate checks four candidate archives and the selected symbols in compiled shell, adapter, runtime, and queue objects.
@@ -57,7 +57,7 @@ No theorem connects arbitrary live-shell phase updates to Pulse ownership.
 Direct C callers must preserve live storage, truthful capacities, separation, and serialized access.
 They must not write through aliases, mutate reserved metadata, or reinitialize a live connection.
 Numeric checks do not establish pointer liveness or exclusive ownership.
-Remaining unported shell boundaries still use Low* code.
+The first four mixed builds retain Low* worker calls.
 The worker lane removes legacy helper calls and stable generated shell types.
 Its independent runtime gate retains actual EverParse and the neutral Pulse ABIs.
 

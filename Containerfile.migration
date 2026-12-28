@@ -14,6 +14,7 @@ RUN dnf install -y \
 ENV FSTAR_HOME=/opt/fstar/fstar
 ENV PATH="${FSTAR_HOME}/bin:${PATH}"
 ENV BUILD_LANE=exploration-${FSTAR_VERSION}
+ENV ISM_BACKEND=lowstar
 
 WORKDIR /tmp
 RUN FSTAR_URL=https://github.com/FStarLang/FStar/releases/download/${FSTAR_VERSION}/fstar-${FSTAR_VERSION}-Linux-x86_64.tar.gz \

@@ -16,22 +16,9 @@ September source scan found no explicit project `admit`, `assume`, or `magic`.
 Abstract interfaces under `spec/`, weak contracts, and fixed-value placeholders
 still prevent interpreting passing verification as production completeness.
 
-Verification was run through the local container image with:
-
-```bash
-podman run --rm -v "$(pwd):/workspace:Z" localhost/verified-dns-server:latest
-```
-
-The containerized `make verify` command completed successfully and F* reported `All verification conditions discharged successfully`. This proves the current F* obligations as written, but it does not close the admitted, assumed, mocked, or placeholder implementation gaps listed below.
-
-Extraction was also run through the local container image with:
-
-```bash
-podman run --rm -v "$(pwd):/workspace:Z" localhost/verified-dns-server:latest \
-  bash -lc 'eval $(opam env) && make extract'
-```
-
-The containerized `make extract` command now completes and emits C/H files under `dist/`, `make c-compile-smoke` syntax-checks the current extracted C bundle plus the EverParse wrapper, `make c-link-smoke` links and runs a tiny generated-boundary smoke binary covering the parser wrapper, `DNS.ShellBoundary` ingress, minimal worker FORMERR, header-only empty NOERROR, generated-validator-backed question-echo response ABIs, DoQ egress response framing, C-shaped scheduler helper ABIs for ingress/minimal worker/send-completion events, `DNS.ShellResponseBoundary` response send handoff/completion ABI, the fixed-capacity C shell scaffold, the MsQuic-shaped adapter smoke path with validated question-echo and FORMERR cases, and a fixed-capacity shell event queue smoke path with synchronous ready-response service for completed ingress, `make msquic-runtime-compile-smoke` checks the real `QUIC_STREAM_EVENT`, `QUIC_CONNECTION_EVENT`, and `QUIC_LISTENER_EVENT` callback seams against a pinned upstream `msquic.h` header in the stable container, `make msquic-runtime-connection-smoke` links/runs a fake-API behavior check for listener new-connection handling, peer-started stream mapping, real `StreamSend` submission/completion, shutdown cleanup, and rejected-stream closure, `make msquic-runtime-link-smoke` links/runs a no-network MsQuic API-table open/close check, `make msquic-runtime-lifecycle-smoke` opens/closes no-network registration, configuration, and listener handles, `make msquic-runtime-listener-smoke` starts/stops a loopback listener on an ephemeral local port, and `make msquic-runtime-stream-smoke` runs a live loopback client/server stream exchange with test-only credentials through the real receive/send callback boundary. Recent warning cleanup moved response-handoff, scheduler send-completion, minimal worker response construction, shell/scheduler minimal-worker dispatch, stream lookup/close, stream accumulation state transitions/copy lengths, and the DoQ length-prefix byte widening helper to machine-integer-friendly code. The C-linked shell bundle now uses `DNS.Worker.Minimal` and no longer extracts the full list-backed worker/zone response path. KaRaMeL still reports warning-15 diagnostics because significant parts of the protocol model use GC-backed lists or specification-oriented definitions that are not Low*. Treat extraction/compile/link checks as generated-artifact smoke tests, not yet as proof that the output is a production-linked server.
+Use the [build instructions](../README.md#build-and-test) to reproduce the Pulse release tests.
+Run `make check` in the Low* image to reproduce the previous verification and integration tests.
+The [M5 review](PULSE_MIGRATION_INVENTORY.md#m5-promotion) records the two input sets and the limits of each result.
 
 ## Status Model
 
@@ -233,10 +220,10 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     See [DR-0062](PULSE_MIGRATION_INVENTORY.md#retired-security-models) for proof coverage, C symbols, and rollback.
   - [x] Review the stable comparisons and C helpers. Limit the arithmetic helpers to parser builds.
     Run the [isolated candidate build and guarded runtime](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) without stable F* imports. See DR-0063.
-- [ ] **M5: Stable promotion.** Pass full verification, EverParse, extraction,
-  C compile/link, and all MsQuic smoke gates on a clean candidate build. Review
-  contract/TCB/warning/resource changes, update stable build pins and docs
-  together, and retain baseline rollback instructions.
+- [x] **M5 — Stable promotion.** Select the pinned Pulse toolchain and guarded ingress for the minimal runtime.
+  Retain the Low* build and seven mixed comparisons. See the [review and rollback](PULSE_MIGRATION_INVENTORY.md#m5-promotion).
+- [ ] **Runtime performance.** Profile table conversion and range checks in the [M5 measurements](PULSE_MIGRATION_INVENTORY.md#warnings-and-resource-use).
+  Preserve the ownership, input, and replay checks.
 - [ ] **Optional parser deployment.** Measure the final server binary and the available stack on each deployment target.
 
 Full concurrency, RFC completeness, and runtime-validator equivalence remain

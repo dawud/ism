@@ -1,17 +1,19 @@
 # Architecture and verification scope
 
-ISM is a DNS-over-QUIC prototype with verified F*/Low* components, not an end-to-end verified DNS server. Verification establishes the contracts actually written, under caller preconditions and the trusted interfaces in [THREAT_MODEL.md](THREAT_MODEL.md).
+ISM is a DNS-over-QUIC prototype with sequential F* and Pulse proofs.
+Each proof depends on its caller conditions and the [trusted interfaces](THREAT_MODEL.md).
+The [Low* baseline](../README.md#low-rollback-and-mixed-comparisons) remains available for comparisons.
 
 ## Current linked path
 
 ```text
 MsQuic (trusted TLS/QUIC)
   -> C receive-copy and serialized event dispatch
-  -> Low* DoQ length/body accumulation, then FIN
-  -> minimal zero-ID request validation + generated question validator
-  -> question-echo / zero-answer NOERROR, or FORMERR
-  -> Low* two-byte response framing
-  -> C single-send ownership -> MsQuic -> completion cleanup
+  -> Pulse guarded DoQ length/body accumulation and FIN
+  -> minimal zero-ID request validation and the generated EverParse question validator
+  -> Pulse question echo, empty NOERROR, or FORMERR
+  -> Pulse two-byte response framing and send reservation
+  -> C adapter -> MsQuic -> C callback -> Pulse completion cleanup
 ```
 
 Protocol errors (short framing, premature FIN, excess bytes, nonzero DNS ID) are distinct from malformed DNS questions. The connection runtime closes the owning connection on fatal DoQ errors. The minimal responder does not perform authoritative lookup or recursive resolution.
@@ -30,9 +32,12 @@ The general serializer rejects inconsistent lengths and unsupported embedded-nam
 
 ## Ownership and concurrency
 
-Low* proves sequential buffer-access bounds, liveness, disjointness obligations, and specified mutation/semantic results. Stream close swaps active and available slots; allocation initializes the next available slot and preserves other active contexts under explicit ownership preconditions.
+Pulse tracks exclusive ownership of buffers, contexts, and send state across sequential calls.
+Stream close swaps active and available slots. Allocation preserves the other active contexts.
+The shell and its C adapters must preserve the correspondence between live objects and the Pulse representation.
 
-Only the stable cache imports `Steel.Memory`. This interface defines `vprop = unit`. It supplies no exclusive capability, lock, race-freedom proof, or concurrent resource invariant. Callers must serialize access to each connection, stream table, cache, queue, and shared send buffer. The C scaffold is not a production multi-threaded scheduler.
+Only the Low* cache imports `Steel.Memory`, where `vprop` is unit. The Pulse cache proof requires exclusive access.
+Callers must serialize access to each connection, stream table, cache, queue, and shared send buffer.
 
 TLS authenticity, certificates, transport flow control, and cryptography are delegated to MsQuic and its TLS provider. Logging, constant-time cache access, jitter, automatic padding policy, PQC, global CPU/memory budgets, and CompCert integration are not implemented/proved mitigations here.
 

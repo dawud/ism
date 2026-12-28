@@ -53,8 +53,12 @@ pulse-guarded-ingress-integration-check: extract pulse-ingress-artifacts-check p
 	$(MAKE) -o extract pulse-integration-check PULSE_TABLE_ENABLED=1 PULSE_RESPONSE_ENABLED=1 PULSE_SEND_ENABLED=1 PULSE_WORKER_ENABLED=1 PULSE_INGRESS_ENABLED=1 PULSE_GUARDED_INGRESS_ENABLED=1
 	$(MAKE) pulse-guarded-ingress-runtime-check
 
+ifeq ($(ISM_BACKEND),pulse)
+pulse-guarded-ingress-runtime-check: pulse-worker-runtime-check
+else
 pulse-guarded-ingress-runtime-check: pulse-ingress-artifacts-check pulse-send-artifacts-check
 	$(MAKE) pulse-worker-runtime-check PULSE_INGRESS_ENABLED=1 PULSE_GUARDED_INGRESS_ENABLED=1
+endif
 
 pulse-ingress-artifacts-check:
 	python3 migration/check_ingress_artifacts.py check --directory $(CANDIDATE_INGRESS_C_DIR) --cc '$(CC)'

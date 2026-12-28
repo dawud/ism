@@ -5,7 +5,7 @@
 The standalone archive contains the extracted Pulse minimal worker and a neutral C adapter.
 The standalone gate does not select a runtime implementation.
 The separate fifth lane selects this ABI through [the worker runtime adapter](PULSE_WORKER_INTEGRATION.md).
-Stable defaults and toolchain pins remain unchanged.
+The [default runtime](PULSE_MIGRATION_INVENTORY.md#m5-promotion) selects this ABI with guarded ingress.
 
 The question selector handles the existing zero-ID, uncompressed question-only subset.
 It returns exact question-echo NOERROR bytes, FORMERR bytes, or no response.
@@ -143,14 +143,14 @@ The focused target is `make candidate-worker-c-smoke`.
 It requires worker proofs, strict extraction, direct C tests, and neutral ABI tests.
 KaRaMeL uses `-fparentheses` to satisfy strict C warnings without warning suppression.
 
-Run `make pulse-worker-everparse-check` in the pinned stable image.
+Run `make pulse-worker-everparse-check` in the pinned Low* image.
 Use the same checkout and candidate lane.
 This gate requires stable extraction, which includes verification and separate EverParse generation.
 Only the candidate archive and neutral headers cross the compiler boundary.
 No candidate generated header, checked module, or KaRaMeL input enters the stable build.
 
 The worker manifest records source and product hashes, candidate pins, and the C target.
-It includes the bridge, schema, stable container recipe, shell adapter, and runtime tests as source inputs.
+It includes the bridge, schema, three container recipes, shell adapter, and runtime tests as source inputs.
 Archive checks reject unexpected members, dependencies, and exports.
 The bridge check requires the actual generated wrapper symbol.
 The archive contains generated objects for headers, questions, and dispatch, plus the neutral adapter.
@@ -166,4 +166,4 @@ Header tests additionally check nonzero IDs, exact header masks, and zero valida
 Dispatch tests cover each mode byte across all six phases, every parser code, duplicate IDs, and invalid descriptors.
 
 The fifth lane tests runtime selection and response handoff.
-Asynchronous lifetime proofs, remaining imperative ports, and stable promotion remain separate work.
+End-to-end asynchronous lifetime proofs remain open.

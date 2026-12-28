@@ -235,9 +235,89 @@ class IsolatedCandidateTests(unittest.TestCase):
                 isolated_candidate.check_coverage(candidates, obj)
 
 
+def make_environment():
+    env = os.environ.copy()
+    for key in ("ISM_BACKEND", "BUILD_LANE", "CANDIDATE_LANE", "MAKEFLAGS", "MAKEOVERRIDES",
+                "MFLAGS", "GNUMAKEFLAGS"):
+        env.pop(key, None)
+    return env
+
+
+class PromotionTests(unittest.TestCase):
+    def make(self, *args, success=True):
+        result = subprocess.run(["make", "-n", *args], cwd=ROOT, env=make_environment(),
+                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.assertEqual(result.returncode == 0, success, result.stdout)
+        return result.stdout
+
+    def test_default_verifies_the_entire_pulse_inventory(self):
+        commands = self.make("verify")
+        declared = commands.split("--candidate ", 1)[1].split(" \\", 1)[0].split()
+        actual = [source for line in commands.splitlines() if line.startswith("for f in ")
+                  for source in line.split("; do")[0].split()[3:]]
+        self.assertCountEqual(actual, declared)
+        self.assertEqual(len(set(actual)), 65)
+        self.assertIn("migration/DNS.Migration.PulseSend.fsti", actual)
+        self.assertIn("obj/pulse-v2026.09.13/", commands)
+        self.assertIn("check_toolchain.py", commands)
+        for option in ("--lax", "--codegen", "--admit_smt_queries"):
+            self.assertNotIn(option, commands)
+
+    def test_default_build_requires_guarded_ingress_and_all_smokes(self):
+        commands = self.make("check", "PULSE_GUARDED_INGRESS_ENABLED=0", "PULSE_INGRESS_ENABLED=0")
+        for forbidden in ("DNS_ShellBoundary.c", "legacy_shell_oracle.c", "link_krml_compat_stubs.c",
+                          "/opt/karamel/", "rustc", "parser_support.c"):
+            self.assertNotIn(forbidden, commands)
+        for required in ("--warn_error +250", "/bin/krml", "generated/pulse-v2026.09.13/everparse/",
+                         "ism_pulse_worker_everparse.c", "-DISM_USE_PULSE_GUARDED_INGRESS=1",
+                         "-DISM_USE_PULSE_WORKER=1", "-fsyntax-only shell/msquic_runtime.c"):
+            self.assertIn(required, commands)
+        for name in ("stream", "table", "response", "send", "worker", "ingress"):
+            recorded = commands.index(f"check_{name}_artifacts.py record")
+            checked = commands.index(f"check_{name}_artifacts.py check")
+            self.assertLess(recorded, checked)
+            self.assertLess(checked, commands.index("check_worker_artifacts.py bridge"))
+        inspected = commands.index("check_runtime_independence.py --ingress")
+        for test in ("link", "send-runtime", "worker-runtime", "ingress-runtime",
+                     "guarded-ingress-runtime", "connection", "stream"):
+            self.assertGreater(commands.index(f"\ndist/pulse-v2026.09.13/runtime/{test}-smoke"), inspected)
+        for test in ("link", "lifecycle", "listener"):
+            self.assertIn(f"\ndist/pulse-v2026.09.13/msquic-runtime-{test}-smoke", commands)
+
+    def test_direct_manifest_checks_do_not_rebuild_products(self):
+        commands = self.make("pulse-worker-artifacts-check")
+        self.assertIn("check_worker_artifacts.py check", commands)
+        self.assertNotIn(" record ", commands)
+        self.assertNotIn("fstar.exe", commands)
+
+    def test_fallback_is_explicit_and_separate(self):
+        baseline = self.make("check", "ISM_BACKEND=lowstar")
+        self.assertIn("dist/DNS_Protocol.c", baseline)
+        self.assertIn("check_retired_security.py --binary", baseline)
+        self.assertNotIn("obj/pulse-", baseline)
+        self.assertNotIn("ISM_USE_PULSE", baseline)
+        self.assertIn("ISM_BACKEND", self.make("verify", "ISM_BACKEND=unknown", success=False))
+        self.assertIn("Low* baseline", self.make("verify", "BUILD_LANE=stable", success=False))
+        self.assertIn("ISM_BACKEND=pulse", self.make("verify", "ISM_BACKEND=lowstar",
+                                                   "BUILD_LANE=pulse-v2026.09.13", success=False))
+        for target in ("pulse-integration-check", "pulse-guarded-ingress-integration-check",
+                       "pulse-parser-everparse-check", "pulse-worker-everparse-check"):
+            self.assertIn("ISM_BACKEND=lowstar", self.make(target, success=False))
+
+    def test_build_context_and_image_selection(self):
+        self.assertEqual((ROOT / ".containerignore").read_text(), (ROOT / ".dockerignore").read_text())
+        for suffix, backend in (("", "pulse"), (".candidate", "pulse"), (".lowstar", "lowstar")):
+            recipe = (ROOT / ("Containerfile" + suffix)).read_text()
+            self.assertIn("ENV ISM_BACKEND=" + backend, recipe)
+        workflow = (ROOT / ".github/workflows/verify.yml").read_text()
+        self.assertIn(":lowstar make check", workflow)
+        self.assertIn(":latest make -j2 check", workflow)
+
+
 class MakeTests(unittest.TestCase):
     def dry_run(self, target, *args):
-        return subprocess.check_output(["make", "-n", target, *args], cwd=ROOT, text=True)
+        return subprocess.check_output(["make", "-n", target, "ISM_BACKEND=lowstar", *args],
+                                       cwd=ROOT, env=make_environment(), text=True)
 
     def test_candidate_artifacts_are_isolated_and_no_rust(self):
         commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")
@@ -895,9 +975,9 @@ class MakeTests(unittest.TestCase):
             compiler.chmod(0o755)
             calls = root / "calls"
             result = subprocess.run(
-                ["make", "verify", f"FSTAR_HOME={root}", f"OBJ_DIR={root}/obj",
+                ["make", "verify", "ISM_BACKEND=lowstar", f"FSTAR_HOME={root}", f"OBJ_DIR={root}/obj",
                  "FSTAR_OPTS=", "ALL_FST_FILES=ok.fst fail.fst never.fst"],
-                cwd=ROOT, env=dict(os.environ, ISM_TEST_CALLS=str(calls)),
+                cwd=ROOT, env=dict(make_environment(), ISM_TEST_CALLS=str(calls)),
                 text=True, capture_output=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertEqual(calls.read_text().splitlines(), ["ok.fst", "fail.fst"])
@@ -1427,6 +1507,7 @@ class WorkerHandoffTests(unittest.TestCase):
     def test_changed_worker_bridge_schema_or_archive_fails(self):
         for name in ("migration/c/ism_pulse_worker_everparse.c", "everparse/DNSProtocol.3d",
                      "migration/c/ism_pulse_worker_validator.h", "Containerfile",
+                     "Containerfile.lowstar", "Containerfile.candidate",
                      "shell/pulse_worker_adapter.c", "shell/ism_shell.c",
                      "migration/c/legacy_shell_oracle.c"):
             path = self.root / name

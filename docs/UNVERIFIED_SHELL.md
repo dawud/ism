@@ -1,13 +1,11 @@
 # Unverified Shell Boundary
 
-## Pulse C integration update (2026-09-22)
+## Pulse C integration
 
-The explicit M3 `pulse-integration-check` lane selects the real extracted Pulse
-stream implementation for both shell data entry points and FIN, through two
-reviewed but unverified C marshalers. Ordinary builds still use Low*. Public
-shell types and phase result codes do not change; table, worker, response,
-reset and completion paths remain stable. See [PULSE_C_ABI.md](PULSE_C_ABI.md)
-for the neutral ABI, artifact isolation, ownership and rollback rules.
+The default build uses [guarded ingress](PULSE_GUARDED_INGRESS_INTEGRATION.md) and [the minimal worker](PULSE_WORKER_INTEGRATION.md).
+The C shell selects the adapter for each operation and owns the callback records.
+The sender retains the original receipt until completion or drop. See the [send requirements](PULSE_SEND_INTEGRATION.md).
+The Low* image retains the earlier generated shell types for comparison. Rebuild all shell objects when you switch toolchains.
 
 Pulse input is fully owned, separate from message/context storage, and returned
 unchanged; a read-only shared borrow is not sufficient. The runtime copies
@@ -68,7 +66,7 @@ The shell owns:
   delivery, recovery, congestion control, and flow-control behavior.
 - Thread creation, worker scheduling, timers, signal handling, and process
   lifecycle.
-- Allocation and release of host-side buffers before they are handed to Low*.
+- Allocation and release of host buffers for calls to the verified core.
 - FFI glue between generated C, MsQuic as the preferred maintained QUIC/TLS
   stack, and the OS.
 
@@ -277,11 +275,8 @@ when. It must maintain the logical ownership expected by the verified model:
   or reset events before dispatching them to the adapter/scaffold. Derived ready
   responses from completed ingress are serviced synchronously by the dispatcher
   rather than re-enqueued.
-- Keep `shell/msquic_runtime.c` as the real-MsQuic stream callback seam. The
-  default build covers dependency-free receive/send-completion translation
-  helpers; defining `ISM_ENABLE_MSQUIC=1` compiles the wrapper that consumes
-  upstream `QUIC_STREAM_EVENT` receive, send-completion, and reset/shutdown
-  shapes.
+- The default build compiles `shell/msquic_runtime.c` with `ISM_ENABLE_MSQUIC=1`.
+  It handles the receive, send completion, reset, and shutdown events from MsQuic.
 - Keep `shell/msquic_connection_runtime.c` as the real-MsQuic connection
   callback seam. It accepts listener `NEW_CONNECTION` events, installs the
   connection callback, applies the selected configuration, maps
@@ -289,9 +284,8 @@ when. It must maintain the logical ownership expected by the verified model:
   MsQuic stream ID, and installs the stream callback over the existing
   receive/send-completion/reset path. It closes the MsQuic stream handle when
   the stream shutdown callback completes.
-- The stable container installs a pinned upstream `msquic.h` header and MsQuic
-  shared library; the CI `msquic-runtime-compile-smoke` gate syntax-checks
-  the stream and connection callback API shapes,
+- The Pulse and Low* images include the pinned upstream `msquic.h` header and MsQuic shared library.
+  The `msquic-runtime-compile-smoke` test checks the stream and connection callback API types.
   `msquic-runtime-connection-smoke` links/runs a fake-API behavior check for
   listener new-connection handling, peer-started stream slot mapping, stream
   callback installation, shutdown cleanup, and rejected-stream closure,
@@ -388,7 +382,7 @@ The unverified shell must stay small and auditable.
 - Run `make msquic-runtime-compile-smoke` after MsQuic runtime callback changes
   to syntax-check the `QUIC_STREAM_EVENT`, `QUIC_CONNECTION_EVENT`, and
   `QUIC_LISTENER_EVENT` wrappers against the pinned upstream `msquic.h` header
-  installed in the stable container. Override
+  in both runtime images. Override
   `MSQUIC_CFLAGS` only for non-container MsQuic header locations.
 - Run `make msquic-runtime-connection-smoke` after listener, connection, or
   peer-stream callback behavior changes to link and run the fake-API behavior

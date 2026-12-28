@@ -3,8 +3,7 @@
 `make pulse-response-integration-check` adds Pulse response framing to the
 existing ingress/FIN and table lifecycle selections. It compiles the actual
 shell with `ISM_USE_PULSE_RESPONSE=1`, checks the selected symbols, and runs the
-same C and MsQuic gates on that shell object. Default stable, M3 ingress-only,
-and M4 table-enabled lanes remain unchanged. See DR-0024.
+same C and MsQuic gates on that shell object. The Low* baseline and the first two mixed builds retain Low* framing. See DR-0024.
 
 This replaces only synchronous length-prefix/payload copying. DNS response
 construction, the stable send-descriptor handoff, runtime submission, FIN flags,
@@ -110,10 +109,8 @@ is not linked into the differential, callback or live-loopback binaries, which
 retain the real stable descriptor implementation. It is regression evidence,
 not an assumed production implementation or proof of asynchronous ownership.
 
-Rollback is selecting the ordinary stable targets, `pulse-integration-check`,
-or `pulse-table-integration-check` without the response flag. Stable pins and
-the public generated shell/response ABI remain unchanged. M4 descriptor/
-completion and other imperative ports, and M5 toolchain promotion, remain open.
+Run `make check` in the Low* image for rollback.
+The first two mixed builds retain Low* framing. The [default runtime](PULSE_MIGRATION_INVENTORY.md#m5-promotion) selects Pulse framing and send ownership.
 
 ## Synchronous descriptor preparation in the worker lane
 

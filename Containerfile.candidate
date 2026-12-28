@@ -25,6 +25,7 @@ RUN chmod -R a+rX /opt/fstar/fstar
 ENV FSTAR_HOME=/opt/fstar/fstar
 ENV PATH="${FSTAR_HOME}/bin:${PATH}"
 ENV BUILD_LANE=candidate-v2026.09.13
+ENV ISM_BACKEND=pulse
 
 RUN groupadd --gid ${GROUP_ID} ${USER_NAME} \
     && useradd --uid ${USER_ID} --gid ${GROUP_ID} --create-home --shell /bin/bash ${USER_NAME} \

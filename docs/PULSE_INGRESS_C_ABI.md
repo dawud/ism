@@ -117,7 +117,7 @@ make candidate-ingress-c-smoke
 make candidate-check
 ```
 
-Run this command in the pinned stable image on the same checkout:
+Run this command in the pinned Low* image on the same checkout.
 
 ```bash
 make pulse-ingress-differential-check
@@ -125,5 +125,4 @@ make pulse-ingress-differential-check
 
 Candidate files use `dist/<candidate-lane>/pulse-ingress/`.
 Stable comparison files use `dist/pulse-ingress-differential-v2026.09.13/`.
-The toolchain pins remain unchanged.
-The [M4 review](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) selects guarded ingress with the minimal worker. M5 covers stable promotion.
+The [default runtime](PULSE_MIGRATION_INVENTORY.md#m5-promotion) selects this ABI with the pending send guard.

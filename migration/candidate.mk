@@ -1,6 +1,4 @@
-include migration/toolchain.lock
-
-CANDIDATE_LANE = candidate-$(FSTAR_VERSION)
+CANDIDATE_LANE ?= candidate-$(FSTAR_VERSION)
 CANDIDATE_OBJ_DIR = obj/$(CANDIDATE_LANE)
 CANDIDATE_DIST_DIR = dist/$(CANDIDATE_LANE)
 CANDIDATE_C_DIR = $(CANDIDATE_DIST_DIR)/pulse-c
@@ -719,6 +717,10 @@ endif
 	  SHELL_INGRESS_CFLAGS='$(PULSE_SHELL_FLAGS)' \
 	  SHELL_INGRESS_OBJECTS='$(PULSE_SHELL_OBJECTS)'
 
+ifeq ($(ISM_BACKEND),pulse)
+override PULSE_INGRESS_ENABLED = 1
+override PULSE_GUARDED_INGRESS_ENABLED = 1
+endif
 include migration/runtime.mk
 include migration/ingress.mk
 

@@ -1,10 +1,8 @@
 # Mixed Pulse/Low* stream C boundary (M3)
 
-M3 replaces stream ingress and FIN in an explicit integration lane, not the
-default build. The existing shell API, context/table layout, worker, response,
-reset and completion paths remain unchanged. `make pulse-integration-check`
-selects Pulse for both shell data entry points and FIN; ordinary stable targets
-remain Low*. See [DR-0020](DECISIONS.md#dr-0020-integrate-the-pulse-stream-port-through-a-versioned-c-only-boundary).
+The M3 comparison selects the Pulse stream implementation for both shell data entry points and FIN.
+The Low* image supplies the remaining operations. See [DR-0020](DECISIONS.md#dr-0020-integrate-the-pulse-stream-port-through-a-versioned-c-only-boundary).
+[The default runtime](PULSE_MIGRATION_INVENTORY.md#m5-promotion) uses the combined ingress archive.
 
 M4 adds a separate `pulse-table-integration-check` lane that also selects table
 lifecycle through [PULSE_TABLE_C_ABI.md](PULSE_TABLE_C_ABI.md). The stream-only
@@ -138,12 +136,6 @@ branch-protection configuration are distinct from locally executed evidence.
 
 ## Reproduce and roll back
 
-Follow the two-container commands in [README.md](../README.md): first
-`candidate-check` in the candidate image, then `pulse-integration-check` in the
-stable image, on the same checkout. Rebuild the candidate archive if its manifest
-rejects changed sources. Artifact directories are separate from stable output.
-
-Rollback means using the ordinary stable targets, without `ISM_USE_PULSE_STREAM`
-or `SHELL_INGRESS_*` overrides; the default implementation and pins never changed.
-See the [M4 review](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) for the selected runtime.
-M5 covers stable promotion. Rust remains separate.
+Use the [two comparison images](../README.md#low-rollback-and-mixed-comparisons) on the same checkout.
+Run `make candidate-check` in the candidate image. Then run `make pulse-integration-check` in the Low* image.
+Rebuild the archives if the manifest rejects a source change. Use `make check` in the Low* image for rollback.

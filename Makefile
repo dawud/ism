@@ -6,9 +6,31 @@ INCLUDE_DIR = $(FSTAR_HOME)/ulib/.cache
 # Project Directories
 SRC_DIRS    = src/protocol src/security src/transport src/logic src/concurrency spec
 MIGRATION_DIR = migration
-# The stable layout is unchanged. Candidate/latest jobs must never share its
-# checked files, .krml files, generated parsers, or C output.
+# Keep Pulse, Low*, and exploratory builds in separate directories.
+include migration/toolchain.lock
+ISM_BACKEND ?= pulse
+ifeq ($(ISM_BACKEND),pulse)
+BUILD_LANE ?= pulse-$(FSTAR_VERSION)
+CANDIDATE_LANE = $(BUILD_LANE)
+ifeq ($(strip $(BUILD_LANE)),)
+$(error Pulse requires a separate build directory)
+endif
+ifneq ($(filter stable,$(BUILD_LANE)),)
+$(error The stable directory belongs to the Low* baseline)
+endif
+LOWSTAR_ONLY = pulse-integration-check pulse-%-integration-check pulse-ingress-differential-check \
+               pulse-worker-everparse-check pulse-ingress-runtime-check parser-oracle-extract pulse-parser-%
+ifneq ($(filter $(LOWSTAR_ONLY),$(MAKECMDGOALS)),)
+$(error Use the Low* image with ISM_BACKEND=lowstar for these comparison targets)
+endif
+else ifeq ($(ISM_BACKEND),lowstar)
 BUILD_LANE ?= stable
+ifeq ($(BUILD_LANE),pulse-$(FSTAR_VERSION))
+$(error The Pulse directory requires ISM_BACKEND=pulse)
+endif
+else
+$(error ISM_BACKEND must be pulse or lowstar)
+endif
 LANE_SUFFIX = $(if $(filter stable,$(BUILD_LANE)),,/$(BUILD_LANE))
 OBJ_DIR     = obj$(LANE_SUFFIX)
 DIST_DIR    = dist$(LANE_SUFFIX)
@@ -97,8 +119,8 @@ C_SMOKE_CFLAGS = -std=c11 -D_DEFAULT_SOURCE -D_BSD_SOURCE \
                  -I $(EVERPARSE_HOME)/src/3d/prelude/buffer
 C_COMPILE_SMOKE_CFLAGS = $(C_SMOKE_CFLAGS) -fsyntax-only
 C_COMPILE_SMOKE_SOURCES = $(DIST_DIR)/DNS_Protocol.c \
-                          $(wildcard $(DIST_DIR)/DNS_ShellBoundary.c) \
-                          $(wildcard $(DIST_DIR)/DNS_ShellResponseBoundary.c) \
+                          $(DIST_DIR)/DNS_ShellBoundary.c \
+                          $(DIST_DIR)/DNS_ShellResponseBoundary.c \
                           $(EVERPARSE_OUT_DIR)/DNSProtocol.c \
                           $(EVERPARSE_OUT_DIR)/DNSProtocolWrapper.c \
                           shell/everparse_error.c
@@ -177,6 +199,10 @@ EVERPARSE_3D_FILES = $(wildcard $(EVERPARSE_SRC_DIR)/*.3d)
 
 all: extract
 
+ifeq ($(ISM_BACKEND),pulse)
+verify: migration-inventory-check candidate-verify
+extract: verify everparse-verify candidate-products
+else
 # 2. Verification Stage
 # Current F*'s fly_deps accepts one root per invocation. Keep all roots (including
 # local interfaces and tests), stop at the first failure, and cache dependencies.
@@ -186,6 +212,8 @@ verify:
 	@for f in $(ALL_FST_FILES); do \
 		$(FSTAR_HOME)/bin/fstar.exe $(FSTAR_OPTS) $$f || exit $$?; \
 	done
+
+endif
 
 verify-pulse-pilot:
 	@mkdir -p $(PULSE_PILOT_OBJ_DIR)
@@ -273,6 +301,7 @@ pulse-rust-smoke: assess-pulse-pilot-rust
 	$(PULSE_RUST_FFI_SMOKE_BIN)
 	@echo "Pulse value-state Rust FFI wrapper compiled, linked, and ran successfully."
 
+ifeq ($(ISM_BACKEND),lowstar)
 # 3. Extraction Stage
 extract: everparse-verify verify
 	@echo "Extracting to C in $(DIST_DIR)..."
@@ -314,6 +343,8 @@ msquic-runtime-compile-smoke: extract
 	  shell/msquic_runtime.c \
 	  shell/msquic_connection_runtime.c
 
+endif
+
 msquic-runtime-link-smoke: extract
 	@echo "Linking real MsQuic runtime library smoke binary..."
 	$(CC) -std=c11 $(MSQUIC_CFLAGS) \
@@ -338,6 +369,7 @@ msquic-runtime-listener-smoke: extract
 	  -o $(MSQUIC_LISTENER_SMOKE)
 	$(MSQUIC_LISTENER_SMOKE)
 
+ifeq ($(ISM_BACKEND),lowstar)
 msquic-runtime-connection-smoke: extract
 	@echo "Linking real MsQuic connection callback smoke binary..."
 	KRML_INCLUDEDIR="$$($(KRML_HOME)/krml -locate-include)"; \
@@ -380,6 +412,8 @@ msquic-runtime-stream-smoke: extract
 	python3 migration/check_retired_security.py --binary $(MSQUIC_STREAM_SMOKE) && \
 	$(MSQUIC_STREAM_SMOKE) $(MSQUIC_STREAM_CERT) $(MSQUIC_STREAM_KEY)
 
+endif
+
 # 4. EverParse generation scaffold
 everparse-generate:
 	@mkdir -p $(EVERPARSE_OUT_DIR)
@@ -404,5 +438,9 @@ everparse-verify: everparse-generate
 clean:
 	rm -rf $(OBJ_DIR) $(DIST_DIR) $(GENERATED_DIR) .depend
 
-# Explicit, pinned promotion candidate; no Rust dependency or tolerated failure.
 include migration/candidate.mk
+
+.PHONY: check
+check: verify everparse-verify extract c-compile-smoke c-link-smoke \
+       msquic-runtime-compile-smoke msquic-runtime-link-smoke msquic-runtime-lifecycle-smoke \
+       msquic-runtime-listener-smoke msquic-runtime-connection-smoke msquic-runtime-stream-smoke

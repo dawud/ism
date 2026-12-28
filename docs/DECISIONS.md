@@ -412,9 +412,8 @@ parser checks and C/runtime gates. No admissions are introduced by this decision
 
 ## DR-0017: Migrate to Pulse with C Extraction Before Updating the Stable Toolchain
 
-**Status:** Accepted (2026-09-18); M1 implemented in DR-0018, M2 in DR-0019,
-M3 in DR-0020; M4 started in DR-0021, M5 planned;
-stable pins unchanged.
+**Status** — Accepted on 2026-09-18. DR-0018 through DR-0063 cover M1 through M4.
+DR-0064 promotes the selected Pulse runtime in M5.
 
 **Context:** The existing migration pilots verify on the evaluated F*
 `v2026.09.13`, but are not replacements for the actual Low* boundaries. Their
@@ -1800,3 +1799,22 @@ The shell dispatcher has a standalone C test. The server still calls separate op
 EverParse retains its separate compiler, validator, and adapter test.
 The C adapters and the caller obligations for authentication, exclusive access, and send notifications remain trusted.
 Keep the stable pins and defaults until M5. Revision `d05154d` restores the previous build and comparison targets.
+
+## DR-0064 Promote Pulse for the minimal runtime
+
+Accepted on 2026-12-28 for the existing sequential contracts. This completes M5 from DR-0017.
+
+Use F* `v2026.09.13`, the bundled KaRaMeL compiler, and Z3 `4.13.3` from the [lock](../migration/toolchain.lock).
+Use the separately pinned EverParse generator and MsQuic from [the Low* image](../Containerfile.lowstar).
+Select guarded ingress, table operations, response framing, send ownership, and the minimal worker for the default C and MsQuic tests.
+Keep the shell dispatcher test separate. Keep the full worker, cache, and optional full parser outside this runtime.
+
+Require the Pulse build, the isolated proofs, the Low* baseline, and all seven mixed comparisons in CI.
+Keep the previous toolchain and its output directories available for [rollback](PULSE_MIGRATION_INVENTORY.md#m5-promotion).
+Use separate output directories for the compiler bundles. Rebuild all shell objects when you switch implementations.
+Keep the latest-release and Rust experiments independent.
+
+The [review](PULSE_MIGRATION_INVENTORY.md#m5-promotion) found higher CPU costs and larger event and connection records.
+Accept those costs for the prototype. Measure the deployment workload before selecting a production configuration.
+The [trusted boundary](THREAT_MODEL.md) includes the C adapters, callback order, and validator decisions.
+The tests establish no end-to-end equivalence or concurrency guarantee.

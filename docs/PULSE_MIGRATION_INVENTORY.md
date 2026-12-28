@@ -1,5 +1,9 @@
 # Pulse migration contract and ABI inventory
 
+[M5](#m5-promotion) selects Pulse as the default. The inventory keeps its original column names and the historical results for each milestone.
+“Stable” identifies the Low* baseline. “Candidate” identifies the Pulse inputs, including the default build.
+Earlier statements about outstanding milestones and previous defaults apply to the revisions under review.
+
 The M1 review used `b51de95` on 2026-09-19. The table tracks current files and build coverage.
 The inventory records the [empty interfaces](#empty-interfaces-and-rollback) and [security models](#retired-security-models) with their rollback revisions.
 M2–M4 must preserve the written contracts. See [DR-0017](DECISIONS.md#dr-0017-migrate-to-pulse-with-c-extraction-before-updating-the-stable-toolchain)
@@ -9,14 +13,16 @@ and the [trusted inventory](THREAT_MODEL.md).
 `src/`, `spec/`, and `migration/` appears exactly once below, and that its gate
 agrees with the Makefile's stable and candidate verification/extraction roots.
 It also records candidate verification and extraction for shared stable modules.
-The report in `dist/candidate-v2026.09.13/inventory.json` lists local callers and direct and transitive dependencies on LowStar, HyperStack, and Steel.
+The default build writes the report to `dist/pulse-v2026.09.13/inventory.json`. The standalone image uses `dist/candidate-v2026.09.13/inventory.json`.
+Both reports list callers and direct and transitive dependencies on LowStar, HyperStack, and Steel.
 The scanner selects the longest matching local module name and includes its interface and implementation.
 For example, a reference to `DNS.Worker.FullModel` alone creates no dependency on `DNS.Worker`.
 The scanner counts unused imports and cannot resolve names like the F* compiler.
 Generated C and external callers need a separate ABI review.
 The inventory test fails if a new file or build root lacks a matching row.
 
-The Gate column lists each build that verifies the file. The stable build uses `verify`. The candidate uses `candidate-verify`.
+The Gate column names the original verification sets. `verify` denotes Low* inputs and `candidate-verify` denotes Pulse inputs.
+The default `make verify` selects the latter set.
 The suffix `+extract` identifies extraction inputs for that build. Extraction alone does not establish that the linker includes a symbol.
 The separate EverParse build uses `everparse-verify`. The inventory rejects an unlisted candidate dependency or a reference to a legacy API.
 
@@ -143,7 +149,7 @@ external seams require explicit review as each replacement is integrated:
 - [x] Review security callers, generated headers, and compatibility symbols.
 - [x] Remove the three empty interfaces and their imports. Preserve the context and the cache permission.
 - [x] Retire the unused security models and their two abstract interfaces. Compare the proof coverage and C symbols.
-- [ ] Demonstrate a complete candidate build for the selected runtime.
+- [x] Demonstrate a complete candidate build for the selected runtime.
   Preserve all required contracts and regression tests.
 
 See the [M4 inventory review](#m4-inventory-review) for the evidence and limits of each review.
@@ -155,8 +161,8 @@ compiler commit, bundled KaRaMeL commit, and bundled Z3 versions. The candidate
 gate selects the bundled Z3 4.13.3 explicitly, validates tool identities, and
 records C compiler/target and OS versions in `toolchain.json`. The baseline
 EverParse v2026.03.21 archive and checksum are recorded separately; it continues
-to run with its own compiler. Its generated C is linked into the mixed integration
-gate, not the standalone candidate stream/value smoke tests.
+to run with its own compiler. The default runtime and mixed comparisons link the generated validator.
+The standalone Pulse tests use a separate validator interface.
 
 The base image and OS packages are not digest/version locked; this is a
 reproducible **proof-tool selection**, not a fully reproducible binary supply
@@ -164,11 +170,11 @@ chain.
 
 The candidate job verifies shared models, Pulse implementations, proof clients, and both original pilots.
 It builds C for streams, ingress, tables, responses, sends, minimal workers, the scheduler, the parser, and the value pilot.
-The stable CI job runs the [isolated candidate build](#isolated-candidate-and-runtime) before the mixed comparisons.
+The release job runs the [isolated candidate build](#isolated-candidate-and-runtime) before the mixed comparisons.
 It tests the independent guarded runtime with the stable compiler paths set to `/missing`.
 It also tests the standalone worker with the actual EverParse bridge.
 Send C tests also cover allocation failure and cleanup.
-The stable CI job runs seven opt-in gates:
+The Low* image runs seven mixed comparisons.
 
 - `pulse-integration-check` selects ingress and FIN.
 - `pulse-table-integration-check` also selects shell table operations.
@@ -182,9 +188,9 @@ DR-0042 adds checked extraction and standalone C tests for guarded ingress durin
 
 The integration paths share C archives. The parser comparisons and optional server also use candidate C objects.
 The two toolchains keep their F* proof files and KaRaMeL intermediate files separate.
-The default and older lanes retain their previous selection.
+The default Pulse build uses the guarded runtime without the Low* comparison objects.
 All C adapters remain trusted.
-Rust experiments remain separate. M5 covers the stable toolchain and default build.
+Rust experiments remain separate.
 
 The worker gate also requires `pulse-worker-runtime-check` under DR-0037.
 That build uses independent shell records and links no legacy shell, protocol, security, or compatibility objects.
@@ -1767,7 +1773,7 @@ The compiler and linker still determine which code runs.
 ### Isolated candidate and runtime
 
 DR-0063 selects guarded ingress with the minimal question and FORMERR worker for M4.
-The default build still uses the stable compiler. M5 covers promotion.
+The M4 review used the Low* compiler by default. [M5](#m5-promotion) promotes Pulse.
 
 1. Run `make candidate-isolated-check` in the candidate image.
 2. In the same checkout, run `make FSTAR_HOME=/missing KRML_HOME=/missing pulse-guarded-ingress-runtime-check` in the stable image.
@@ -1824,7 +1830,7 @@ None contained the parser arithmetic helpers.
 Stable F* still reported warning 250 for `mgcmalloc_of_list_partial`, `filter_map`, and `index`.
 The stable C compiler still reported the `KRML_CHECK_SIZE` redefinition.
 The candidate parser still had nine recursion warnings, 175 warnings about types and operations outside Low*, and three Boolean rewrites.
-These counts match the previous candidate build. The M5 review must cover the remaining warnings and resource limits.
+These counts match the previous candidate build. The [M5 review](#m5-promotion) covers warnings and resource limits.
 
 ### Shell and parser buffers
 
@@ -1990,7 +1996,7 @@ To reproduce the earlier interfaces, use the following procedure.
 1. Run `git worktree add --detach ../ism-before-security-retirement 3e6b5f3` from the repository root.
 2. Enter that worktree.
 3. Run `make migration-inventory-check`.
-4. Run `make verify extract c-compile-smoke c-link-smoke` in the [stable container](../README.md#using-podmandocker-recommended).
+4. Run `make verify extract c-compile-smoke c-link-smoke` in the [Low* image](../README.md#low-rollback-and-mixed-comparisons).
 5. Compare `dist/Makefile.include` and the output of `nm -a dist/c-link-smoke` between builds.
 
 Keep each build's headers, proof cache, generated C files, and binaries together.
@@ -2013,3 +2019,88 @@ The next extraction experiment needs an explicit root and a C representation for
 It also needs a storage lifetime for zone and response data, an allocation failure policy, and a stack bound.
 Keep the full worker and sequential cache outside runtime selection.
 Full worker deployment extends the current minimal responder and remains separate from preserving its existing contract.
+
+## M5 promotion
+
+On 2026-12-28, DR-0064 selected Pulse for the sequential minimal runtime on x86-64 Linux.
+The [build instructions](../README.md#build-and-test) specify the images, tool versions, and commands.
+The release image takes the compiler bundle from `Containerfile.candidate` and only EverParse and MsQuic from `Containerfile.lowstar`.
+It compares the toolchain lock, compiler and solver identities, the EverParse compiler revisions, and the three MsQuic header digests.
+The Low* recipe checks the EverParse archive, MsQuic source revision, and headers.
+The build trusts the local input images and system packages.
+
+### Contract and integration evidence
+
+The clean Pulse build passed `make check`. Its 65 proof outputs matched the inventory, including the sealed send interface.
+The isolated build verified the same 65 inputs without the Low* sources.
+The Low* build passed the same public targets with its 51 inputs.
+The [M4 table](#m4-inventory-review) accounts for all 85 inputs across both compilers and the separate EverParse adapter.
+Pulse extraction covers 24 inputs. Low* extraction covers 26.
+The generated C files and headers for all six Pulse archives matched between the clean and isolated builds after output path normalization.
+The six sets of exported symbols also matched.
+
+The release tests check both the standalone stream archive and the combined ingress archive.
+The minimal runtime links combined ingress, table, response, send, and worker archives.
+The stream implementation for separate data and FIN calls stays outside the linked runtime.
+The build checks input and product hashes before it compiles the shell.
+Object checks cover the selected adapters. Dependency and symbol checks cover the seven runtime test binaries before execution.
+The isolated archives also passed the guarded runtime tests with both Low* tool paths set to `/missing`.
+
+All 139 migration tests, the seven mixed comparisons, and the six MsQuic tests passed.
+The comparison programs passed 6,208 ingress cases and 33,110 worker comparisons.
+Both parsers agreed on 79 fixtures and all 19 validator calls.
+The live test exchanged a query and response over loopback with test credentials.
+The optional parser server also passed on the [reviewed library build](PULSE_PARSER_RESOURCES.md#library-calls-and-assumptions).
+The new Low* image used glibc `2.43-10.fc44`. The optional stack evidence applies only to the reviewed build.
+
+The [guarded ingress exception](PULSE_GUARDED_INGRESS_INTEGRATION.md#compatibility-and-failure) still applies to an inconsistent body count and empty FIN.
+Both paths reject that input. During a pending send the guard preserves the phase. The idle path stores Done.
+Pulse requires separate owned arrays and exclusive calls.
+The C adapters must preserve the mapping of live and reserved contexts, storage, and notification identities.
+The transport must report release accurately and drain old callbacks before reuse.
+See the [trusted boundary](THREAT_MODEL.md) for authentication and lifetime obligations.
+Neither the comparison tests nor the proofs establish external validator equivalence, concurrent safety, or full DNS semantics.
+
+### Warnings and resource use
+
+The clean Pulse run reported F* warning 331 for an ignored name in `DNS.QUIC.StreamModel`.
+The runtime archives treat F* extraction warning 250 and KaRaMeL warnings 2, 4, and 15 as errors.
+The separate parser still reported nine recursion warnings, 175 warnings about types and operations outside Low*, and three Boolean rewrites.
+The minimal runtime excludes the full parser and its arithmetic helpers.
+The Low* baseline still reported three extraction warnings for `mgcmalloc_of_list_partial`, `filter_map`, and `index`.
+It also reported nine KaRaMeL warnings about list types and the C macro redefinition for `KRML_CHECK_SIZE`.
+Two Low* verification conditions succeeded after query splitting in the serializer and parser tests.
+
+Run `make -f migration/measure.mk measure-runtime` in each runtime image to repeat the [local measurements](../migration/c/measure_runtime.c).
+Both builds use GCC 16.2.1 at `-O2`. The package revisions and glibc versions differ.
+The table gives sizes in bytes and median process CPU times from nine samples of one million operations each.
+
+| Measurement | Low* | Pulse |
+| --- | ---: | ---: |
+| Shell connection with four stream buffers | 262,320 | 262,408 |
+| Queue event | 32 | 72 |
+| MsQuic stream slot | 128 | 168 |
+| MsQuic connection runtime record | 48 | 48 |
+| Header, separate FIN, and reset | 47.9 ns | 321.6 ns |
+| Question, response after validation, and reset | 63.9 ns | 293.2 ns |
+
+The header case uses a 14-byte frame. The question case uses a 35-byte frame and a 128-byte response buffer.
+Pulse handles the question and FIN in one call. Low* uses separate calls.
+Both tests reuse one connection with one active stream at a time.
+The tests exclude network I/O, TLS, send submission, completion, and contention.
+Pulse used about 4.6 times the CPU time for the question case on this host.
+The result includes the C adapters. It does not isolate a compiler cost or predict server throughput.
+Profile table conversion and range checks before optimizing either implementation.
+
+The Pulse send session and its control record require two allocations of 376 and 64 bytes on this build, excluding allocator overhead.
+The send tests exercise allocation failure, teardown, and replay.
+GNU `size` reported 148,390 bytes across text, data, and BSS for the Pulse stream test and 187,760 bytes for Low*.
+Those binaries use different compiler flags and tests. Neither size bounds heap or stack use.
+
+### Rollback
+
+Build [Containerfile.lowstar](../Containerfile.lowstar) and run `make check` in that image on the same checkout.
+The image sets `ISM_BACKEND=lowstar` and uses F* `v2026.03.24` with KaRaMeL `11bb8e1ac2f720fb7144b9b768c7251526caa149`.
+The original output paths remain available. Use a fresh checkout for a clean rollback test.
+Keep all translation units on the same shell layout. Do not mix proof caches or generated headers across compilers.
+Revision `564a067` contains the complete build configuration before promotion.

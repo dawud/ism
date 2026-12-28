@@ -9,7 +9,7 @@ import check_stream_artifacts as shared
 
 SOURCES = (
     *shared.SHELL_TYPE_SOURCES,
-    "Makefile", "Containerfile", "migration/candidate.mk", "migration/toolchain.lock",
+    "Makefile", "Containerfile", "Containerfile.lowstar", "Containerfile.candidate", "migration/candidate.mk", "migration/toolchain.lock",
     "migration/check_toolchain.py", "migration/check_stream_artifacts.py",
     "migration/check_worker_artifacts.py",
     "src/transport/DNS.QUIC.StreamModel.fst", "migration/DNS.Migration.PulseStream.fst",

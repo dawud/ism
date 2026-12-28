@@ -1,6 +1,6 @@
 # High-Assurance DNS-over-QUIC Server: Implementation Plan
 
-This document outlines the design, architecture, and phased implementation of a mathematically verified DNS-over-QUIC (DoQ) server using F*, Low*, and the Project Everest ecosystem.
+This plan covers sequential F* and Pulse proofs, C extraction, the Low* baseline, and the remaining work for a DNS-over-QUIC server.
 
 ## Proof-audit scope (2026-09-12)
 
@@ -55,12 +55,10 @@ Phase completion gates are recorded in [DECISIONS.md](DECISIONS.md). Keep this r
 
 ### Cross-cutting: Pulse migration and toolchain update
 
-M1 through M4 are complete for the existing sequential contracts and the selected minimal runtime.
-M5 covers stable promotion.
-Accepted in DR-0017. Migrate the imperative
-Low* implementation and proofs to **Pulse → KaRaMeL → C**, retaining the C shell,
-MsQuic, and EverParse parser path. Rust extraction remains an independent
-experiment, not a prerequisite or promotion gate for this migration.
+M1 through M5 cover the existing sequential contracts and the selected minimal runtime.
+[DR-0064](DECISIONS.md#dr-0064-promote-pulse-for-the-minimal-runtime) selects Pulse, KaRaMeL, and C.
+The earlier milestones describe the Low* baseline as stable and the Pulse port as the candidate.
+The C shell, MsQuic, and EverParse remain in use. Rust extraction remains experimental.
 
 The September 18 evaluation verified the existing pilots on F* `v2026.09.13`,
 but they do not implement the real stream lifecycle or replace a linked
@@ -68,7 +66,7 @@ boundary. M2 and M3 added the stream proof and C implementation.
 M4 covers the [remaining contracts and selected runtime](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime).
 The reference pilot's Rust extraction failure is not evidence of a C blocker.
 
-Execute these milestones in order, keeping the stable build available:
+The following milestones record the implementation order. The Low* baseline remains available.
 
 1. **M1 — Reproducible candidate lane and contract inventory.** Start from the
    evaluated F* `v2026.09.13` or explicitly select and evaluate a newer release;
@@ -237,16 +235,9 @@ Execute these milestones in order, keeping the stable build available:
    Guarded ingress and the minimal worker run with the Pulse archives and the pinned EverParse generator.
    The stable and mixed targets retain the comparison implementations. Only the parser targets link the arithmetic helpers.
 
-5. **M5 — Promote the toolchain.** On a clean candidate build, pass `make verify`,
-   `make everparse-verify`, `make extract`, `make c-compile-smoke`,
-   `make c-link-smoke`, and all existing `msquic-runtime-*-smoke` gates with the
-   replacement selected. Keep baseline checks and candidate checks for the
-   migrated scope required during migration; retain non-blocking latest-release
-   exploration separately.
-   Review contract coverage, trusted boundaries, extraction warnings, and
-   resource/performance regressions before updating the stable Containerfile,
-   Makefile, CI, README, and toolchain decision together. Archive the baseline
-   pins and rollback instructions before removing obsolete dependencies.
+5. **M5 — Promote the toolchain.** Use the [reviewed Pulse build](PULSE_MIGRATION_INVENTORY.md#m5-promotion) for the default targets.
+   Run `make check` with clean output directories. Keep the Low* baseline and all seven mixed comparisons in CI.
+   Retain the standalone proof and extraction tests. Run latest-release experiments separately.
 
 Tests supplement, but do not replace, preservation proofs. The migration must
 not weaken existing specifications or silently widen the trusted boundary.
@@ -312,7 +303,7 @@ Track completion in [TODO.md](TODO.md#pulse-to-c-migration-and-toolchain-update)
 ### Phase 5: Hardening & Supply Chain Verification
 *Goal: Final binary extraction and formal audit.*
 - **Tasks:**
-  - Extract verified F*/Pulse code to C using **KaRaMeL** after migration; retain the pinned Low* baseline until promotion.
+  - Use KaRaMeL to extract the verified Pulse components to C. Keep the pinned Low* build for comparisons and rollback.
   - Perform **Grammar-Based Fuzzing** using EverParse specs as a seed source.
   - Transition to **Post-Quantum Cryptography**:
     - Implement Hybrid ML-KEM + X25519 Key Exchange.
@@ -328,25 +319,19 @@ The accepted stack decision is recorded in [DECISIONS.md](DECISIONS.md).
 
 ## 5. Verification, Extraction, and CI
 
-CI runs separate gates for verification, extraction, C compilation, and linking.
-These tests cover generated artifacts and selected runtime paths. The project still tracks extraction warnings.
+CI requires the default Pulse build, the standalone proof and extraction tests, and the Low* comparisons.
+The [inventory](PULSE_MIGRATION_INVENTORY.md#m4-inventory-review) records the inputs for each toolchain.
+The Pulse build verifies the full worker and cache. The runtime excludes both.
+It uses the minimal worker for FORMERR, empty NOERROR, and question echoes after EverParse acceptance.
 
-The stable build verifies the F* sources and interfaces before extraction.
-KaRaMeL receives the protocol and transport modules, `DNS.Security.Context`, the minimal worker, the scheduler, and both shell boundaries.
-Only the context module remains in `src/security`. The [retirement record](PULSE_MIGRATION_INVENTORY.md#retired-security-models) lists the removed interfaces.
-The full worker, its zone tree, and the cache remain outside extraction.
-
-The shell exposes authenticated stream dispatch and the three ready-response helpers for FORMERR, empty NOERROR, and question echoes after EverParse acceptance.
-The stable smoke tests also cover the scheduler helpers, DoQ framing, response handoff, and completion.
-
-The following tests exercise the C boundary.
-Extraction inspects the generated files for retired security names.
-The link, connection, and stream tests inspect the symbols in each binary that includes the extracted shell.
+Run `make check` for verification, EverParse, extraction, and the tests below.
+The default build checks archive manifests and inspects adapter selection, dependencies, and linked symbols before the runtime tests.
+The Low* tests also inspect generated files and linked binaries for [retired security names](PULSE_MIGRATION_INVENTORY.md#retired-security-models).
 
 | Target | Coverage |
 | --- | --- |
-| `c-compile-smoke` | Compile the KaRaMeL bundle and EverParse wrapper for syntax errors. |
-| `c-link-smoke` | Link the generated code with the shell, event queue, and fake callbacks. Test receive copies, overflow, busy sends, mismatched completions, and repeated resets. |
+| `c-compile-smoke` | Compile the runtime, adapters, and generated EverParse validator. Inspect the selected operations. |
+| `c-link-smoke` | Link the Pulse archives and test ingress, pending sends, replay, allocation failures, and minimal responses. |
 | `msquic-runtime-compile-smoke` | Compile listener, connection, and stream callbacks against the pinned MsQuic header. |
 | `msquic-runtime-connection-smoke` | Test connection and peer stream dispatch with a fake API. |
 | `msquic-runtime-link-smoke` | Open and close the MsQuic API table without network traffic. |
@@ -354,36 +339,15 @@ The link, connection, and stream tests inspect the symbols in each binary that i
 | `msquic-runtime-listener-smoke` | Start and stop a loopback listener on an ephemeral port. |
 | `msquic-runtime-stream-smoke` | Exchange a query and response on a live loopback stream with test credentials. |
 
-The tests use separate shell helpers. The stable binary excludes the full `DNS.ShellScheduler.dispatch_shell_event` union and the production event loop.
-
-The remaining warning-15 debt is concentrated in the protocol model:
-- DoQ stream accumulation, including the two-octet length-prefix byte widening,
-  state transitions, body-length accounting, bounded copy lengths,
-  stored-prefix state, and worker processing-length handoff, no longer appears
-  as separate warning-15 entries;
-- GC-backed list representations in `DNS.Name` and `DNS.Protocol`;
-- `dns_packet`, `question`, and `resource_record` records that still carry list-backed fields;
-- trusted-adapter boundaries that should stay visible until the generated EverParse or Low* replacement exists.
-
-Response-handoff, scheduler send-completion, minimal worker error-response
-construction, shell/scheduler minimal-worker dispatch, stream lookup/close,
-stream accumulation state/copy helpers, and DoQ length-prefix byte widening now
-use machine-integer-friendly code and no longer appear as separate warning-15
-entries.
+The scheduler has a standalone C test. The shell still calls separate operations.
+The [M5 review](PULSE_MIGRATION_INVENTORY.md#m5-promotion) records the extraction warnings and resource limits.
 
 ### F* Release Policy
 
-The stable lane remains pinned to F* `v2026.03.24` until the Pulse-to-C
-migration milestones above pass. DR-0017 accepts incremental migration and a
-subsequent toolchain update; it does not change the current pin. The candidate
-lane must use an explicit compatible F*/KaRaMeL/solver set and required checks
-for its migrated scope. Keep the scheduled latest-F* exploration non-blocking
-and separate from candidate promotion. EverParse-generated C and the C/MsQuic
-shell remain the integration path; EverParse may retain a separately pinned
-generator toolchain while its emitted C is checked with the candidate bundle.
-Rust experiments neither block nor establish Pulse/C readiness. Update build
-configuration and documentation together only after M5, preserving a reproducible
-baseline rollback. See [DECISIONS.md](DECISIONS.md#dr-0017-migrate-to-pulse-with-c-extraction-before-updating-the-stable-toolchain).
+The default build uses the [locked F* release](../migration/toolchain.lock) and its bundled KaRaMeL and solvers.
+EverParse retains its separate generator. Keep the Low* image and the [rollback instructions](../README.md#low-rollback-and-mixed-comparisons) available.
+Require the same proof, extraction, integration, and resource review before the next change of compiler.
+The scheduled latest-release job and Rust experiments remain optional.
 
 ## 6. Parser and Protocol Test Plan
 
