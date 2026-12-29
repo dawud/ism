@@ -2090,12 +2090,66 @@ Both tests reuse one connection with one active stream at a time.
 The tests exclude network I/O, TLS, send submission, completion, and contention.
 Pulse used about 4.6 times the CPU time for the question case on this host.
 The result includes the C adapters. It does not isolate a compiler cost or predict server throughput.
-Profile table conversion and range checks before optimizing either implementation.
+The [CPU profile](#runtime-cpu-profile) separates phase encoding, other table operations, and range checks.
 
 The Pulse send session and its control record require two allocations of 376 and 64 bytes on this build, excluding allocator overhead.
 The send tests exercise allocation failure, teardown, and replay.
 GNU `size` reported 148,390 bytes across text, data, and BSS for the Pulse stream test and 187,760 bytes for Low*.
 Those binaries use different compiler flags and tests. Neither size bounds heap or stack use.
+
+### Runtime CPU profile
+
+The [phase encoder](../shell/pulse_stream_adapter.c) accounted for about 26% of header samples and 29% of question samples.
+Range checks inside the [table decoder](../migration/c/pulse_table_decode.h) accounted for about 7% in each case.
+These figures describe the Pulse workloads above. They do not measure how much time an optimization would save.
+
+| CPU samples from five runs | Header | Question |
+| --- | ---: | ---: |
+| Phase encoding for snapshots and ingress | 12,850 (25.87%) | 13,628 (29.28%) |
+| Rest of the table snapshot | 5,878 (11.84%) | 5,820 (12.50%) |
+| Table decoding outside the range helpers | 3,258 (6.56%) | 3,297 (7.08%) |
+| Range helpers in the table decoder | 3,390 (6.83%) | 3,184 (6.84%) |
+| Range helpers outside the table decoder | 180 (0.36%) | 550 (1.18%) |
+| Other code in the executable | 24,103 (48.53%) | 20,057 (43.09%) |
+| Outside the executable | 7 (0.01%) | 6 (0.01%) |
+| Total | 49,666 | 46,542 |
+
+Each request takes three [snapshots](../shell/pulse_table_adapter.c).
+The shell takes the first snapshot when it opens the stream and the last when it closes the stream.
+The middle snapshot supports the separate FIN in the header case or the response in the question case.
+Each snapshot encodes all four slots, including unused slots. That gives 12 phase conversions per request before we count the calls from ingress.
+The initial lookup misses, so allocation requires another decode of the first snapshot.
+Each of the four decodes checks the table against four buffers and checks all six buffer pairs for overlap.
+The tests keep the input and ownership checks. Neither workload has a pending send. The separate send tests cover replay.
+
+The [profiler](../migration/profile_runtime.py) counts each user CPU sample once.
+It uses GNU `addr2line` to identify inlined calls to the [range helpers](../migration/c/pulse_response_ranges.h) and their [ingress equivalents](../migration/c/ism_pulse_ingress.c).
+Those counts exclude separate capacity and alignment checks.
+The host did not permit call stack capture. The phase row combines all calls to `ism_pulse_phase_to_wire`.
+Compiler optimizations and the delay between an event and its sample limit the accuracy of source locations.
+
+#### Repeat the profile
+
+Build the guarded runtime with debug information in a separate directory.
+GCC 16.2.1 compiled the test at `-O2`. The host used an Intel Core Ultra 7 155H.
+
+```sh
+podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
+  localhost/verified-dns-server:latest make -j3 -f migration/measure.mk \
+  BUILD_LANE=m5-confirm CC="cc -g" check measure-runtime
+```
+
+Use a Linux host with Python 3, GNU `nm`, GNU `addr2line`, and permission to sample `cpu-clock:u` with `perf`.
+The profiler requires a fixed-address, little-endian 64-bit ELF executable.
+Run this command five times on the host.
+
+```sh
+python3 migration/profile_runtime.py dist/m5-confirm/measure-runtime
+```
+
+Each run samples `header` and `question` separately at a requested frequency of 3,997 Hz.
+The JSON output includes the binary digest, sample counts, percentages, and median CPU time per operation.
+Check that the digests match. For each workload, add the counts across runs before you calculate the percentages.
 
 ### Rollback
 

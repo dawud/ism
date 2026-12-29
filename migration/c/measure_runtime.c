@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <string.h>
 #include <time.h>
 #include "msquic_connection_runtime.h"
 
@@ -29,13 +30,19 @@ static bool process_request(bool question)
   return ism_shell_dispatch_stream_reset(&conn, 4) == 1 && conn.ctx.cc_num == 0;
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+  if (argc > 2 || (argc == 2 && strcmp(argv[1], "header") && strcmp(argv[1], "question"))) {
+    fprintf(stderr, "Usage: %s [header|question]\n", argv[0]);
+    return 2;
+  }
   printf("bytes: connection=%zu event=%zu slot=%zu runtime=%zu\n",
          sizeof conn, sizeof(ism_shell_event), sizeof(ism_msquic_connection_stream_slot),
          sizeof(ism_msquic_connection_runtime));
   ism_shell_connection_init(&conn);
   for (int question = 0; question <= 1; ++question) {
+    const char *name = question ? "question" : "header";
+    if (argc == 2 && strcmp(argv[1], name)) continue;
     for (unsigned run = 0; run < 9; ++run) {
       clock_t start = clock();
       if (start == (clock_t)-1) return 1;
@@ -43,7 +50,7 @@ int main(void)
         if (!process_request(question)) return 1;
       clock_t end = clock();
       if (end == (clock_t)-1 || end < start) return 1;
-      printf("%s %.1f ns/op\n", question ? "question" : "header",
+      printf("%s %.1f ns/op\n", name,
              1000.0 * (end - start) / CLOCKS_PER_SEC);
     }
   }

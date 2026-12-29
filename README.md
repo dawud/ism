@@ -69,6 +69,7 @@ Outputs use the `pulse-v2026.09.13/` subdirectory of `obj/`, `dist/`, and `gener
 The runtime binaries use `dist/pulse-v2026.09.13/runtime/`.
 Run `make -f migration/measure.mk measure-runtime` in both runtime images to compare CPU time and record sizes.
 The [measurements](docs/PULSE_MIGRATION_INVENTORY.md#warnings-and-resource-use) show a higher cost for the Pulse shell on short requests.
+The [CPU profile](docs/PULSE_MIGRATION_INVENTORY.md#runtime-cpu-profile) shows the share of samples in phase conversion and range checks.
 
 ### Low* rollback and mixed comparisons
 

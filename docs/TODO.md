@@ -222,8 +222,10 @@ C/MsQuic shell. Rust is not on this migration's critical path.
     Run the [isolated candidate build and guarded runtime](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime) without stable F* imports. See DR-0063.
 - [x] **M5 — Stable promotion.** Select the pinned Pulse toolchain and guarded ingress for the minimal runtime.
   Retain the Low* build and seven mixed comparisons. See the [review and rollback](PULSE_MIGRATION_INVENTORY.md#m5-promotion).
-- [ ] **Runtime performance.** Profile table conversion and range checks in the [M5 measurements](PULSE_MIGRATION_INVENTORY.md#warnings-and-resource-use).
-  Preserve the ownership, input, and replay checks.
+- [x] **Runtime performance.** Profile table conversion and range checks in both [M5 workloads](PULSE_MIGRATION_INVENTORY.md#runtime-cpu-profile).
+- [ ] **Phase encoding.** Test an inline phase encoder for table snapshots. Compare both workloads with the M5 build on the same host.
+  Keep the explicit tag mapping and all four slot checks. Preserve the ownership, input, and replay checks.
+  Run the guarded runtime tests and all seven mixed comparisons.
 - [ ] **Optional parser deployment.** Measure the final server binary and the available stack on each deployment target.
 
 Full concurrency, RFC completeness, and runtime-validator equivalence remain
