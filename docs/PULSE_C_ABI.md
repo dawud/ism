@@ -68,7 +68,12 @@ DR-0053 moves the code calculation into the Pulse dispatch wrappers.
 Each wrapper returns the shared model code for the phase in the updated context.
 The stable proof covers all six phase constructors. Both shell data entry points use the same Pulse wrapper.
 The caller must supply a matching stream ID for data. C still compares the IDs and converts phase records.
-The stream, ingress, and send adapters share the trusted encoder in `migration/c/pulse_phase_encode.h`.
+The Pulse adapters for streams, ingress, and sends share the [encoder for generated types](../migration/c/pulse_phase_encode.h).
+
+The shell converts its own phase type with the [inline encoder](../shell/pulse_stream_adapter.h).
+The [stream adapter](../shell/pulse_stream_adapter.c) supplies the external definition under C11.
+Both forms use the same named cases. An unknown tag produces `UINT8_MAX`, which the table decoder rejects.
+The stream and table manifests include both files. Rebuild the archives and shell objects after a change to the encoder.
 
 ## Ownership, lifetime and rejection
 

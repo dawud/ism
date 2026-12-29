@@ -2099,7 +2099,7 @@ Those binaries use different compiler flags and tests. Neither size bounds heap 
 
 ### Runtime CPU profile
 
-The [phase encoder](../shell/pulse_stream_adapter.c) accounted for about 26% of header samples and 29% of question samples.
+At commit `498321c`, the phase encoder accounted for about 26% of header samples and 29% of question samples.
 Range checks inside the [table decoder](../migration/c/pulse_table_decode.h) accounted for about 7% in each case.
 These figures describe the Pulse workloads above. They do not measure how much time an optimization would save.
 
@@ -2130,7 +2130,7 @@ Compiler optimizations and the delay between an event and its sample limit the a
 
 #### Repeat the profile
 
-Build the guarded runtime with debug information in a separate directory.
+Use commit `498321c` for the original profile. Build the guarded runtime with debug information in a separate directory.
 GCC 16.2.1 compiled the test at `-O2`. The host used an Intel Core Ultra 7 155H.
 
 ```sh
@@ -2150,6 +2150,55 @@ python3 migration/profile_runtime.py dist/m5-confirm/measure-runtime
 Each run samples `header` and `question` separately at a requested frequency of 3,997 Hz.
 The JSON output includes the binary digest, sample counts, percentages, and median CPU time per operation.
 Check that the digests match. For each workload, add the counts across runs before you calculate the percentages.
+
+### Inline phase encoding
+
+The [shell encoder](../shell/pulse_stream_adapter.h) now uses C11 inline semantics.
+GCC removed the encoder call from the snapshot loop and the pending send guard.
+The [stream adapter](../shell/pulse_stream_adapter.c) still supplies one external definition.
+The snapshot function grew from 568 to 665 bytes. Each request still encodes all 12 slot phases across three snapshots.
+
+The [snapshot test](../migration/c/pulse_send_runtime_smoke.c) checks eight cases in each of the four physical slots.
+It compares the snapshot and the external encoder with fixed field values for all six tags, an unknown tag, and an excessive length.
+The decoder rejects both invalid cases even in inactive slots.
+The stream and table manifests now cover the shared header and the C file that supplies the external definition.
+The change leaves ownership, input, and replay checks intact. The C conversions remain outside the proofs.
+
+| Median per request | Header at `498321c` | Header with inline encoder | Question at `498321c` | Question with inline encoder |
+| --- | ---: | ---: | ---: | ---: |
+| Process CPU time | 651.85 ns | 488.30 ns | 578.80 ns | 485.85 ns |
+| User CPU cycles | 1,122.8 | 870.0 | 1,042.3 | 823.4 |
+| User instructions | 3,717 | 3,476 | 4,084 | 3,843 |
+
+The inline build used 22.5% fewer median CPU cycles for headers and 21.0% fewer for questions.
+Both workloads used fewer cycles in every pair. Each request saved about 241 instructions.
+
+We used logical CPU 2 of the same Intel Core Ultra 7 155H for both builds.
+The table gives medians across six pairs of runs per metric.
+For each workload, each program reports nine CPU times for one million requests each. We used the median from each run.
+The inline build used less CPU time in five header pairs and all six question pairs.
+In the first pair, the inline build took 0.4% longer for headers. CPU frequency varied during the measurements.
+Compare the two builds within this experiment. The earlier M5 times came from a separate run.
+The cases exclude pending sends and network I/O. They cannot predict server throughput.
+
+To repeat the comparison, use the [profile build command](#repeat-the-profile) at `498321c`.
+Repeat the command in the same workspace with the inline encoder and `BUILD_LANE=phase-inline`.
+Wait for the builds to finish. Run six pairs. Reverse the order of the two builds after each pair.
+
+```sh
+taskset -c 2 dist/m5-confirm/measure-runtime
+taskset -c 2 dist/phase-inline/measure-runtime
+```
+
+For the hardware counters, run each workload separately in another six pairs.
+Use `question` in place of `header` for the second workload.
+Divide each count by nine million. These counts include process startup and output.
+The event names depend on the host.
+
+```sh
+taskset -c 2 perf stat -e cpu_core/cycles/u,cpu_core/instructions/u -- dist/m5-confirm/measure-runtime header
+taskset -c 2 perf stat -e cpu_core/cycles/u,cpu_core/instructions/u -- dist/phase-inline/measure-runtime header
+```
 
 ### Rollback
 

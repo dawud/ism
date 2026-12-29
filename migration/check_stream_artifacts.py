@@ -24,6 +24,7 @@ SHELL_TYPE_SOURCES = (
 
 SOURCES = (
     *SHELL_TYPE_SOURCES,
+    "shell/pulse_stream_adapter.h", "shell/pulse_stream_adapter.c",
     "Makefile",
     "src/transport/DNS.QUIC.StreamModel.fst",
     "src/transport/DNS.QUIC.StreamModel.Tests.fst",

@@ -1051,9 +1051,14 @@ class HandoffTests(unittest.TestCase):
         self.assertEqual(self.run_check()["abi"], 1)
 
     def test_changed_source_fails(self):
-        (self.root / SOURCES[0]).write_text("changed")
-        with self.assertRaisesRegex(ValueError, "Stale or changed"):
-            self.run_check()
+        for name in (SOURCES[0], "shell/pulse_stream_adapter.h"):
+            with self.subTest(name=name):
+                path = self.root / name
+                before = path.read_text()
+                path.write_text("changed")
+                with self.assertRaisesRegex(ValueError, "Stale or changed"):
+                    self.run_check()
+                path.write_text(before)
 
     def test_changed_archive_fails(self):
         (self.output / "libism_pulse_stream.a").write_text("stale archive")
@@ -1150,6 +1155,7 @@ class TableHandoffTests(unittest.TestCase):
 
     def test_changed_table_abi_source_or_archive_fails(self):
         for path in (self.root / "migration/c/ism_pulse_table.h",
+                     self.root / "shell/pulse_stream_adapter.h",
                      self.output / "libism_pulse_table.a"):
             with self.subTest(path=path):
                 before = path.read_text()

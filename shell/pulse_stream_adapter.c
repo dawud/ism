@@ -12,38 +12,8 @@ _Static_assert(sizeof(ism_pulse_phase) == 12 && offsetof(ism_pulse_phase, tag) =
 _Static_assert(sizeof(ism_pulse_result) == 16 && offsetof(ism_pulse_result, code) == 12,
                "unexpected neutral result ABI");
 
-ism_pulse_phase ism_pulse_phase_to_wire(ism_stream_phase in)
-{
-  ism_pulse_phase out = { .tag = UINT8_MAX };
-  switch (in.tag) {
-    case ISM_STREAM_LENGTH:
-      out.tag = ISM_PULSE_LENGTH;
-      break;
-    case ISM_STREAM_LENGTH_HIGH:
-      out.tag = ISM_PULSE_LENGTH_HIGH;
-      out.high = in.case_ReadingLengthHigh;
-      break;
-    case ISM_STREAM_BODY:
-      out.tag = ISM_PULSE_BODY;
-      out.expected = in.case_ReadingMessage.fst;
-      out.current = in.case_ReadingMessage.snd;
-      break;
-    case ISM_STREAM_AWAITING_FIN:
-      out.tag = ISM_PULSE_AWAITING_FIN;
-      out.expected = in.case_AwaitingFin;
-      break;
-    case ISM_STREAM_PROCESSING:
-      out.tag = ISM_PULSE_PROCESSING;
-      out.expected = in.case_Processing;
-      break;
-    case ISM_STREAM_DONE:
-      out.tag = ISM_PULSE_DONE;
-      break;
-    default:
-      break;
-  }
-  return out;
-}
+/* C11 uses this declaration to emit one external definition for calls that the compiler does not inline. */
+extern ism_pulse_phase ism_pulse_phase_to_wire(ism_stream_phase in);
 
 ism_stream_phase ism_pulse_phase_from_wire(ism_pulse_phase in)
 {

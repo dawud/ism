@@ -16,6 +16,7 @@ SOURCES = (
     "src/concurrency/DNS.ShellScheduler.fst", "src/concurrency/DNS.ShellBoundary.fst",
     "src/concurrency/DNS.ShellResponseBoundary.fst",
     "shell/ism_shell.c", "shell/pulse_table_adapter.c", "shell/pulse_table_adapter.h",
+    "shell/pulse_stream_adapter.h", "shell/pulse_stream_adapter.c",
     "migration/c/pulse_table_differential.c",
     "src/transport/DNS.QUIC.StreamModel.fst", "src/transport/DNS.QUIC.TableModel.fst",
     "src/transport/DNS.QUIC.TableModel.Tests.fst",

@@ -4,8 +4,40 @@
 #include "ism_shell.h"
 #include "ism_pulse_stream.h"
 
-/* Stable-side named conversions, shared by the stream and table marshalers. */
-ism_pulse_phase ism_pulse_phase_to_wire(ism_stream_phase in);
+/* The stream and table adapters convert each phase by name. */
+inline ism_pulse_phase ism_pulse_phase_to_wire(ism_stream_phase in)
+{
+  ism_pulse_phase out = { .tag = UINT8_MAX };
+  switch (in.tag) {
+    case ISM_STREAM_LENGTH:
+      out.tag = ISM_PULSE_LENGTH;
+      break;
+    case ISM_STREAM_LENGTH_HIGH:
+      out.tag = ISM_PULSE_LENGTH_HIGH;
+      out.high = in.case_ReadingLengthHigh;
+      break;
+    case ISM_STREAM_BODY:
+      out.tag = ISM_PULSE_BODY;
+      out.expected = in.case_ReadingMessage.fst;
+      out.current = in.case_ReadingMessage.snd;
+      break;
+    case ISM_STREAM_AWAITING_FIN:
+      out.tag = ISM_PULSE_AWAITING_FIN;
+      out.expected = in.case_AwaitingFin;
+      break;
+    case ISM_STREAM_PROCESSING:
+      out.tag = ISM_PULSE_PROCESSING;
+      out.expected = in.case_Processing;
+      break;
+    case ISM_STREAM_DONE:
+      out.tag = ISM_PULSE_DONE;
+      break;
+    default:
+      break;
+  }
+  return out;
+}
+
 ism_stream_phase ism_pulse_phase_from_wire(ism_pulse_phase in);
 
 /* Same caller-owned shell context and storage as the Low* ingress boundary;

@@ -1,5 +1,6 @@
 #include "msquic_runtime.h"
 #include "pulse_send_adapter.h"
+#include "pulse_stream_adapter.h"
 #include "pulse_table_adapter.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -67,6 +68,55 @@ static void initialize(uint64_t id)
   ism_shell_event_queue_init(&f.queue, f.events, 4);
   ism_msquic_runtime_stream_init(&f.runtime, &f.adapter, &f.queue, id, f.ingress, sizeof f.ingress);
   ism_msquic_runtime_bind_msquic_stream(&f.runtime, &api, (HQUIC)&f.runtime);
+}
+
+static void check_phase(ism_pulse_phase actual, ism_pulse_phase expected)
+{
+  CHECK(actual.tag == expected.tag && actual.high == expected.high &&
+        actual.expected == expected.expected && actual.current == expected.current);
+}
+
+static void snapshot_phases(void)
+{
+  static const struct {
+    ism_stream_phase input;
+    ism_pulse_phase wire;
+  } cases[] = {
+    {{.tag = ISM_STREAM_LENGTH}, {.tag = ISM_PULSE_LENGTH}},
+    {{.tag = ISM_STREAM_LENGTH_HIGH, .case_ReadingLengthHigh = 255},
+     {.tag = ISM_PULSE_LENGTH_HIGH, .high = 255}},
+    {{.tag = ISM_STREAM_BODY, .case_ReadingMessage = {.fst = 65535, .snd = 257}},
+     {.tag = ISM_PULSE_BODY, .expected = 65535, .current = 257}},
+    {{.tag = ISM_STREAM_AWAITING_FIN, .case_AwaitingFin = 258},
+     {.tag = ISM_PULSE_AWAITING_FIN, .expected = 258}},
+    {{.tag = ISM_STREAM_PROCESSING, .case_Processing = 259},
+     {.tag = ISM_PULSE_PROCESSING, .expected = 259}},
+    {{.tag = ISM_STREAM_DONE}, {.tag = ISM_PULSE_DONE}},
+    {{.tag = 99}, {.tag = UINT8_MAX}},
+    {{.tag = ISM_STREAM_BODY, .case_ReadingMessage = {.fst = 65536, .snd = UINT32_MAX}},
+     {.tag = ISM_PULSE_BODY, .expected = 65536, .current = UINT32_MAX}},
+  };
+  /* Call the external definition as well as the encoder in the snapshot. */
+  ism_pulse_phase (*volatile encode)(ism_stream_phase) = ism_pulse_phase_to_wire;
+  initialize(4);
+  ism_shell_connection *conn = &f.adapter.connection;
+  CHECK(ism_shell_open_stream(conn, 4) == &conn->streams[0].ctx);
+  /* The last three slots remain inactive. The decoder must still check each phase. */
+  for (unsigned i = 0; i < ISM_PULSE_TABLE_SLOTS; ++i) {
+    ism_stream_phase original = conn->streams[i].ctx.sc_phase;
+    for (size_t j = 0; j < sizeof cases / sizeof cases[0]; ++j) {
+      conn->streams[i].ctx.sc_phase = cases[j].input;
+      ism_pulse_table table;
+      CHECK(ism_pulse_table_snapshot(conn, &table));
+      check_phase(table.slots[i].phase, cases[j].wire);
+      check_phase(encode(cases[j].input), cases[j].wire);
+      bool valid = cases[j].wire.tag != UINT8_MAX && cases[j].wire.expected <= ISM_PULSE_MESSAGE_CAPACITY;
+      CHECK(ism_pulse_table_apply(&table, ISM_PULSE_TABLE_FIND, 4) ==
+            (valid ? 0U : ISM_PULSE_TABLE_INVALID));
+    }
+    conn->streams[i].ctx.sc_phase = original;
+  }
+  CHECK(ism_msquic_adapter_dispose(&f.adapter));
 }
 
 static uint32_t begin(uint64_t id)
@@ -214,6 +264,7 @@ static void exhaustion(void)
 
 int main(void)
 {
+  snapshot_phases();
   for (unsigned a = 0; a < 2; ++a)
     for (unsigned b = 0; b < 2; ++b) replay(a != 0, b != 0);
   interleaving(false);
