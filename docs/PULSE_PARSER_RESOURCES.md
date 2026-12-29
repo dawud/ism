@@ -446,16 +446,60 @@ The check also requires the guarded ingress symbols. It permits the six reviewed
 The executable uses eager binding, the reviewed glibc build, and MsQuic v2.5.9 at `/opt/msquic/lib/libmsquic.so.2`.
 The MsQuic build ID is `af8aa2a43f3a538d9811dc87ba22762210653213`. Review changes to either library before accepting a new build.
 
-In the live test, the server parsed one 33-byte query. With worker ABI version 3, its callback had 8,361,776 bytes available after the reserve.
-The largest parser bound remained 31,160 bytes. The client received the expected framed response.
-The available stack is a sample from this run. Each call checks its own stack.
-
 The [worker test](../migration/c/parser_worker_test.c) checks 33,110 combinations of inputs and capacities.
 It also checks refusal on a 64 KiB thread stack, concurrent admission, unavailable stack information, allocation failure, and exhaustion during parsing.
 The test retries the same ready stream and checks send completion. Its linker wrappers apply only to `worker-test`.
 
 The repository supplies a loopback executable. Deployment checks remain open for the final server and each target.
 Repeat the review with the deployed caller, library builds, compiler flags, thread configuration, and platform reserve. See DR-0052.
+
+### Measurements for each executable
+
+Use the [loopback build](#live-msquic-loopback) with the reviewed Low* image.
+Run `make ISM_BACKEND=lowstar pulse-parser-runtime-check PARSER_MEASURE_RUNS=3` for three exchanges.
+The [measurement tool](../migration/measure_parser_target.py) combines the [stack bounds](../migration/parser_stack.py) with the live samples.
+The build saves the report in `dist/pulse-parser-runtime-v2026.09.13/stack.json`.
+A report with the `loopback` flag set to `true` covers the test server only.
+
+On 2026-12-29, the x86-64 Linux test used the reviewed glibc and MsQuic builds above.
+The file `stream-smoke` contained 230,952 bytes. Its SHA-256 digest was `d04163a8738ad9f99217038ad5715d6d02b87d2bd08586683c8991e9ec6f870c`.
+Each of the three runs accepted one 33-byte query and returned the expected response.
+Each callback reported 8,361,776 bytes available after the 16 KiB reserve.
+The largest calculated bound was 31,160 bytes. This leaves 34,376 bytes within the 64 KiB parser budget.
+
+For a separate deployment, run the tool on each x86-64 Linux target with the actual executable.
+Use only trusted binaries. The tool uses `ldd` and runs the binary.
+Use the reviewed library builds and binding rules. Keep the executable symbols for the binary checks.
+Use the GCC `.ci` files from that build. Keep their source paths accessible from the working directory.
+Different libraries, compiler settings, stack layouts, or call paths require a new review.
+
+1. Select the stream callback that MsQuic uses in the final server.
+   Use `ism_msquic_runtime_stream_callback` or a wrapper that calls it directly.
+2. Use a test mode that exits after the exchange. Keep the deployment threads and stack settings.
+   Use the worker that calls `ism_parser_worker_observe` after parser acceptance.
+   Print one line per sample on standard output in the [loopback format](../shell/msquic_stream_smoke.c).
+   Send logs to standard error. Exit with status zero only after a successful exchange.
+3. Supply the executable, callback, test arguments, and matching reports to the tool.
+   Use a distinct target name and output file for each configuration.
+   The example uses shell variables for the target, executable, and callback.
+   The Bash array `reports` contains the GCC reports for the parser, workspace, helpers, validators, and error hook.
+   Replace `--arg=--self-test` with the arguments for the executable.
+
+```bash
+python3 migration/measure_parser_target.py --target "$target" --binary "$server" \
+  --callback "$callback" --arg=--self-test --runs 3 "${reports[@]}" > "$target.json"
+```
+
+Check the exit status before you use the JSON report. The default timeout is 120 seconds per run.
+It records the file size, SHA-256 digests, library build IDs, stack bounds, and available stack after the reserve.
+The tool compares the binary and report digests before and after the static checks and after each run.
+It rejects changes, a failed run, a run without samples, or a sample below 65,536 bytes.
+In loopback mode it requires the test callback and one accepted 33-byte query per run.
+
+The tool checks the named callback in the linked code. It cannot prove which callback MsQuic registered or which path produced a sample.
+Review registration, the observer, compiler reports, workload, and thread settings for each target.
+The digests identify the files. They cannot establish that the reports came from the same build.
+A sample cannot guarantee stack availability for later calls. The runtime still checks each call.
 
 ## Conditions for runtime integration
 

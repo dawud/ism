@@ -20,6 +20,8 @@ PAYLOAD_COPY = "DNS_Protocol_Payload_bytes_of_prefix"
 STACK_LIMIT = 65536
 STACK_RESERVE = 16384
 WORKER = "ism_parser_worker_parse"
+LOOPBACK = "ism_msquic_stream_smoke_server_stream_callback"
+RUNTIME = "ism_msquic_runtime_stream_callback"
 MSQUIC_BUILD_ID = "af8aa2a43f3a538d9811dc87ba22762210653213"
 RED_ZONE = 128
 # The library costs include the return address. See docs/PULSE_PARSER_RESOURCES.md.
@@ -82,7 +84,7 @@ def check_library_call(unit, callee, location):
     raise ValueError(f"Unexpected library call to {callee} at {location}")
 
 
-def read_graph(reports, binary=None, server=False):
+def read_graph(reports, binary=None, server=False, callback_name=LOOPBACK):
     frames = {}
     edges = defaultdict(set)
     aliases = set()
@@ -117,7 +119,7 @@ def read_graph(reports, binary=None, server=False):
                         raise ValueError("Review the validator error callback")
                 edges[caller].add(callee)
     if binary:
-        check_binary(binary, frames, edges, aliases, indirect, server)
+        check_binary(binary, frames, edges, aliases, indirect, server, callback_name)
     return frames, edges
 
 
@@ -231,17 +233,36 @@ def check_worker_call(code):
         raise ValueError("The worker must skip the parser when the stack is too small.")
 
 
-def check_binary(binary, frames, edges, aliases, indirect, server=False):
+def check_server_callback(code, callback_name):
+    def body(name):
+        matches = re.findall(r"^\w+ <" + re.escape(name) + r">:\n(.*?)(?:\n\n|\Z)", code, re.M | re.S)
+        if len(matches) != 1:
+            raise ValueError(f"The server callback must identify one function. {name}")
+        return matches[0]
+
+    entry = body(callback_name)
+    if callback_name != LOOPBACK and f"<{LOOPBACK}>:" in code:
+        raise ValueError("Use the loopback callback for the test executable.")
+    if callback_name != RUNTIME and not re.search(r"\b(?:call|jmp)\s+\w+ <" + RUNTIME + ">", entry):
+        raise ValueError("The server must use the runtime callback or call it directly.")
+    worker = body(WORKER)
+    after = worker.partition(f"<{ENTRY}>")[2]
+    if not re.search(r"\bcall\s+\w+ <ism_parser_worker_observe>", after):
+        raise ValueError("The worker must call the stack observer after the parser.")
+
+
+def check_binary(binary, frames, edges, aliases, indirect, server=False, callback_name=LOOPBACK):
     check_library(binary, server)
     resolve_aliases(binary, frames, edges, aliases)
     reachable = reachable_functions(edges, aliases)
     code = subprocess.check_output(["objdump", "-d", "--no-show-raw-insn", binary], text=True)
     if server:
         check_worker_call(code)
+        check_server_callback(code, callback_name)
         symbols = subprocess.check_output(["nm", "-a", binary], text=True)
         names = {line.split()[-1] for line in symbols.splitlines() if len(line.split()) >= 2}
         helpers = PAYLOAD_SCANS | {PAYLOAD_COPY, QUESTIONS, RECORDS, "DNS_Protocol_Payload_bytes_of_payload"}
-        if not helpers | {PULSE, "ism_msquic_stream_smoke_server_stream_callback"} <= names:
+        if not helpers | {PULSE, RUNTIME, callback_name} <= names:
             raise ValueError("The server requires the parser and the MsQuic stream callback.")
         check_symbols(names - helpers, ingress=True, guarded=True, parser=True)
     calls = defaultdict(set)
@@ -342,15 +363,8 @@ def assess(frames, edges, questions, records, selected):
     return result
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    binaries = parser.add_mutually_exclusive_group()
-    binaries.add_argument("--release-binary", type=Path)
-    binaries.add_argument("--server-binary", type=Path)
-    parser.add_argument("reports", type=Path, nargs="+")
-    args = parser.parse_args()
-    binary = args.release_binary or args.server_binary
-    frames, edges = read_graph(args.reports, binary, args.server_binary is not None)
+def stack_bounds(reports, binary=None, server=False, callback_name=LOOPBACK):
+    frames, edges = read_graph(reports, binary, server, callback_name)
     check_wire_scan(edges)
     check_payload_scans(edges)
     wrappers = {name for name in edges["ism_parser_validate"] if name.startswith("DnsprotocolCheck")}
@@ -366,12 +380,7 @@ def main():
         ("OPT without question", 1, 2, True),
         ("OPT with question", 2, 2, True),
     )
-    if args.server_binary:
-        print(f"MsQuic {MSQUIC_BUILD_ID} | {STACK_RESERVE} bytes of platform reserve")
-    if binary:
-        print(f"glibc {LIBC_BUILD_ID} | eager binding | shell error hook")
-    else:
-        print("Project frames exclude external library code.")
+    results = {}
     for label, questions, records, selected in cases:
         bounds = assess(frames, edges, questions, records, selected)
         largest = bounds.pop("project") + RED_ZONE
@@ -381,11 +390,31 @@ def main():
                 largest = max(largest, bounds[name])
             for name in DIAGNOSTICS:
                 bounds.pop(name, None)
+        if largest > STACK_LIMIT:
+            raise ValueError("The stack bound exceeds 64 KiB")
+        results[label] = largest, bounds
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    binaries = parser.add_mutually_exclusive_group()
+    binaries.add_argument("--release-binary", type=Path)
+    binaries.add_argument("--server-binary", type=Path)
+    parser.add_argument("reports", type=Path, nargs="+")
+    args = parser.parse_args()
+    binary = args.release_binary or args.server_binary
+    results = stack_bounds(args.reports, binary, args.server_binary is not None)
+    if args.server_binary:
+        print(f"MsQuic {MSQUIC_BUILD_ID} | {STACK_RESERVE} bytes of platform reserve")
+    if binary:
+        print(f"glibc {LIBC_BUILD_ID} | eager binding | shell error hook")
+    else:
+        print("Project frames exclude external library code.")
+    for label, (largest, bounds) in results.items():
         print(f"{label} | bound <= {largest} bytes | available >= {STACK_LIMIT - largest} bytes")
         for endpoint, size in sorted(bounds.items()):
             print(f"  {endpoint} <= {size} bytes")
-        if largest > STACK_LIMIT:
-            raise SystemExit("The stack bound exceeds 64 KiB")
 
 
 if __name__ == "__main__":

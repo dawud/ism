@@ -226,7 +226,9 @@ C/MsQuic shell. Rust is not on this migration's critical path.
 - [x] **Phase encoding.** Use the [inline encoder](PULSE_MIGRATION_INVENTORY.md#inline-phase-encoding) for table snapshots.
   Retain the named tags, all four slot checks, and the ownership, input, and replay checks.
   Compare both M5 workloads on the same host. Run the guarded runtime tests and all seven mixed comparisons.
-- [ ] **Optional parser deployment.** Measure the final server binary and the available stack on each deployment target.
+- [/] **Optional parser deployment.** Measure the final server binary and the available stack on each deployment target.
+  - [x] Record the binary digest, size, stack bounds, and live samples for the [loopback executable](PULSE_PARSER_RESOURCES.md#measurements-for-each-executable).
+  - [ ] Check the actual server, libraries, callback registration, and thread settings on each deployment target.
 
 Full concurrency, RFC completeness, and runtime-validator equivalence remain
 separate gates; do not make those unimplemented guarantees a prerequisite for

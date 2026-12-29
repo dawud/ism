@@ -178,6 +178,8 @@ To check the Pulse parser in the live MsQuic loopback server, use the same check
 
 This optional check links the measured parser into the guarded ingress path.
 It checks the library builds and the available stack on the server thread.
+Use `PARSER_MEASURE_RUNS=3` for three runs. The test writes `dist/pulse-parser-runtime-v2026.09.13/stack.json`.
+Repeat the [measurements for each executable](docs/PULSE_PARSER_RESOURCES.md#measurements-for-each-executable) before deployment.
 The worker still sends minimal responses. See [the loopback limits and results](docs/PULSE_PARSER_RESOURCES.md#live-msquic-loopback).
 
 Run the standalone ingress comparison in the pinned Low* image:

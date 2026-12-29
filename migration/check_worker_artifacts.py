@@ -31,6 +31,7 @@ SOURCES = (
     "migration/c/pulse_phase_decode.h", "migration/c/pulse_table_decode.h",
     "migration/c/pulse_worker_table.h", "migration/c/parser_worker.h", "migration/c/parser_worker.c",
     "migration/c/parser_worker_test.c", "migration/parser_runtime.mk", "migration/parser_stack.py",
+    "migration/measure_parser_target.py",
     "migration/c/ism_pulse_worker.h", "migration/c/ism_pulse_worker.c",
     "migration/c/ism_pulse_worker_validator.h", "migration/c/ism_pulse_worker_everparse.c",
     "migration/c/pulse_response_ranges.h", "migration/c/pulse_worker_smoke.c",
