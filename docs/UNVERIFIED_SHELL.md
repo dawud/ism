@@ -196,7 +196,7 @@ The wrapper converts any other input code to closed. C never uses the Rust enum 
 The generated reference function reads and writes `state[0]`. An empty slice would cause a panic.
 The wrapper uses `std::slice::from_mut` to borrow one local record exclusively during dispatch.
 No pointer crosses the C boundary. The generated modules use no external crates or heap storage.
-The build forbids unsafe code in these modules.
+The build forbids unsafe code in these modules. The generated capacity functions retain no ghost arguments or proof calls.
 
 The counter accepts a length up to the remaining capacity, independent of the input phase.
 Available space is zero when the counter exceeds capacity.
@@ -244,7 +244,71 @@ A separate process sends the C results through a pipe. The test compares phase f
 The cases cover 17 initial states, five prefixes, 12 fragment lengths, and three DNS IDs for FIN.
 The Rust tests also try every 16-bit DNS ID in the waiting and processing phases.
 The two implementations share the framing model. Agreement cannot detect every error in that model.
-The experiment introduces no stream FFI, combined ingress adapter, or MsQuic integration.
+
+### Rust stream calls from C
+
+The [experimental adapter](../migration/rust/pulse_stream_ffi.rs) implements version 1 of [the stream ABI](../migration/c/ism_pulse_stream.h) on x86-64 Linux.
+Only the test binaries link it. Each binary links one provider of the three symbols.
+
+| Symbol | Contract |
+| --- | --- |
+| `ism_pulse_stream_abi_version` | Returns 1. |
+| `ism_pulse_stream_data` | Takes the phase and stream ID by value. Borrows 65,535 writable message bytes and reads the declared input prefix. |
+| `ism_pulse_stream_fin` | Takes the phase and stream ID by value. Reads two message bytes and leaves them intact. |
+
+Use the [version 1 tags and fields](PULSE_C_ABI.md#abi-version-1). Set unused fields to zero.
+The phase occupies 12 bytes. The result occupies 16 bytes, with the shell code at offset 12.
+Both records require four-byte alignment. The ABI uses a 64-bit stream ID and 64-bit capacities.
+The result omits the stream ID. The shell selects the context and checks the ID on data calls.
+
+The C caller must meet these conditions.
+
+- Authenticate the data and FIN. Serialize access to the connection.
+- Supply live, initialized storage in one allocation per buffer. Give accurate capacities.
+- Give the call exclusive access to the buffers. Keep the full input range separate from connection and send storage.
+- Keep the message in its assigned slot. Keep all storage live until the call returns.
+- For an empty fragment, use a zero length. The adapter ignores the input pointer and capacity in this case.
+
+Before it constructs slices, the adapter checks the tag, expected length, null pointers, capacities, address overflow, and overlap.
+It checks both full ranges for nonempty input. Adjacent ranges are valid.
+Three unsafe operations convert raw pointers to slices. Numeric checks cannot prove allocation bounds, lifetime, or exclusive access.
+The adapter retains no pointer and transfers no ownership.
+
+An invalid descriptor, unknown tag, or oversized expected length returns `Done` and code 3 without a write to either buffer.
+A protocol rejection can return the same result after a bounded copy.
+The [shell adapter](../shell/pulse_stream_adapter.c) stores the returned phase. A data call with the wrong stream ID sets the context to `Done` before dispatch.
+These checks do not roll back a slot that the shell already opened.
+
+### Rust stream review under DR-0014
+
+The review covers `dns/migration_pulsestreamrust.rs` from F* `v2026.09.13` and KaRaMeL `9abbb865` on x86-64 Linux.
+The shell test checks the SHA-256 digest in `PULSE_RUST_REVIEWED_SHA256` before it builds the adapter.
+Review any change to the generated module before you update that digest.
+
+| Review area | Finding |
+| --- | --- |
+| Ghost erasure | The output omits ghost sequences, ownership predicates, and proof calls. The copy loop uses a local one-element counter. |
+| Integer operations | Two bytes form a 16-bit value. Prefix checks precede subtraction. The model adds the current and incoming counts only when their sum fits the expected length. |
+| Indexing and panic | The declared input length guards the first two reads. The copy count fits both the remaining input and the available message space. Thus the wrapping index additions fit in 64 bits. FIN reads indices 0 and 1. A bounds panic would abort the process. |
+| Dependencies | The generated module and safe library use no heap allocation or external crates. The adapter links the Rust standard library with `panic=abort`. The test binary also depends on the system C, math, and GCC runtime libraries. |
+| Names and layout | Generated types stay private. The adapter maps named phase cases to integer tags. C and Rust check record sizes, alignments, and offsets at compile time. |
+| Adapter scope | The adapter checks descriptors, converts phases, and calls the safe interface. The generated code handles framing, copying, and DNS ID checks. The C shell retains stream selection and send control. |
+
+`make pulse-rust-stream-shell-smoke` runs the Rust tests and the pinned C comparison.
+It then runs the existing C stream tests against the Rust library.
+A second C caller sends the same 1,071 records through the Rust adapter.
+The comparison checks all header fields and every message byte against Pulse C.
+
+The [shell test](../migration/rust/pulse_stream_shell_smoke.c) links `ism_shell.c`, the stream, table, and send adapters, and the Pulse C table and send libraries.
+It checks split frames, FIN, stream identity, reset, slot reuse, and two streams with a pending send.
+The linker discards unused worker and response functions. The test uses no transport or validator.
+The shell test trusts the caller to keep input separate from the pending response and other streams.
+The Rust adapter sees only the target message and the input.
+
+**Keep the experiment separate from the default runtime.**
+The test covers separate data and FIN calls. It does not cover combined ingress, the full pending-send checks, or live MsQuic callbacks.
+The optional CI job runs the capacity pilot and the stream test as separate targets. A failure does not block release.
+DR-0064 still selects guarded Pulse C for the runtime.
 
 ## Buffer Ownership
 
@@ -446,7 +510,7 @@ The unverified shell must stay small and auditable.
   receive-to-response preparation without proving production polling, timer, or
   send-path behavior.
 - Run `make pulse-rust-smoke` after a change to the Rust capacity interface.
-- Run `make pulse-rust-stream-compare` after a change to the Rust stream experiment.
+- Run `make pulse-rust-stream-shell-smoke` after a change to the Rust stream experiment.
 - Keep generated EverParse wrapper symbols aligned with `make
   everparse-generate` and `make everparse-verify`.
 - Update `docs/THREAT_MODEL.md` whenever the shell gains or loses trusted

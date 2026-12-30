@@ -67,6 +67,8 @@ M4 covers the [remaining contracts and selected runtime](PULSE_MIGRATION_INVENTO
 DR-0065 adds a [32-bit reference pilot](UNVERIFIED_SHELL.md#pulserust-migration-abi) for the optional Rust test.
 DR-0066 adds a separate [Rust stream test](UNVERIFIED_SHELL.md#experimental-rust-stream) and a comparison with Pulse C.
 DR-0067 routes both tests through the [Rust library](../migration/rust/pulse_stream.rs) that checks buffer and phase bounds.
+DR-0068 adds an optional [C shell test](UNVERIFIED_SHELL.md#rust-stream-review-under-dr-0014) for separate data and FIN calls.
+The default runtime still uses guarded Pulse C ingress.
 
 The following milestones record the implementation order. The Low* baseline remains available.
 

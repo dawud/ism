@@ -209,3 +209,25 @@ jobs:
             -v "${PWD}:/workspace" \
             localhost/verified-dns-server:fstar-migration \
             make pulse-rust-stream-smoke
+
+  pinned-rust-stream:
+    name: Experimental Rust stream with the C shell
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    continue-on-error: true
+
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Build the exploration image with the pinned F* bundle
+        run: docker build -t localhost/verified-dns-server:rust-stream -f Containerfile.migration .
+
+      - name: Test the Rust pilot and the stream interface
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -v "${PWD}:/workspace" \
+            localhost/verified-dns-server:rust-stream \
+            make -j2 pulse-rust-smoke pulse-rust-stream-shell-smoke

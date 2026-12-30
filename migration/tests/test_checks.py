@@ -379,6 +379,44 @@ class MakeTests(unittest.TestCase):
         self.assertNotIn("dist/pulse-v", commands)
         self.assertNotIn("pulse_stream_oracle", self.dry_run("candidate-check"))
 
+    def test_rust_stream_shell_uses_the_reviewed_module_and_separate_abi(self):
+        target = "pulse-rust-stream-shell-smoke"
+        commands = self.dry_run(target, "BUILD_LANE=exploration-test")
+        output = "dist/exploration-test/pulse-rust-stream"
+        self.assertIn("sha256sum --check -", commands)
+        self.assertIn("--crate-type staticlib -D warnings -C panic=abort", commands)
+        self.assertIn("migration/rust/pulse_stream_ffi.rs", commands)
+        self.assertIn(f"{output}/compare {output}/oracle {output}/ffi-oracle", commands)
+        self.assertIn(f"check_stream_artifacts.py selection --object {output}/ism_shell.o", commands)
+        link = commands.split("migration/rust/pulse_stream_shell_smoke.c", 1)[1]
+        for entry in ("ism_shell.o", "shell/pulse_stream_adapter.c", "shell/pulse_table_adapter.c",
+                      "shell/pulse_send_adapter.c", "libism_pulse_send.a", "libism_pulse_table.a",
+                      "libpulse_stream_ffi.a", f"{output}/shell-smoke"):
+            self.assertIn(entry, link)
+        for entry in ("libism_pulse_stream.a", "libism_pulse_ingress.a", "ism_pulse_stream.c"):
+            self.assertNotIn(entry, link)
+        self.assertNotIn("-DISM_USE_PULSE_INGRESS", commands)
+        self.assertNotIn("pulse_stream_ffi.rs", self.dry_run("pulse-rust-stream-smoke"))
+        workflow = (ROOT / ".github/workflows/verify.yml").read_text()
+        other, job = workflow.split("  pinned-rust-stream:", 1)
+        self.assertNotIn(target, other)
+        self.assertIn("continue-on-error: true", job)
+        self.assertIn("Containerfile.migration", job)
+        self.assertIn(f"make -j2 pulse-rust-smoke {target}", job)
+
+    def test_rust_stream_shell_rejects_a_change_to_the_reviewed_module(self):
+        with tempfile.TemporaryDirectory() as work:
+            source = Path(work) / "migration_pulsestreamrust.rs"
+            source.write_text("fn changed() {}")
+            result = subprocess.run(
+                ["make", "-o", "pulse-rust-stream-compare", "pulse-rust-stream-shell-smoke",
+                 f"PULSE_RUST_STREAM_FILE={source}", f"DIST_DIR={work}", "RUSTC=false"],
+                cwd=ROOT, env=dict(make_environment(), LC_ALL="C"),
+                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(f"{source}: FAILED", result.stdout)
+            self.assertNotIn("--crate-type staticlib", result.stdout)
+
     def test_rust_assessment_rejects_stale_modules_and_translation_errors(self):
         with tempfile.TemporaryDirectory() as work:
             root = Path(work)

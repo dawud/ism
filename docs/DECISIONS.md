@@ -1875,3 +1875,22 @@ Use the same library for the Rust tests and the comparison with Pulse C.
 The wrapper and the translation remain outside the F* proof.
 The caller still supplies authenticated data and the matching stream identity.
 Keep the C runtime from DR-0064 and the Rust promotion criteria from DR-0014.
+
+## DR-0068 Test the Rust stream ABI in the C shell
+
+Accepted on 2026-12-30 for the experimental stream test only.
+
+Use [stream ABI version 1](../migration/c/ism_pulse_stream.h) for separate data and FIN calls in the test.
+Link the [Rust adapter](../migration/rust/pulse_stream_ffi.rs) in place of the C stream library only in the experimental binaries.
+Keep raw pointer conversion in a separate crate. Keep the prohibition on unsafe code in the library from DR-0067.
+Check the generated source digest before building the adapter. Repeat the [review](UNVERIFIED_SHELL.md#rust-stream-review-under-dr-0014) if the output changes.
+
+On x86-64 Linux, Rust 1.95.0 and GCC 16.1.1 linked the test with the pinned F* bundle.
+The C caller matched Pulse C on all 1,020 data calls and 51 FIN calls, including the complete message buffers.
+The shell test used the Pulse C table and send libraries. It exercised two streams during a pending send.
+The default Pulse checks, candidate checks, and Low* baseline checks passed.
+
+Keep Rust experimental under DR-0014. The test stops at the shell and uses separate calls.
+The default path also checks combined fragments and input overlap with the pending response and other message buffers.
+The optional CI job runs the stream test separately from `pulse-rust-smoke`.
+Release coverage and live callback tests for Rust remain open. DR-0064 still applies.

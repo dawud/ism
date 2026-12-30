@@ -269,6 +269,34 @@ pulse-rust-stream-compare: pulse-rust-stream-smoke
 	  -o $(PULSE_RUST_STREAM_DIR)/compare
 	$(PULSE_RUST_STREAM_DIR)/compare $(PULSE_RUST_STREAM_DIR)/oracle
 
+PULSE_RUST_STREAM_FFI = $(PULSE_RUST_STREAM_DIR)/libpulse_stream_ffi.a
+PULSE_RUST_SHELL_FLAGS = -std=c11 -O2 -Wall -Wextra -Werror -I migration/c -I shell \
+  -DISM_USE_PULSE_STREAM=1 -DISM_USE_PULSE_TABLE=1 -DISM_USE_PULSE_RESPONSE=1 \
+  -DISM_USE_PULSE_SEND=1 -DISM_USE_PULSE_WORKER=1 -ffunction-sections
+PULSE_RUST_REVIEWED_SHA256 = 8120c5779993122d3711245041dcc02554a86320440de2951047930f12795297
+
+.PHONY: pulse-rust-stream-shell-smoke
+pulse-rust-stream-shell-smoke: pulse-rust-stream-compare
+	@printf '%s  %s\n' $(PULSE_RUST_REVIEWED_SHA256) $(PULSE_RUST_STREAM_FILE) | sha256sum --check -
+	$(RUSTC) --edition=2021 --crate-type staticlib -D warnings -C panic=abort -C opt-level=2 \
+	  migration/rust/pulse_stream_ffi.rs --extern pulse_stream=$(PULSE_RUST_STREAM_LIB) \
+	  -o $(PULSE_RUST_STREAM_FFI)
+	$(CC) -std=c11 -Wall -Wextra -Werror -I migration/c migration/c/pulse_stream_smoke.c \
+	  $(PULSE_RUST_STREAM_FFI) -lpthread -ldl -lm -o $(PULSE_RUST_STREAM_DIR)/ffi-smoke
+	$(PULSE_RUST_STREAM_DIR)/ffi-smoke
+	$(CC) -std=c11 -Wall -Wextra -Werror -I migration/c migration/rust/pulse_stream_oracle.c \
+	  $(PULSE_RUST_STREAM_FFI) -lpthread -ldl -lm -o $(PULSE_RUST_STREAM_DIR)/ffi-oracle
+	$(PULSE_RUST_STREAM_DIR)/compare $(PULSE_RUST_STREAM_DIR)/oracle $(PULSE_RUST_STREAM_DIR)/ffi-oracle
+	$(MAKE) candidate-multiplexer-c-smoke candidate-send-c-smoke CANDIDATE_LANE=$(PULSE_RUST_ORACLE_LANE)
+	$(CC) $(PULSE_RUST_SHELL_FLAGS) -c shell/ism_shell.c -o $(PULSE_RUST_STREAM_DIR)/ism_shell.o
+	python3 migration/check_stream_artifacts.py selection --object $(PULSE_RUST_STREAM_DIR)/ism_shell.o
+	$(CC) $(PULSE_RUST_SHELL_FLAGS) -Wl,--gc-sections migration/rust/pulse_stream_shell_smoke.c \
+	  $(PULSE_RUST_STREAM_DIR)/ism_shell.o shell/pulse_stream_adapter.c shell/pulse_table_adapter.c \
+	  shell/pulse_send_adapter.c dist/$(PULSE_RUST_ORACLE_LANE)/pulse-multiplexer/libism_pulse_table.a \
+	  dist/$(PULSE_RUST_ORACLE_LANE)/pulse-send/libism_pulse_send.a \
+	  $(PULSE_RUST_STREAM_FFI) -lpthread -ldl -lm -o $(PULSE_RUST_STREAM_DIR)/shell-smoke
+	$(PULSE_RUST_STREAM_DIR)/shell-smoke
+
 assess-pulse-pilot-rust: verify-pulse-pilot
 	@mkdir -p $(PULSE_PILOT_RUST_DIR)
 	$(RM) $(PULSE_PILOT_RUST_DIR)/out.krml $(PULSE_RUST_REF_FILE) $(PULSE_RUST_VALUE_FILE) $(PULSE_PILOT_RUST_DIR)/rust-translation.log

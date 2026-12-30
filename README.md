@@ -387,7 +387,12 @@ podman run --rm \
 ```
 
 For a different F* release, use `make pulse-rust-stream-smoke` in the exploration image to test Rust independently.
-The scheduled job uses this optional test. Neither test changes the default runtime.
+The scheduled job uses this optional test.
+
+Use `make pulse-rust-stream-shell-smoke` in the pinned exploration image to test the [Rust adapter with the C shell](docs/UNVERIFIED_SHELL.md#rust-stream-calls-from-c).
+This target includes `pulse-rust-stream-compare`. It checks the generated source against the reviewed digest and links the Rust adapter to the shell.
+It tests separate data and FIN calls. The default runtime still uses guarded Pulse C ingress.
+The optional `pinned-rust-stream` job runs on the schedule and on manual requests.
 
 The [Rust library](migration/rust/pulse_stream.rs) checks the message size, declared input length, and expected length before dispatch.
 Use `make pulse-rust-stream-library` in the exploration image to build only the library.
