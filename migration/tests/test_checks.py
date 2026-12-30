@@ -256,7 +256,8 @@ class PromotionTests(unittest.TestCase):
         actual = [source for line in commands.splitlines() if line.startswith("for f in ")
                   for source in line.split("; do")[0].split()[3:]]
         self.assertCountEqual(actual, declared)
-        self.assertEqual(len(set(actual)), 65)
+        self.assertEqual(len(set(actual)), 66)
+        self.assertIn("migration/DNS.Migration.PulseShellBoundaryRef32.fst", actual)
         self.assertIn("migration/DNS.Migration.PulseSend.fsti", actual)
         self.assertIn("obj/pulse-v2026.09.13/", commands)
         self.assertIn("check_toolchain.py", commands)
@@ -318,6 +319,49 @@ class MakeTests(unittest.TestCase):
     def dry_run(self, target, *args):
         return subprocess.check_output(["make", "-n", target, "ISM_BACKEND=lowstar", *args],
                                        cwd=ROOT, env=make_environment(), text=True)
+
+    def test_rust_pilot_uses_checked_dependencies_and_local_outputs(self):
+        commands = self.dry_run("pulse-rust-smoke", "BUILD_LANE=exploration-test")
+        output = "dist/exploration-test/pulse-rust"
+        self.assertIn("obj/exploration-test/pulse-pilot", commands)
+        self.assertIn("--cache_checked_modules", commands)
+        self.assertIn("DNS.Migration.PulseShellBoundaryRef32.fst", commands)
+        self.assertIn("Pulse.Lib.Pervasives", commands)
+        self.assertIn("-warn-error @1@2@4@5@15", commands)
+        self.assertIn(f"--test {output}/pulse_value_ffi.rs", commands)
+        self.assertIn(f"--crate-type staticlib {output}/pulse_value_ffi.rs", commands)
+        for option in ("--no_cmi", "--lax", "--admit_smt_queries", "dist/pulse-rust/"):
+            self.assertNotIn(option, commands)
+        wrapper = (ROOT / "migration/rust/pulse_value_ffi.rs").read_text()
+        self.assertNotIn("#[path", wrapper)
+        self.assertIn("#[forbid(unsafe_code)]", wrapper)
+
+    def test_rust_assessment_rejects_stale_modules_and_translation_errors(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            output = root / "dist/pulse-rust"
+            (output / "dns").mkdir(parents=True)
+            compiler = root / "bin/fstar.exe"
+            compiler.parent.mkdir()
+            compiler.write_text('#!/bin/sh\necho test > "$OUTPUT/out.krml"\n')
+            compiler.chmod(0o755)
+            translator = root / "bin/krml"
+            modules = [output / f"dns/migration_pulseshellboundary{suffix}.rs"
+                       for suffix in ("value", "ref32")]
+            for generated, error in ((1, ""), (2, "ERROR translating"), (2, "")):
+                with self.subTest(generated=generated, error=error):
+                    for path in modules:
+                        path.write_text("stale")
+                    translator.write_text("#!/bin/sh\n" + "".join(
+                        f'echo fresh > "{path}"\n' for path in modules[:generated]
+                    ) + f'echo "{error}"\n')
+                    translator.chmod(0o755)
+                    result = subprocess.run(
+                        ["make", "assess-pulse-pilot-rust", f"FSTAR_HOME={root}",
+                         f"DIST_DIR={root}/dist", f"OBJ_DIR={root}/obj"],
+                        cwd=ROOT, env=dict(make_environment(), OUTPUT=str(output)),
+                        text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                    self.assertEqual(result.returncode == 0, generated == 2 and not error, result.stdout)
 
     def test_candidate_artifacts_are_isolated_and_no_rust(self):
         commands = self.dry_run("candidate-check", "FSTAR_HOME=/candidate")

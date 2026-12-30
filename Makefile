@@ -63,34 +63,23 @@ FSTAR_OPTS  = --odir $(OBJ_DIR) --cache_dir $(OBJ_DIR) \
 
 PULSE_PILOT_OBJ_DIR = $(OBJ_DIR)/pulse-pilot
 PULSE_PILOT_RUST_DIR = $(DIST_DIR)/pulse-rust
-PULSE_REF_PILOT_FST_FILE = $(MIGRATION_DIR)/DNS.Migration.PulseShellBoundary.fst
-PULSE_VALUE_PILOT_FST_FILE = $(MIGRATION_DIR)/DNS.Migration.PulseShellBoundaryValue.fst
-PULSE_PILOT_FST_FILES = $(PULSE_REF_PILOT_FST_FILE) $(PULSE_VALUE_PILOT_FST_FILE)
-PULSE_REF_PILOT_KRML_FILE = $(PULSE_PILOT_RUST_DIR)/DNS_Migration_PulseShellBoundary.krml
-PULSE_VALUE_PILOT_KRML_FILE = $(PULSE_PILOT_RUST_DIR)/DNS_Migration_PulseShellBoundaryValue.krml
-PULSE_REF_PILOT_RUST_LOG = $(PULSE_PILOT_RUST_DIR)/rust-ref-translation.log
-PULSE_VALUE_PILOT_RUST_LOG = $(PULSE_PILOT_RUST_DIR)/rust-value-translation.log
-PULSE_VALUE_PILOT_RUST_FILE = $(PULSE_PILOT_RUST_DIR)/dns/migration_pulseshellboundaryvalue.rs
-PULSE_RUST_SMOKE_FILE = $(PULSE_PILOT_RUST_DIR)/pulse_value_smoke.rs
-PULSE_RUST_SMOKE_BIN = $(PULSE_PILOT_RUST_DIR)/pulse-value-smoke
-PULSE_RUST_FFI_SOURCE = $(MIGRATION_DIR)/rust/pulse_value_ffi.rs
+PULSE_VALUE_PILOT = DNS.Migration.PulseShellBoundaryValue
+PULSE_REF32_PILOT = DNS.Migration.PulseShellBoundaryRef32
+PULSE_VALUE_PILOT_FST_FILE = $(MIGRATION_DIR)/$(PULSE_VALUE_PILOT).fst
+PULSE_REF32_PILOT_FST_FILE = $(MIGRATION_DIR)/$(PULSE_REF32_PILOT).fst
+PULSE_PILOT_FST_FILES = $(MIGRATION_DIR)/DNS.Migration.PulseShellBoundary.fst \
+                        $(PULSE_VALUE_PILOT_FST_FILE) $(PULSE_REF32_PILOT_FST_FILE)
+PULSE_PILOT_FSTAR_OPTS = --cache_checked_modules --cache_dir $(PULSE_PILOT_OBJ_DIR) \
+                         $(addprefix --include , $(PULSE_INCLUDE_DIRS))
+PULSE_RUST_REF_FILE = $(PULSE_PILOT_RUST_DIR)/dns/migration_pulseshellboundaryref32.rs
+PULSE_RUST_VALUE_FILE = $(PULSE_PILOT_RUST_DIR)/dns/migration_pulseshellboundaryvalue.rs
+PULSE_RUST_LOG = $(PULSE_PILOT_RUST_DIR)/rust-translation.log
+PULSE_RUST_MODULES = $(PULSE_VALUE_PILOT) $(PULSE_REF32_PILOT) Pulse.Lib.Pervasives
+PULSE_RUST_SOURCE = $(PULSE_PILOT_RUST_DIR)/pulse_value_ffi.rs
+PULSE_RUST_SMOKE_BIN = $(PULSE_PILOT_RUST_DIR)/pulse-rust-smoke
 PULSE_RUST_FFI_LIB = $(PULSE_PILOT_RUST_DIR)/libpulse_value_ffi.a
-PULSE_RUST_FFI_SMOKE_C_SOURCE = $(MIGRATION_DIR)/rust/pulse_value_ffi_smoke.c
 PULSE_RUST_FFI_SMOKE_BIN = $(PULSE_PILOT_RUST_DIR)/pulse-value-ffi-smoke
 RUSTC ?= rustc
-PULSE_PILOT_FSTAR_OPTS = --odir $(PULSE_PILOT_OBJ_DIR) \
-                         --cache_dir $(PULSE_PILOT_OBJ_DIR) \
-                         $(addprefix --include , $(PULSE_INCLUDE_DIRS))
-PULSE_PILOT_KRML_EXTRACT_OPTS = -fsopt --no_cmi \
-                                -verify \
-                                -backend rust \
-                                -skip-translation \
-                                -tmpdir $(PULSE_PILOT_RUST_DIR) \
-                                $(addprefix -I , $(PULSE_INCLUDE_DIRS))
-PULSE_PILOT_RUST_TRANSLATE_OPTS = -backend rust \
-                                  -drop C \
-                                  -skip-compilation \
-                                  -tmpdir $(PULSE_PILOT_RUST_DIR)
 
 EVERPARSE_FSTAR_OPTS = --odir $(EVERPARSE_OUT_DIR) --cache_dir $(EVERPARSE_OUT_DIR) \
                        $(addprefix --include , $(EVERPARSE_INCLUDE_DIRS)) \
@@ -222,84 +211,28 @@ verify-pulse-pilot:
 		$(FSTAR_HOME)/bin/fstar.exe $(PULSE_PILOT_FSTAR_OPTS) $$f || exit $$?; \
 	done
 
-assess-pulse-pilot-rust:
+assess-pulse-pilot-rust: verify-pulse-pilot
 	@mkdir -p $(PULSE_PILOT_RUST_DIR)
-	@echo "Extracting Pulse ref-based pilot to KaRaMeL for Rust assessment..."
-	$(PULSE_KRML) $(PULSE_PILOT_KRML_EXTRACT_OPTS) $(PULSE_REF_PILOT_FST_FILE)
-	@test -s $(PULSE_REF_PILOT_KRML_FILE)
-	@echo "Attempting Pulse ref-based pilot Rust translation..."
-	@set +e; \
-	$(PULSE_KRML) $(PULSE_PILOT_RUST_TRANSLATE_OPTS) $(PULSE_REF_PILOT_KRML_FILE) >$(PULSE_REF_PILOT_RUST_LOG) 2>&1; \
-	status=$$?; \
-	if grep -q "ERROR translating" $(PULSE_REF_PILOT_RUST_LOG); then \
-		cat $(PULSE_REF_PILOT_RUST_LOG); \
-		exit 1; \
-	elif [ $$status -eq 0 ]; then \
-		echo "Pulse ref-based pilot Rust translation succeeded."; \
-	else \
-		if grep -q "Pulse.Lib.Reference.op_Bang has no corresponding implementation" $(PULSE_REF_PILOT_RUST_LOG); then \
-			echo "Pulse ref-based pilot Rust translation is blocked by missing Pulse.Lib.Reference runtime support; see $(PULSE_REF_PILOT_RUST_LOG)."; \
-		else \
-			cat $(PULSE_REF_PILOT_RUST_LOG); \
-			exit $$status; \
-		fi; \
-	fi
-	@echo "Extracting Pulse value-state pilot to KaRaMeL for Rust assessment..."
-	$(PULSE_KRML) $(PULSE_PILOT_KRML_EXTRACT_OPTS) $(PULSE_VALUE_PILOT_FST_FILE)
-	@test -s $(PULSE_VALUE_PILOT_KRML_FILE)
-	@echo "Attempting Pulse value-state pilot Rust translation..."
-	@set +e; \
-	$(PULSE_KRML) $(PULSE_PILOT_RUST_TRANSLATE_OPTS) $(PULSE_VALUE_PILOT_KRML_FILE) >$(PULSE_VALUE_PILOT_RUST_LOG) 2>&1; \
-	status=$$?; \
-	if grep -q "ERROR translating" $(PULSE_VALUE_PILOT_RUST_LOG); then \
-		cat $(PULSE_VALUE_PILOT_RUST_LOG); \
-		exit 1; \
-	elif [ $$status -ne 0 ]; then \
-		cat $(PULSE_VALUE_PILOT_RUST_LOG); \
-		exit $$status; \
-	fi
-	@echo "Pulse value-state pilot Rust translation succeeded; see $(PULSE_PILOT_RUST_DIR)."
+	$(RM) $(PULSE_PILOT_RUST_DIR)/out.krml $(PULSE_RUST_REF_FILE) $(PULSE_RUST_VALUE_FILE) $(PULSE_RUST_LOG)
+	$(FSTAR_HOME)/bin/fstar.exe $(PULSE_PILOT_FSTAR_OPTS) --warn_error +250 \
+	  --odir $(PULSE_PILOT_RUST_DIR) --codegen krml --extract '$(PULSE_RUST_MODULES)' \
+	  $(PULSE_REF32_PILOT_FST_FILE)
+	@test -s $(PULSE_PILOT_RUST_DIR)/out.krml
+	@$(PULSE_KRML) -tmpdir $(PULSE_PILOT_RUST_DIR) -backend rust -skip-compilation \
+	  -warn-error @1@2@4@5@15 -bundle '$(PULSE_REF32_PILOT)=$(PULSE_REF32_PILOT),Pulse.Lib.Pervasives' \
+	  $(PULSE_PILOT_RUST_DIR)/out.krml >$(PULSE_RUST_LOG) 2>&1 || { cat $(PULSE_RUST_LOG); exit 1; }
+	@if grep -q 'ERROR translating' $(PULSE_RUST_LOG); then cat $(PULSE_RUST_LOG); exit 1; fi
+	@test -s $(PULSE_RUST_REF_FILE)
+	@test -s $(PULSE_RUST_VALUE_FILE)
 
 pulse-rust-smoke: assess-pulse-pilot-rust
-	@test -s $(PULSE_VALUE_PILOT_RUST_FILE)
-	@command -v $(RUSTC) >/dev/null 2>&1 || { \
-		echo "Rust compiler '$(RUSTC)' was not found."; \
-		echo "Install rustc or use Containerfile.migration."; \
-		exit 127; \
-	}
-	@printf '%s\n' \
-	  '#[path = "dns/migration_pulseshellboundaryvalue.rs"]' \
-	  'mod migration_pulseshellboundaryvalue;' \
-	  '' \
-	  'use migration_pulseshellboundaryvalue as pilot;' \
-	  '' \
-	  'fn main() {' \
-	  '    let initial = pilot::stream_state {' \
-	  '        buffered: 4,' \
-	  '        capacity: 12,' \
-	  '        phase: pilot::shell_phase::ValueReading,' \
-	  '    };' \
-	  '    assert!(pilot::uu___is_ValueReading(initial.phase));' \
-	  '    assert_eq!(pilot::available(initial), 8);' \
-	  '    assert!(pilot::accepts_fragment(initial, 8));' \
-	  '    let accepted = pilot::dispatch_authenticated_bytes_value(initial, 8);' \
-	  '    assert!(accepted.accepted);' \
-	  '    assert_eq!(accepted.next.buffered, 12);' \
-	  '    assert!(matches!(accepted.next.phase, pilot::shell_phase::ValueProcessing));' \
-	  '    assert!(pilot::uu___is_ValueProcessing(accepted.next.phase));' \
-	  '    let rejected = pilot::dispatch_authenticated_bytes_value(accepted.next, 1);' \
-	  '    assert!(!rejected.accepted);' \
-	  '    assert!(matches!(rejected.next.phase, pilot::shell_phase::ValueClosed));' \
-	  '    assert!(pilot::uu___is_ValueClosed(rejected.next.phase));' \
-	  '}' \
-	  > $(PULSE_RUST_SMOKE_FILE)
-	$(RUSTC) --edition=2021 $(PULSE_RUST_SMOKE_FILE) -o $(PULSE_RUST_SMOKE_BIN)
+	cp $(MIGRATION_DIR)/rust/pulse_value_ffi.rs $(PULSE_RUST_SOURCE)
+	$(RUSTC) --edition=2021 --test $(PULSE_RUST_SOURCE) -o $(PULSE_RUST_SMOKE_BIN)
 	$(PULSE_RUST_SMOKE_BIN)
-	@echo "Pulse value-state generated Rust compiled and ran successfully."
-	$(RUSTC) --edition=2021 --crate-type staticlib $(PULSE_RUST_FFI_SOURCE) -o $(PULSE_RUST_FFI_LIB)
-	$(CC) -std=c11 $(PULSE_RUST_FFI_SMOKE_C_SOURCE) $(PULSE_RUST_FFI_LIB) -lpthread -ldl -lm -o $(PULSE_RUST_FFI_SMOKE_BIN)
+	$(RUSTC) --edition=2021 --crate-type staticlib $(PULSE_RUST_SOURCE) -o $(PULSE_RUST_FFI_LIB)
+	$(CC) -std=c11 -Wall -Wextra -Werror $(MIGRATION_DIR)/rust/pulse_value_ffi_smoke.c \
+	  $(PULSE_RUST_FFI_LIB) -lpthread -ldl -lm -o $(PULSE_RUST_FFI_SMOKE_BIN)
 	$(PULSE_RUST_FFI_SMOKE_BIN)
-	@echo "Pulse value-state Rust FFI wrapper compiled, linked, and ran successfully."
 
 ifeq ($(ISM_BACKEND),lowstar)
 # 3. Extraction Stage

@@ -43,5 +43,20 @@ int main(void) {
   if (invalid.accepted != 0u) return 8;
   if (invalid.next.phase != DNS_PULSE_PHASE_CLOSED) return 9;
 
+  DnsPulseStreamState near_limit = {UINT32_MAX - 1u, UINT32_MAX, DNS_PULSE_PHASE_READING};
+  DnsPulseDispatchResult full = dns_pulse_dispatch_authenticated_bytes(near_limit, 1u);
+  if (full.accepted != 1u || full.next.buffered != UINT32_MAX ||
+      full.next.capacity != UINT32_MAX || full.next.phase != DNS_PULSE_PHASE_PROCESSING) return 10;
+  DnsPulseDispatchResult overflow = dns_pulse_dispatch_authenticated_bytes(near_limit, 2u);
+  if (overflow.accepted != 0u || overflow.next.buffered != near_limit.buffered ||
+      overflow.next.capacity != UINT32_MAX || overflow.next.phase != DNS_PULSE_PHASE_CLOSED) return 11;
+
+  DnsPulseStreamState overfull = {UINT32_MAX, 0u, DNS_PULSE_PHASE_CLOSED};
+  if (dns_pulse_available(overfull) != 0u) return 12;
+  if (dns_pulse_accepts_fragment(overfull, 1u) != 0u) return 13;
+  DnsPulseDispatchResult empty = dns_pulse_dispatch_authenticated_bytes(overfull, 0u);
+  if (empty.accepted != 1u || empty.next.buffered != UINT32_MAX ||
+      empty.next.capacity != 0u || empty.next.phase != DNS_PULSE_PHASE_PROCESSING) return 14;
+
   return 0;
 }

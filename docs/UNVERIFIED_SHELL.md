@@ -177,32 +177,34 @@ See the [trusted boundaries](THREAT_MODEL.md).
 
 ## Pulse/Rust Migration ABI
 
-The migration lane also exercises a value-state Pulse shell-boundary pilot that
-extracts to Rust. It is not a production shell ABI yet, but `make
-pulse-rust-smoke` verifies the current FFI shape by:
+The optional `make pulse-rust-smoke` test extracts two 32-bit capacity counters.
+It compares the generated Rust value and reference functions with an independent capacity calculation.
+It also links a C caller to the unverified Rust static library.
+The build compiles both tests with the modules from the current build directory.
 
-- extracting `migration/DNS.Migration.PulseShellBoundaryValue.fst` to Rust;
-- compiling an unverified Rust `staticlib` wrapper around the generated module;
-- linking a tiny C caller against that wrapper.
-
-The wrapper deliberately exposes only C-friendly value types:
+C passes the state by value and receives a new state by value.
+The C interface uses these fields.
 
 - `uint32_t buffered`
 - `uint32_t capacity`
 - `uint32_t phase`
-- `uint8_t accepted`
+- `uint8_t accepted` (0 or 1)
 
-Phase values are:
+The phase codes are 0 for reading, 1 for processing, and 2 for closed.
+The wrapper converts any other input code to closed. C never uses the Rust enum layout.
 
-- `0`: reading
-- `1`: processing
-- `2`: closed
+The generated reference function reads and writes `state[0]`. An empty slice would cause a panic.
+The wrapper uses `std::slice::from_mut` to borrow one local record exclusively during dispatch.
+No pointer crosses the C boundary. The generated modules use no external crates or heap storage.
+The build forbids unsafe code in these modules.
 
-Invalid phase values are treated as `closed` before calling the generated Rust
-module. The wrapper owns no buffers and performs no DNS parsing, QUIC/TLS,
-allocation, or scheduling. It only adapts the generated value-state Rust
-functions to an extern-friendly shape so a future shell can call a stable
-boundary without depending on generated Rust enum layout.
+The counter accepts a length up to the remaining capacity, independent of the input phase.
+Available space is zero when the counter exceeds capacity.
+Acceptance adds the length and selects processing. Rejection preserves the counter and selects closed.
+Both results preserve capacity. A zero length always succeeds, even after closure.
+The F* proof covers the arithmetic and the state change, including the limits of the generated wrapping operations.
+It excludes the compiler, the wrapper, and the C ABI.
+This experiment has no stream buffer, FIN handling, DNS checks, or MsQuic callbacks. See DR-0065.
 
 ## Buffer Ownership
 
@@ -403,9 +405,7 @@ The unverified shell must stay small and auditable.
   gate uses test-only loopback credentials and live local UDP, and it checks
   receive-to-response preparation without proving production polling, timer, or
   send-path behavior.
-- Run `make pulse-rust-smoke` after migration-lane Pulse/Rust boundary changes
-  to compile the generated Rust, link the extern-friendly wrapper from C, and
-  keep the experimental ABI shape honest.
+- Run `make pulse-rust-smoke` after a change to the experimental Rust interface.
 - Keep generated EverParse wrapper symbols aligned with `make
   everparse-generate` and `make everparse-verify`.
 - Update `docs/THREAT_MODEL.md` whenever the shell gains or loses trusted

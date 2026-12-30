@@ -47,12 +47,10 @@ C/MsQuic shell. Rust is not on this migration's critical path.
 
 - [x] Retain the stable F* `v2026.03.24` baseline and a separate scheduled,
   non-blocking latest-F* exploration lane.
-- [x] Evaluate the existing pilots on F* `v2026.09.13`. Both verify; the
-  value-only Rust/C smoke passes, but the pilot omits the real DoQ lifecycle
-  and is not a verified/integrated replacement. The original full legacy build
-  failed on the multi-file invocation and removed HyperStack APIs. After fixing
-  invocation, the first full-build incompatibility is `Prims.op_Addition` in
-  `DNS.Name`; removed HyperStack remains another known porting dependency.
+- [x] Evaluate the original pilots on F* `v2026.09.13`. Both passed verification.
+  DR-0065 extends the Rust test to references. The pilots omit the DoQ lifecycle.
+  The original legacy build failed when F* received multiple files.
+  After that fix, `DNS.Name` failed at `Prims.op_Addition`. The legacy code also uses removed HyperStack APIs.
 - [x] **M1: Candidate lane.** F* `v2026.09.13` bundle checksum, bundled KaRaMeL
   and solver identities pinned; Z3 4.13.3 selected explicitly. EverParse pin
   recorded separately, actual C/OS toolchain recorded in provenance. Added
@@ -236,16 +234,12 @@ preserving the existing sequential ones.
 
 ### Experimental Rust extraction (independent)
 
-- [/] Assess the ref-based Rust path. The configured extraction pipeline still
-  reports missing `Pulse.Lib.Reference.op_Bang` implementation on the evaluated
-  F* `v2026.09.13`; this is not a demonstrated Pulse/C limitation.
-- [x] Extract a value-state pilot and compile/run generated Rust plus an
-  extern-friendly static library called from C using `make pulse-rust-smoke`.
-- [x] Document experimental ABI and Rust-specific promotion gates in
-  [UNVERIFIED_SHELL.md](UNVERIFIED_SHELL.md#pulserust-migration-abi) and DR-0014.
-- [ ] Revisit Rust runtime support, ownership, semantic coverage, generated-code
-  quality, and real integration before proposing a separate Rust promotion.
-  A passing value-only smoke does not close the failed ref-based path.
+- [x] Prove that the 32-bit reference update agrees with the original model and the value pilot.
+- [x] Extract both Rust modules with cross-module inlining. Reject missing output and translation errors.
+- [x] Compare both paths in Rust and call the reference update from C with `make pulse-rust-smoke`.
+- [x] Record ownership, slice bounds, and the [experimental ABI](UNVERIFIED_SHELL.md#pulserust-migration-abi) in DR-0065.
+- [ ] Assess Rust extraction for the real stream contract, including byte copies, FIN, and DNS ID checks.
+- [ ] Review generated code and test shell integration against the DR-0014 criteria before any Rust promotion.
 
 ### Existing parser and build work
 

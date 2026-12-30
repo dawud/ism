@@ -363,8 +363,9 @@ podman run --rm \
   make verify
 ```
 
-To compile and run the generated Rust smoke check for the value-state Pulse
-pilot, run:
+Use the following command to test the [experimental Rust interface](docs/UNVERIFIED_SHELL.md#pulserust-migration-abi).
+It compares the value and reference updates and runs a C caller.
+The test covers a capacity counter. The default C runtime has separate stream tests.
 
 ```bash
 podman run --rm \

@@ -64,7 +64,7 @@ The September 18 evaluation verified the existing pilots on F* `v2026.09.13`,
 but they do not implement the real stream lifecycle or replace a linked
 boundary. M2 and M3 added the stream proof and C implementation.
 M4 covers the [remaining contracts and selected runtime](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime).
-The reference pilot's Rust extraction failure is not evidence of a C blocker.
+DR-0065 adds a [32-bit reference pilot](UNVERIFIED_SHELL.md#pulserust-migration-abi) for the optional Rust test.
 
 The following milestones record the implementation order. The Low* baseline remains available.
 
@@ -203,7 +203,7 @@ The following milestones record the implementation order. The Low* baseline rema
    DR-0061 retires [three empty interfaces](PULSE_MIGRATION_INVENTORY.md#empty-interfaces-and-rollback) and keeps the context type and cache permission.
    DR-0062 retires the [gateway and handshake models](PULSE_MIGRATION_INVENTORY.md#retired-security-models) and their abstract interfaces.
    DR-0063 adds the security context to the candidate proof build.
-   The candidate verifies 65 of 85 files. The stable build alone verifies 19 files.
+   At M4, the candidate verified 65 of 85 files. Only the stable build verified 19 files.
    EverParse verifies the remaining adapter separately.
 
    DR-0036 removes the remaining legacy helper calls from the selected worker shell object.

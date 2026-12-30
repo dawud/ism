@@ -335,20 +335,12 @@ checked production boundary only when all of the following are true:
 - stable-lane gates still pass: `make verify`, `make extract`, and the relevant
   C smoke gates.
 
-**Pilot Result:** The first migration-lane Pulse shell-boundary pilot verifies
-on F* `v2026.05.10` and emits a KaRaMeL `.krml` artifact. The ref-based pilot is
-not yet usable for Rust extraction: KaRaMeL reports that the generated pilot
-depends on `Pulse.Lib.Reference.op_Bang`, which has no corresponding runtime
-implementation in the current toolchain. A second value-state pilot avoids
-Pulse references, uses `FStar.UInt32.t` for the FFI-visible state, and translates
-to safe Rust when the unused `C` support module is dropped from the Rust backend
-pass. The generated value-state Rust now compiles and runs through the
-migration-only `make pulse-rust-smoke` gate, which also builds an unverified
-extern-friendly Rust `staticlib` wrapper and links it from C using only
-`uint32_t`/`uint8_t` value fields. This keeps Pulse viable as a proof and
-state-modeling path, but the Rust promotion path should favor
-extraction-supported value-state APIs unless Pulse reference runtime support is
-proven.
+**Original pilot result** (see DR-0065 for the new assessment)
+
+The first reference pilot passed F* verification on `v2026.05.10`.
+The original Rust extraction reported a missing `Pulse.Lib.Reference.op_Bang` implementation.
+The value pilot used 32-bit fields and omitted the unused C support module.
+Its generated Rust and the C caller passed the original smoke test.
 
 ## DR-0015: Defer Aeneas Until a Concrete Rust Audit Use Case Exists
 
@@ -1818,3 +1810,26 @@ The [review](PULSE_MIGRATION_INVENTORY.md#m5-promotion) found higher CPU costs a
 Accept those costs for the prototype. Measure the deployment workload before selecting a production configuration.
 The [trusted boundary](THREAT_MODEL.md) includes the C adapters, callback order, and validator decisions.
 The tests establish no end-to-end equivalence or concurrency guarantee.
+
+## DR-0065 Keep the fixed-width Rust pilot experimental
+
+Accepted on 2026-12-29. This updates the Rust assessment in DR-0014. DR-0064 still selects the C runtime.
+
+Keep the original natural number model as the specification.
+Extract a Pulse reference update over the same 32-bit state as the value pilot.
+F* proves that both transitions agree on the decision and the next state for every representable input.
+The proof also covers counters above capacity. The model accepts a zero-length fragment even in a closed state.
+
+Use cross-module inlining and bundle `Pulse.Lib.Pervasives` with the reference module.
+With `--no_cmi`, KaRaMeL reported a missing `Pulse.Lib.Reference.op_Bang` implementation.
+With inlining, the original pilot still failed the strict machine integer check.
+The 32-bit pilot needs no replacement primitive or exception for translation errors.
+
+Keep the [experimental C interface](UNVERIFIED_SHELL.md#pulserust-migration-abi) by value.
+The Rust wrapper supplies a one-element mutable slice for the duration of the call.
+The wrapper and the translation remain outside the F* proof.
+Require separate evidence for the real stream contract and shell integration before any Rust promotion.
+
+On x86-64 Linux, `make pulse-rust-smoke` passed with F* `v2026.09.13` and `v2026.05.10` and Rust `1.95.0`.
+The Rust test covered 1,372 combinations of counters, lengths, and phase codes.
+Both the Rust test and the C caller detected an inverted decision in a temporary copy of the generated reference function.

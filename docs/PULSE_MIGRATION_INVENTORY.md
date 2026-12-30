@@ -28,6 +28,10 @@ The separate EverParse build uses `everparse-verify`. The inventory rejects an u
 
 ## Complete source inventory
 
+DR-0065 adds one reference pilot after M5. The current inventory has 86 files.
+Pulse verifies 66 files, including 34 that only Pulse verifies. The C extraction sets have the same sizes as in M5.
+The historical counts below describe the inputs at each review.
+
 | File | Gate | Contracts and limits to preserve | Migration disposition |
 | --- | --- | --- | --- |
 | `src/transport/DNS.QUIC.StreamMapping.fst` | verify+extract | Exact shared-model transitions and byte-copy footprint, FIN and zero ID, bounds, mutation footprint; body-fragmentation lemma; caller-owned 65535-byte storage | M2 ABI-preserving bridge; retained baseline and M3 differential oracle; mixed shell uses Pulse ingress/FIN |
@@ -37,7 +41,8 @@ The separate EverParse build uses `everparse-verify`. The inventory rejects an u
 | `migration/DNS.Migration.PulseStream.Tests.fst` | candidate-verify | Split prefix, byte copies, FIN, invalid and terminal phases, dispatch results, and mismatched ID rejection. | Candidate proof tests only. |
 | `migration/DNS.Migration.PulseIngress.fst` | candidate-verify+extract | Combined fragment dispatch with optional FIN. Exact phase, shell code, and byte effects. Matching ID and separate ownership. | Ingress ABI version 2 exposes the shared code and guard. Authentication remains external. |
 | `migration/DNS.Migration.PulseIngress.Tests.fst` | candidate-verify | Combined dispatch, empty FIN agreement, malformed input, terminal states, and rejected ownership misuse. | Candidate proof tests only. |
-| `migration/DNS.Migration.PulseShellBoundary.fst` | candidate-verify | Original reference-based capacity counter; no real DoQ lifecycle | Retained pilot; optional Rust assessment is separate |
+| `migration/DNS.Migration.PulseShellBoundary.fst` | candidate-verify | Original reference counter with natural numbers. | The 32-bit proof uses this model. |
+| `migration/DNS.Migration.PulseShellBoundaryRef32.fst` | candidate-verify | The reference update preserves ownership and agrees with both counters for all 32-bit inputs. | Only the optional Rust test extracts this module. |
 | `migration/DNS.Migration.PulseShellBoundaryValue.fst` | candidate-verify+extract | Original pure value capacity counter; no real DoQ lifecycle | Retained candidate C smoke and optional Rust experiment |
 | `src/transport/DNS.QUIC.Multiplexer.fst` | verify+extract | Lookup and close select the first matching active slot. Close specifies the swap and count. Allocation preserves other active slots under separation. | The caller initializes all slots. Stable workers retain their internal lookups. |
 | `src/transport/DNS.QUIC.TableModel.fst` | verify+extract, candidate-verify+extract | Distinct slots, swap properties, and the first matching active slot or a miss. | Stable and Pulse close proofs use the same predicate. Ghost definitions disappear during extraction. |
@@ -1779,7 +1784,7 @@ The M4 review used the Low* compiler by default. [M5](#m5-promotion) promotes Pu
 2. In the same checkout, run `make FSTAR_HOME=/missing KRML_HOME=/missing pulse-guarded-ingress-runtime-check` in the stable image.
 
 The first command checks the inventory against the full checkout.
-It copies only the 65 candidate F* inputs, build files, and C sources into a temporary directory.
+It copies only the current candidate F* inputs, build files, and C sources into a temporary directory.
 The directory starts without checked modules, extraction products, or stable-only F* sources.
 The build uses the pinned candidate compiler and its bundled KaRaMeL.
 It runs the same proof, extraction, and standalone C targets as `candidate-check`.
