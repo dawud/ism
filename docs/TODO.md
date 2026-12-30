@@ -240,7 +240,7 @@ preserving the existing sequential ones.
 - [x] Record ownership, slice bounds, and the [experimental ABI](UNVERIFIED_SHELL.md#pulserust-migration-abi) in DR-0065.
 - [x] Extract the [stream operations](UNVERIFIED_SHELL.md#experimental-rust-stream) with separate borrows under DR-0066.
 - [x] Test exact copies, FIN, and all DNS IDs. Compare the Rust results with the pinned C implementation.
-- [ ] Define a safe Rust interface that enforces slice lengths and phase bounds before each call.
+- [x] Check slice lengths and phase bounds in the [Rust library](../migration/rust/pulse_stream.rs) before each call. See DR-0067.
 - [ ] Review generated code and test shell integration against the DR-0014 criteria before any Rust promotion.
 
 ### Existing parser and build work

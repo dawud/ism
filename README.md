@@ -389,6 +389,10 @@ podman run --rm \
 For a different F* release, use `make pulse-rust-stream-smoke` in the exploration image to test Rust independently.
 The scheduled job uses this optional test. Neither test changes the default runtime.
 
+The [Rust library](migration/rust/pulse_stream.rs) checks the message size, declared input length, and expected length before dispatch.
+Use `make pulse-rust-stream-library` in the exploration image to build only the library.
+The build writes `libpulse_stream.rlib` under `dist/exploration-<version>/pulse-rust-stream/`.
+
 ### Manual build
 
 Use the [Makefile](Makefile) and the [toolchain lock](migration/toolchain.lock) for the default build.

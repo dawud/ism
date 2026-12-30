@@ -350,7 +350,10 @@ class MakeTests(unittest.TestCase):
         self.assertIn("-backend rust", commands)
         self.assertIn("DNS.Migration.PulseStreamRust,Pulse.Lib.Pervasives", commands)
         self.assertIn(f"test -s {output}/dns/migration_pulsestreamrust.rs", commands)
-        self.assertIn(f"--test -F unsafe-code {output}/pulse_stream_smoke.rs", commands)
+        self.assertIn(f"--crate-type rlib -F unsafe-code {output}/pulse_stream.rs", commands)
+        self.assertIn("--test -F unsafe-code migration/rust/pulse_stream_smoke.rs", commands)
+        self.assertIn(f"rustdoc --edition=2021 --test {output}/pulse_stream.rs", commands)
+        self.assertEqual(commands.count(f"--extern pulse_stream={output}/libpulse_stream.rlib"), 2)
         for option in ("--no_cmi", "--lax", "--admit_smt_queries", "-drop ", "-library ",
                        "check_toolchain.py", "pulse-rust/", "dist/candidate-"):
             self.assertNotIn(option, commands)
@@ -369,6 +372,8 @@ class MakeTests(unittest.TestCase):
         self.assertIn("check_stream_artifacts.py record", commands)
         self.assertIn("migration/rust/pulse_stream_oracle.c", commands)
         self.assertIn("migration/rust/pulse_stream_compare.rs", commands)
+        library = "dist/exploration-test/pulse-rust-stream/libpulse_stream.rlib"
+        self.assertEqual(commands.count(f"--extern pulse_stream={library}"), 3)
         self.assertIn(archive, commands)
         self.assertNotIn("dist/candidate-", commands)
         self.assertNotIn("dist/pulse-v", commands)

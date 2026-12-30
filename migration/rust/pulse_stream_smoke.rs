@@ -1,22 +1,18 @@
-#[allow(dead_code)]
-#[path = "dns/migration_pulsestreamrust.rs"]
-mod stream;
+use pulse_stream::{
+    self as stream, Dispatch, DispatchError, Phase, Phase::*, MESSAGE_CAPACITY as CAPACITY,
+};
 
-use stream::stream_phase::{self as Phase, *};
-
-const CAPACITY: usize = 65535;
 const UNTOUCHED: u8 = 0x79;
 
-fn check(result: stream::result, id: u64, phase: Phase, code: u8) {
+fn check(result: Dispatch, id: u64, phase: Phase, code: u8) {
     assert_eq!(result.stream_id, id);
-    assert!(result.phase == phase);
+    assert_eq!(result.phase, phase);
     assert_eq!(result.code, code);
 }
 
-fn data(id: u64, phase: Phase, message: &mut [u8], fragment: &[u8]) -> stream::result {
-    assert!(message.len() >= CAPACITY);
+fn data(id: u64, phase: Phase, message: &mut [u8], fragment: &[u8]) -> Dispatch {
     let len = u32::try_from(fragment.len()).unwrap();
-    stream::dispatch_data(id, phase, message, fragment, len)
+    stream::dispatch_data(id, phase, message, fragment, len).unwrap()
 }
 
 #[test]
@@ -27,8 +23,8 @@ fn every_split_of_minimum_frame() {
         let first = data(7, ReadingLength, &mut message, &query[..split]);
         let (phase, code) = match split {
             0 => (ReadingLength, 0),
-            1 => (ReadingLengthHigh { _0: 0 }, 0),
-            14 => (AwaitingFin { _0: 12 }, 4),
+            1 => (ReadingLengthHigh(0), 0),
+            14 => (AwaitingFin(12), 4),
             _ => (
                 ReadingMessage {
                     expected: 12,
@@ -42,16 +38,21 @@ fn every_split_of_minimum_frame() {
         assert_eq!(&message[..copied], &query[2..2 + copied]);
         assert!(message[copied..].iter().all(|&b| b == UNTOUCHED));
         if split < query.len() {
-            check(stream::dispatch_fin(7, first.phase, &message), 7, Done, 3);
+            check(
+                stream::dispatch_fin(7, first.phase, &message).unwrap(),
+                7,
+                Done,
+                3,
+            );
         }
         let last = data(7, first.phase, &mut message, &query[split..]);
-        check(last, 7, AwaitingFin { _0: 12 }, 4);
+        check(last, 7, AwaitingFin(12), 4);
         assert_eq!(&message[..12], &query[2..]);
         assert!(message[12..].iter().all(|&b| b == UNTOUCHED));
-        let fin = stream::dispatch_fin(7, last.phase, &message);
-        check(fin, 7, Processing { _0: 12 }, 2);
+        let fin = stream::dispatch_fin(7, last.phase, &message).unwrap();
+        check(fin, 7, Processing(12), 2);
         check(
-            stream::dispatch_fin(7, fin.phase, &message),
+            stream::dispatch_fin(7, fin.phase, &message).unwrap(),
             7,
             fin.phase,
             2,
@@ -66,8 +67,8 @@ fn every_split_of_minimum_frame() {
 fn split_prefix_and_dns_id_across_fragments() {
     for id in [[0, 0], [1, 0], [0, 1]] {
         let mut message = vec![UNTOUCHED; CAPACITY];
-        let first = stream::dispatch_data(9, ReadingLength, &mut message, &[1, 255], 1);
-        check(first, 9, ReadingLengthHigh { _0: 1 }, 0);
+        let first = stream::dispatch_data(9, ReadingLength, &mut message, &[1, 255], 1).unwrap();
+        check(first, 9, ReadingLengthHigh(1), 0);
         let empty = data(9, first.phase, &mut message, &[]);
         check(empty, 9, first.phase, 0);
         let high = data(9, empty.phase, &mut message, &[2, id[0]]);
@@ -83,13 +84,13 @@ fn split_prefix_and_dns_id_across_fragments() {
         let mut rest = [0x55; 257];
         rest[0] = id[1];
         let last = data(9, high.phase, &mut message, &rest);
-        check(last, 9, AwaitingFin { _0: 258 }, 4);
+        check(last, 9, AwaitingFin(258), 4);
         assert_eq!(&message[..2], &id);
         assert_eq!(&message[2..258], &rest[1..]);
         assert!(message[258..].iter().all(|&b| b == UNTOUCHED));
-        let fin = stream::dispatch_fin(9, last.phase, &message);
+        let fin = stream::dispatch_fin(9, last.phase, &message).unwrap();
         if id == [0, 0] {
-            check(fin, 9, Processing { _0: 258 }, 2);
+            check(fin, 9, Processing(258), 2);
         } else {
             check(fin, 9, Done, 3);
         }
@@ -100,10 +101,10 @@ fn split_prefix_and_dns_id_across_fragments() {
 fn fin_reads_both_dns_id_bytes() {
     for id in 0..=u16::MAX {
         let bytes = id.to_be_bytes();
-        for phase in [AwaitingFin { _0: 12 }, Processing { _0: 12 }] {
-            let fin = stream::dispatch_fin(0, phase, &bytes);
+        for phase in [AwaitingFin(12), Processing(12)] {
+            let fin = stream::dispatch_fin(0, phase, &bytes).unwrap();
             if id == 0 {
-                check(fin, 0, Processing { _0: 12 }, 2);
+                check(fin, 0, Processing(12), 2);
             } else {
                 check(fin, 0, Done, 3);
             }
@@ -121,12 +122,13 @@ fn maximum_frame_and_excess_byte() {
             let message = &mut storage[1..=CAPACITY];
             let first = data(u64::MAX, ReadingLength, message, &frame[..split]);
             let len = u32::try_from(CAPACITY + 2 + extra - split).unwrap();
-            let last = stream::dispatch_data(u64::MAX, first.phase, message, &frame[split..], len);
+            let last = stream::dispatch_data(u64::MAX, first.phase, message, &frame[split..], len)
+                .unwrap();
             assert_eq!(message, &frame[2..CAPACITY + 2]);
-            let fin = stream::dispatch_fin(u64::MAX, last.phase, message);
+            let fin = stream::dispatch_fin(u64::MAX, last.phase, message).unwrap();
             if extra == 0 {
-                check(last, u64::MAX, AwaitingFin { _0: 65535 }, 4);
-                check(fin, u64::MAX, Processing { _0: 65535 }, 2);
+                check(last, u64::MAX, AwaitingFin(65535), 4);
+                check(fin, u64::MAX, Processing(65535), 2);
             } else {
                 check(last, u64::MAX, Done, 3);
                 check(fin, u64::MAX, Done, 3);
@@ -171,17 +173,104 @@ fn separate_fin_does_not_inject_an_empty_fragment() {
         expected: 12,
         current: 12,
     };
-    check(stream::dispatch_fin(8, phase, &message), 8, Done, 3);
     check(
-        data(8, phase, &mut message, &[]),
+        stream::dispatch_fin(8, phase, &message).unwrap(),
         8,
-        AwaitingFin { _0: 12 },
-        4,
+        Done,
+        3,
     );
+    check(data(8, phase, &mut message, &[]), 8, AwaitingFin(12), 4);
     check(
-        stream::dispatch_fin(8, AwaitingFin { _0: 0 }, &message),
+        stream::dispatch_fin(8, AwaitingFin(0), &message).unwrap(),
         8,
-        Processing { _0: 0 },
+        Processing(0),
         2,
     );
+}
+
+#[test]
+fn short_message_fails_before_any_copy() {
+    assert_eq!(CAPACITY, 65535);
+    let mut storage = vec![UNTOUCHED; CAPACITY];
+    for size in [0, 1, 2, CAPACITY - 1] {
+        let message = &mut storage[..size];
+        for len in [0, 3] {
+            assert_eq!(
+                stream::dispatch_data(7, ReadingLength, message, &[0, 12, 1], len),
+                Err(DispatchError::MessageTooShort)
+            );
+        }
+        assert!(storage.iter().all(|&b| b == UNTOUCHED));
+    }
+    for message in [&[][..], &[0][..]] {
+        assert_eq!(
+            stream::dispatch_fin(7, AwaitingFin(12), message),
+            Err(DispatchError::MessageTooShort)
+        );
+    }
+    check(
+        stream::dispatch_fin(7, AwaitingFin(12), &[0, 0]).unwrap(),
+        7,
+        Processing(12),
+        2,
+    );
+}
+
+#[test]
+fn declared_length_must_fit_input_even_in_terminal_states() {
+    let mut message = vec![UNTOUCHED; CAPACITY];
+    let input = [0, 12, 3];
+    for phase in [
+        ReadingLength,
+        ReadingMessage {
+            expected: 12,
+            current: 0,
+        },
+        Done,
+    ] {
+        for size in 0..=input.len() {
+            for len in [size as u32 + 1, u32::MAX] {
+                assert_eq!(
+                    stream::dispatch_data(7, phase, &mut message, &input[..size], len),
+                    Err(DispatchError::InputTooShort)
+                );
+                assert!(message.iter().all(|&b| b == UNTOUCHED));
+            }
+        }
+    }
+}
+
+#[test]
+fn expected_length_bound_applies_to_data_and_fin() {
+    let mut message = vec![UNTOUCHED; CAPACITY + 1];
+    for expected in [65536, u32::MAX] {
+        for phase in [
+            ReadingMessage {
+                expected,
+                current: 0,
+            },
+            AwaitingFin(expected),
+            Processing(expected),
+        ] {
+            assert_eq!(
+                stream::dispatch_data(7, phase, &mut message, &[0, 1], 2),
+                Err(DispatchError::ExpectedTooLarge)
+            );
+            assert_eq!(
+                stream::dispatch_fin(7, phase, &[0, 0]),
+                Err(DispatchError::ExpectedTooLarge)
+            );
+            assert!(message.iter().all(|&b| b == UNTOUCHED));
+        }
+    }
+    let body = ReadingMessage {
+        expected: 65535,
+        current: 65534,
+    };
+    let last = stream::dispatch_data(7, body, &mut message, &[1, 2], 1).unwrap();
+    check(last, 7, AwaitingFin(65535), 4);
+    assert_eq!(&message[CAPACITY - 1..], &[1, UNTOUCHED]);
+    let fin = stream::dispatch_fin(7, last.phase, &[0, 0]).unwrap();
+    check(fin, 7, Processing(65535), 2);
+    check(data(7, fin.phase, &mut message, &[]), 7, fin.phase, 2);
 }

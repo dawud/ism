@@ -208,24 +208,36 @@ This experiment has no stream buffer, FIN handling, DNS checks, or MsQuic callba
 
 ### Experimental Rust stream
 
-`make pulse-rust-stream-smoke` tests separate data and FIN calls under DR-0066.
-The caller supplies an authenticated fragment for the selected stream.
-The result preserves the supplied stream ID. The function cannot detect a routing error.
+The [experimental Rust library](../migration/rust/pulse_stream.rs) exposes `dispatch_data` and `dispatch_fin`.
+The generated module stays private. The public functions borrow the buffers only during the call.
+The caller authenticates the data and selects the matching stream. The library preserves the supplied stream ID.
 
-- For data, supply an exclusive message slice of at least 65,535 bytes.
-- Supply a separate input slice that covers the declared 32-bit length.
-- For FIN, supply at least two readable message bytes.
-- Keep the expected message length within 0 to 65,535 when constructing a phase.
+Both functions return `Result<Dispatch, DispatchError>`. The library checks the arguments before calling the generated code.
+
+| Condition | Error |
+| --- | --- |
+| The expected length in `ReadingMessage`, `AwaitingFin`, or `Processing` exceeds 65,535. | `ExpectedTooLarge` |
+| The message has fewer than 65,535 bytes for data or fewer than two for FIN. | `MessageTooShort` |
+| The declared length exceeds the input slice length. | `InputTooShort` |
+
+An error leaves the message intact. Data calls use only the declared prefix of the input.
+Rust enforces exclusive access to the message during a data call. FIN borrows the message for reading.
+The current count can have any 32-bit value. The model handles counts at or above the expected length.
+A protocol rejection returns `Ok` with phase `Done` and code 3. It can leave a bounded copy in the message.
 
 F* proves the copy range, preservation of the input and untouched message bytes, phase transition, and shell code.
-A rejected fragment can still copy a bounded prefix. FIN leaves the message intact.
+FIN leaves the message intact.
 FIN checks both DNS ID bytes for zero before the stream can enter or remain in processing.
 A separate FIN can differ from an empty fragment followed by FIN for an invalid initial phase.
 
 The generated functions use slice indexing and wrapping integer operations.
-The source proof establishes the bounds under the stated conditions. Rust types alone cannot enforce every condition.
-A short slice can cause a panic. The generated code uses no heap allocation or external crates.
-Both tests forbid unsafe Rust. The compiler and test drivers remain outside the proof.
+The source proof establishes the bounds under the stated conditions.
+The library forbids unsafe code and uses no heap storage or external crates.
+The compiler, the handwritten Rust interface, and the test drivers remain outside the proof.
+
+`make pulse-rust-stream-smoke` tests the public interface and its examples.
+The compiler rejects direct access to the private module and overlapping borrows of the same buffer.
+The tests also check that invalid arguments leave the message intact.
 
 `make pulse-rust-stream-compare` runs the Rust tests and builds the pinned C stream implementation.
 A separate process sends the C results through a pipe. The test compares phase fields, shell code, and all 65,535 message bytes.

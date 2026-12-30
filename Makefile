@@ -81,6 +81,7 @@ PULSE_RUST_FFI_LIB = $(PULSE_PILOT_RUST_DIR)/libpulse_value_ffi.a
 PULSE_RUST_FFI_SMOKE_BIN = $(PULSE_PILOT_RUST_DIR)/pulse-value-ffi-smoke
 PULSE_RUST_STREAM_DIR = $(DIST_DIR)/pulse-rust-stream
 PULSE_RUST_STREAM_OBJ = $(OBJ_DIR)/pulse-rust-stream
+PULSE_RUST_STREAM_LIB = $(PULSE_RUST_STREAM_DIR)/libpulse_stream.rlib
 PULSE_RUST_STREAM_ROOT = migration/DNS.Migration.PulseStreamRust.fst
 PULSE_RUST_STREAM_FILES = src/transport/DNS.QUIC.StreamModel.fst migration/DNS.Migration.PulseStream.fst \
                           $(PULSE_RUST_STREAM_ROOT)
@@ -91,6 +92,7 @@ PULSE_RUST_STREAM_OPTS = --cache_checked_modules --cache_dir $(PULSE_RUST_STREAM
                          --include src/transport $(addprefix --include ,$(PULSE_INCLUDE_DIRS))
 PULSE_RUST_STREAM_BUNDLE = DNS.Migration.PulseStreamRust=DNS.QUIC.StreamModel,DNS.Migration.PulseStream,DNS.Migration.PulseStreamRust,Pulse.Lib.Pervasives
 RUSTC ?= rustc
+RUSTDOC ?= rustdoc
 
 EVERPARSE_FSTAR_OPTS = --odir $(EVERPARSE_OUT_DIR) --cache_dir $(EVERPARSE_OUT_DIR) \
                        $(addprefix --include , $(EVERPARSE_INCLUDE_DIRS)) \
@@ -230,7 +232,7 @@ define translate_pulse_rust
 	@if grep -q 'ERROR translating' $(1)/rust-translation.log; then cat $(1)/rust-translation.log; exit 1; fi
 endef
 
-.PHONY: assess-pulse-stream-rust pulse-rust-stream-smoke
+.PHONY: assess-pulse-stream-rust pulse-rust-stream-library pulse-rust-stream-smoke
 assess-pulse-stream-rust:
 	@mkdir -p $(PULSE_RUST_STREAM_OBJ) $(PULSE_RUST_STREAM_DIR)
 	$(RM) $(PULSE_RUST_STREAM_DIR)/out.krml $(PULSE_RUST_STREAM_FILE) $(PULSE_RUST_STREAM_DIR)/rust-translation.log
@@ -243,11 +245,18 @@ assess-pulse-stream-rust:
 	$(call translate_pulse_rust,$(PULSE_RUST_STREAM_DIR),$(PULSE_RUST_STREAM_BUNDLE))
 	@test -s $(PULSE_RUST_STREAM_FILE)
 
-pulse-rust-stream-smoke: assess-pulse-stream-rust
-	cp migration/rust/pulse_stream_smoke.rs $(PULSE_RUST_STREAM_DIR)/
-	$(RUSTC) --edition=2021 --test -F unsafe-code $(PULSE_RUST_STREAM_DIR)/pulse_stream_smoke.rs \
+pulse-rust-stream-library: assess-pulse-stream-rust
+	cp migration/rust/pulse_stream.rs $(PULSE_RUST_STREAM_DIR)/
+	$(RUSTC) --edition=2021 --crate-type rlib -F unsafe-code $(PULSE_RUST_STREAM_DIR)/pulse_stream.rs \
+	  -o $(PULSE_RUST_STREAM_LIB)
+
+pulse-rust-stream-smoke: pulse-rust-stream-library
+	$(RUSTC) --edition=2021 --test -F unsafe-code migration/rust/pulse_stream_smoke.rs \
+	  --extern pulse_stream=$(PULSE_RUST_STREAM_LIB) \
 	  -o $(PULSE_RUST_STREAM_DIR)/pulse-stream-smoke
 	$(PULSE_RUST_STREAM_DIR)/pulse-stream-smoke
+	$(RUSTDOC) --edition=2021 --test $(PULSE_RUST_STREAM_DIR)/pulse_stream.rs \
+	  --extern pulse_stream=$(PULSE_RUST_STREAM_LIB)
 
 PULSE_RUST_ORACLE_LANE = $(BUILD_LANE)/rust-stream-oracle
 .PHONY: pulse-rust-stream-compare
@@ -255,8 +264,8 @@ pulse-rust-stream-compare: pulse-rust-stream-smoke
 	$(MAKE) candidate-stream-c-smoke CANDIDATE_LANE=$(PULSE_RUST_ORACLE_LANE)
 	$(CC) -std=c11 -Wall -Wextra -Werror -I migration/c migration/rust/pulse_stream_oracle.c \
 	  dist/$(PULSE_RUST_ORACLE_LANE)/pulse-stream/libism_pulse_stream.a -o $(PULSE_RUST_STREAM_DIR)/oracle
-	cp migration/rust/pulse_stream_compare.rs $(PULSE_RUST_STREAM_DIR)/
-	$(RUSTC) --edition=2021 -F unsafe-code $(PULSE_RUST_STREAM_DIR)/pulse_stream_compare.rs \
+	$(RUSTC) --edition=2021 -F unsafe-code migration/rust/pulse_stream_compare.rs \
+	  --extern pulse_stream=$(PULSE_RUST_STREAM_LIB) \
 	  -o $(PULSE_RUST_STREAM_DIR)/compare
 	$(PULSE_RUST_STREAM_DIR)/compare $(PULSE_RUST_STREAM_DIR)/oracle
 

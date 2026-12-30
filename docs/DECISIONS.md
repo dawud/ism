@@ -1857,3 +1857,21 @@ These results cover separate data and FIN calls. They provide no proof of compil
 F* `v2026.05.10` failed at the existing `PulseStream.copy_range` call before Rust extraction.
 Its `FStar.SizeT.uint32_to_sizet` requires `fits_u32`. The pinned release also accepts a proof that the individual value fits.
 Keep the pinned compiler and the existing buffer contracts.
+
+## DR-0067 Check stream arguments at the Rust library boundary
+
+Accepted on 2026-12-30 for the experimental stream interface in DR-0066.
+
+Keep the generated module private in the [Rust library](../migration/rust/pulse_stream.rs).
+Use safe Rust borrows for separate message and input storage.
+Check the slice lengths and the 16-bit bound on each expected message length before dispatch.
+Accept every 32-bit current count. The F* model defines the behavior for counts at or above the expected length.
+
+Return a `DispatchError` without changing the message if an argument violates the contract.
+Return `Ok(Dispatch)` for a completed call, including a protocol rejection that copied a bounded prefix.
+Keep phase transitions, DNS ID decisions, and copying in the generated code.
+
+Use the same library for the Rust tests and the comparison with Pulse C.
+The wrapper and the translation remain outside the F* proof.
+The caller still supplies authenticated data and the matching stream identity.
+Keep the C runtime from DR-0064 and the Rust promotion criteria from DR-0014.
