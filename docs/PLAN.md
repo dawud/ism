@@ -65,6 +65,7 @@ but they do not implement the real stream lifecycle or replace a linked
 boundary. M2 and M3 added the stream proof and C implementation.
 M4 covers the [remaining contracts and selected runtime](PULSE_MIGRATION_INVENTORY.md#isolated-candidate-and-runtime).
 DR-0065 adds a [32-bit reference pilot](UNVERIFIED_SHELL.md#pulserust-migration-abi) for the optional Rust test.
+DR-0066 adds a separate [Rust stream test](UNVERIFIED_SHELL.md#experimental-rust-stream) and a comparison with Pulse C.
 
 The following milestones record the implementation order. The Low* baseline remains available.
 

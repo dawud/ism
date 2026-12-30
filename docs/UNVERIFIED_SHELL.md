@@ -206,6 +206,34 @@ The F* proof covers the arithmetic and the state change, including the limits of
 It excludes the compiler, the wrapper, and the C ABI.
 This experiment has no stream buffer, FIN handling, DNS checks, or MsQuic callbacks. See DR-0065.
 
+### Experimental Rust stream
+
+`make pulse-rust-stream-smoke` tests separate data and FIN calls under DR-0066.
+The caller supplies an authenticated fragment for the selected stream.
+The result preserves the supplied stream ID. The function cannot detect a routing error.
+
+- For data, supply an exclusive message slice of at least 65,535 bytes.
+- Supply a separate input slice that covers the declared 32-bit length.
+- For FIN, supply at least two readable message bytes.
+- Keep the expected message length within 0 to 65,535 when constructing a phase.
+
+F* proves the copy range, preservation of the input and untouched message bytes, phase transition, and shell code.
+A rejected fragment can still copy a bounded prefix. FIN leaves the message intact.
+FIN checks both DNS ID bytes for zero before the stream can enter or remain in processing.
+A separate FIN can differ from an empty fragment followed by FIN for an invalid initial phase.
+
+The generated functions use slice indexing and wrapping integer operations.
+The source proof establishes the bounds under the stated conditions. Rust types alone cannot enforce every condition.
+A short slice can cause a panic. The generated code uses no heap allocation or external crates.
+Both tests forbid unsafe Rust. The compiler and test drivers remain outside the proof.
+
+`make pulse-rust-stream-compare` runs the Rust tests and builds the pinned C stream implementation.
+A separate process sends the C results through a pipe. The test compares phase fields, shell code, and all 65,535 message bytes.
+The cases cover 17 initial states, five prefixes, 12 fragment lengths, and three DNS IDs for FIN.
+The Rust tests also try every 16-bit DNS ID in the waiting and processing phases.
+The two implementations share the framing model. Agreement cannot detect every error in that model.
+The experiment introduces no stream FFI, combined ingress adapter, or MsQuic integration.
+
 ## Buffer Ownership
 
 Each buffer crossing from the shell into verified code has a single writer for
@@ -405,7 +433,8 @@ The unverified shell must stay small and auditable.
   gate uses test-only loopback credentials and live local UDP, and it checks
   receive-to-response preparation without proving production polling, timer, or
   send-path behavior.
-- Run `make pulse-rust-smoke` after a change to the experimental Rust interface.
+- Run `make pulse-rust-smoke` after a change to the Rust capacity interface.
+- Run `make pulse-rust-stream-compare` after a change to the Rust stream experiment.
 - Keep generated EverParse wrapper symbols aligned with `make
   everparse-generate` and `make everparse-verify`.
 - Update `docs/THREAT_MODEL.md` whenever the shell gains or loses trusted

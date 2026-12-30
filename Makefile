@@ -73,12 +73,23 @@ PULSE_PILOT_FSTAR_OPTS = --cache_checked_modules --cache_dir $(PULSE_PILOT_OBJ_D
                          $(addprefix --include , $(PULSE_INCLUDE_DIRS))
 PULSE_RUST_REF_FILE = $(PULSE_PILOT_RUST_DIR)/dns/migration_pulseshellboundaryref32.rs
 PULSE_RUST_VALUE_FILE = $(PULSE_PILOT_RUST_DIR)/dns/migration_pulseshellboundaryvalue.rs
-PULSE_RUST_LOG = $(PULSE_PILOT_RUST_DIR)/rust-translation.log
+PULSE_RUST_PILOT_BUNDLE = $(PULSE_REF32_PILOT)=$(PULSE_REF32_PILOT),Pulse.Lib.Pervasives
 PULSE_RUST_MODULES = $(PULSE_VALUE_PILOT) $(PULSE_REF32_PILOT) Pulse.Lib.Pervasives
 PULSE_RUST_SOURCE = $(PULSE_PILOT_RUST_DIR)/pulse_value_ffi.rs
 PULSE_RUST_SMOKE_BIN = $(PULSE_PILOT_RUST_DIR)/pulse-rust-smoke
 PULSE_RUST_FFI_LIB = $(PULSE_PILOT_RUST_DIR)/libpulse_value_ffi.a
 PULSE_RUST_FFI_SMOKE_BIN = $(PULSE_PILOT_RUST_DIR)/pulse-value-ffi-smoke
+PULSE_RUST_STREAM_DIR = $(DIST_DIR)/pulse-rust-stream
+PULSE_RUST_STREAM_OBJ = $(OBJ_DIR)/pulse-rust-stream
+PULSE_RUST_STREAM_ROOT = migration/DNS.Migration.PulseStreamRust.fst
+PULSE_RUST_STREAM_FILES = src/transport/DNS.QUIC.StreamModel.fst migration/DNS.Migration.PulseStream.fst \
+                          $(PULSE_RUST_STREAM_ROOT)
+PULSE_RUST_STREAM_MODULES = DNS.QUIC.StreamModel DNS.Migration.PulseStream \
+                            DNS.Migration.PulseStreamRust Pulse.Lib.Pervasives
+PULSE_RUST_STREAM_FILE = $(PULSE_RUST_STREAM_DIR)/dns/migration_pulsestreamrust.rs
+PULSE_RUST_STREAM_OPTS = --cache_checked_modules --cache_dir $(PULSE_RUST_STREAM_OBJ) \
+                         --include src/transport $(addprefix --include ,$(PULSE_INCLUDE_DIRS))
+PULSE_RUST_STREAM_BUNDLE = DNS.Migration.PulseStreamRust=DNS.QUIC.StreamModel,DNS.Migration.PulseStream,DNS.Migration.PulseStreamRust,Pulse.Lib.Pervasives
 RUSTC ?= rustc
 
 EVERPARSE_FSTAR_OPTS = --odir $(EVERPARSE_OUT_DIR) --cache_dir $(EVERPARSE_OUT_DIR) \
@@ -211,17 +222,51 @@ verify-pulse-pilot:
 		$(FSTAR_HOME)/bin/fstar.exe $(PULSE_PILOT_FSTAR_OPTS) $$f || exit $$?; \
 	done
 
+define translate_pulse_rust
+	@test -s $(1)/out.krml
+	@$(PULSE_KRML) -tmpdir $(1) -backend rust -skip-compilation \
+	  -warn-error @1@2@4@5@15 -bundle '$(2)' \
+	  $(1)/out.krml >$(1)/rust-translation.log 2>&1 || { cat $(1)/rust-translation.log; exit 1; }
+	@if grep -q 'ERROR translating' $(1)/rust-translation.log; then cat $(1)/rust-translation.log; exit 1; fi
+endef
+
+.PHONY: assess-pulse-stream-rust pulse-rust-stream-smoke
+assess-pulse-stream-rust:
+	@mkdir -p $(PULSE_RUST_STREAM_OBJ) $(PULSE_RUST_STREAM_DIR)
+	$(RM) $(PULSE_RUST_STREAM_DIR)/out.krml $(PULSE_RUST_STREAM_FILE) $(PULSE_RUST_STREAM_DIR)/rust-translation.log
+	@for f in $(PULSE_RUST_STREAM_FILES); do \
+		$(FSTAR_HOME)/bin/fstar.exe $(PULSE_RUST_STREAM_OPTS) $$f || exit $$?; \
+	done
+	$(FSTAR_HOME)/bin/fstar.exe $(PULSE_RUST_STREAM_OPTS) --warn_error +250 \
+	  --odir $(PULSE_RUST_STREAM_DIR) --codegen krml --extract '$(PULSE_RUST_STREAM_MODULES)' \
+	  $(PULSE_RUST_STREAM_ROOT)
+	$(call translate_pulse_rust,$(PULSE_RUST_STREAM_DIR),$(PULSE_RUST_STREAM_BUNDLE))
+	@test -s $(PULSE_RUST_STREAM_FILE)
+
+pulse-rust-stream-smoke: assess-pulse-stream-rust
+	cp migration/rust/pulse_stream_smoke.rs $(PULSE_RUST_STREAM_DIR)/
+	$(RUSTC) --edition=2021 --test -F unsafe-code $(PULSE_RUST_STREAM_DIR)/pulse_stream_smoke.rs \
+	  -o $(PULSE_RUST_STREAM_DIR)/pulse-stream-smoke
+	$(PULSE_RUST_STREAM_DIR)/pulse-stream-smoke
+
+PULSE_RUST_ORACLE_LANE = $(BUILD_LANE)/rust-stream-oracle
+.PHONY: pulse-rust-stream-compare
+pulse-rust-stream-compare: pulse-rust-stream-smoke
+	$(MAKE) candidate-stream-c-smoke CANDIDATE_LANE=$(PULSE_RUST_ORACLE_LANE)
+	$(CC) -std=c11 -Wall -Wextra -Werror -I migration/c migration/rust/pulse_stream_oracle.c \
+	  dist/$(PULSE_RUST_ORACLE_LANE)/pulse-stream/libism_pulse_stream.a -o $(PULSE_RUST_STREAM_DIR)/oracle
+	cp migration/rust/pulse_stream_compare.rs $(PULSE_RUST_STREAM_DIR)/
+	$(RUSTC) --edition=2021 -F unsafe-code $(PULSE_RUST_STREAM_DIR)/pulse_stream_compare.rs \
+	  -o $(PULSE_RUST_STREAM_DIR)/compare
+	$(PULSE_RUST_STREAM_DIR)/compare $(PULSE_RUST_STREAM_DIR)/oracle
+
 assess-pulse-pilot-rust: verify-pulse-pilot
 	@mkdir -p $(PULSE_PILOT_RUST_DIR)
-	$(RM) $(PULSE_PILOT_RUST_DIR)/out.krml $(PULSE_RUST_REF_FILE) $(PULSE_RUST_VALUE_FILE) $(PULSE_RUST_LOG)
+	$(RM) $(PULSE_PILOT_RUST_DIR)/out.krml $(PULSE_RUST_REF_FILE) $(PULSE_RUST_VALUE_FILE) $(PULSE_PILOT_RUST_DIR)/rust-translation.log
 	$(FSTAR_HOME)/bin/fstar.exe $(PULSE_PILOT_FSTAR_OPTS) --warn_error +250 \
 	  --odir $(PULSE_PILOT_RUST_DIR) --codegen krml --extract '$(PULSE_RUST_MODULES)' \
 	  $(PULSE_REF32_PILOT_FST_FILE)
-	@test -s $(PULSE_PILOT_RUST_DIR)/out.krml
-	@$(PULSE_KRML) -tmpdir $(PULSE_PILOT_RUST_DIR) -backend rust -skip-compilation \
-	  -warn-error @1@2@4@5@15 -bundle '$(PULSE_REF32_PILOT)=$(PULSE_REF32_PILOT),Pulse.Lib.Pervasives' \
-	  $(PULSE_PILOT_RUST_DIR)/out.krml >$(PULSE_RUST_LOG) 2>&1 || { cat $(PULSE_RUST_LOG); exit 1; }
-	@if grep -q 'ERROR translating' $(PULSE_RUST_LOG); then cat $(PULSE_RUST_LOG); exit 1; fi
+	$(call translate_pulse_rust,$(PULSE_PILOT_RUST_DIR),$(PULSE_RUST_PILOT_BUNDLE))
 	@test -s $(PULSE_RUST_REF_FILE)
 	@test -s $(PULSE_RUST_VALUE_FILE)
 

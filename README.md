@@ -375,6 +375,20 @@ podman run --rm \
   bash -lc 'make pulse-rust-smoke'
 ```
 
+Run the following command with the default exploration image to compare the [experimental Rust stream](docs/UNVERIFIED_SHELL.md#experimental-rust-stream) with Pulse C.
+The comparison requires the pinned F* bundle. It runs the Rust tests first.
+
+```bash
+podman run --rm \
+  --userns=keep-id \
+  -v "$(pwd):/workspace:Z" \
+  localhost/verified-dns-server:fstar-migration \
+  make pulse-rust-stream-compare
+```
+
+For a different F* release, use `make pulse-rust-stream-smoke` in the exploration image to test Rust independently.
+The scheduled job uses this optional test. Neither test changes the default runtime.
+
 ### Manual build
 
 Use the [Makefile](Makefile) and the [toolchain lock](migration/toolchain.lock) for the default build.

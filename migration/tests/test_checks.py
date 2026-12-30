@@ -256,7 +256,8 @@ class PromotionTests(unittest.TestCase):
         actual = [source for line in commands.splitlines() if line.startswith("for f in ")
                   for source in line.split("; do")[0].split()[3:]]
         self.assertCountEqual(actual, declared)
-        self.assertEqual(len(set(actual)), 66)
+        self.assertEqual(len(set(actual)), 67)
+        self.assertIn("migration/DNS.Migration.PulseStreamRust.fst", actual)
         self.assertIn("migration/DNS.Migration.PulseShellBoundaryRef32.fst", actual)
         self.assertIn("migration/DNS.Migration.PulseSend.fsti", actual)
         self.assertIn("obj/pulse-v2026.09.13/", commands)
@@ -335,6 +336,43 @@ class MakeTests(unittest.TestCase):
         wrapper = (ROOT / "migration/rust/pulse_value_ffi.rs").read_text()
         self.assertNotIn("#[path", wrapper)
         self.assertIn("#[forbid(unsafe_code)]", wrapper)
+
+    def test_rust_stream_uses_checked_stream_sources_without_changing_c_extraction(self):
+        commands = self.dry_run("pulse-rust-stream-smoke", "BUILD_LANE=exploration-test")
+        output = "dist/exploration-test/pulse-rust-stream"
+        sources = ("src/transport/DNS.QUIC.StreamModel.fst", "migration/DNS.Migration.PulseStream.fst",
+                   "migration/DNS.Migration.PulseStreamRust.fst")
+        self.assertIn("for f in " + " ".join(sources), commands)
+        self.assertIn("--cache_dir obj/exploration-test/pulse-rust-stream", commands)
+        self.assertIn("--cache_checked_modules", commands)
+        self.assertIn("--warn_error +250", commands)
+        self.assertIn("-warn-error @1@2@4@5@15", commands)
+        self.assertIn("-backend rust", commands)
+        self.assertIn("DNS.Migration.PulseStreamRust,Pulse.Lib.Pervasives", commands)
+        self.assertIn(f"test -s {output}/dns/migration_pulsestreamrust.rs", commands)
+        self.assertIn(f"--test -F unsafe-code {output}/pulse_stream_smoke.rs", commands)
+        for option in ("--no_cmi", "--lax", "--admit_smt_queries", "-drop ", "-library ",
+                       "check_toolchain.py", "pulse-rust/", "dist/candidate-"):
+            self.assertNotIn(option, commands)
+        c_build = self.dry_run("candidate-stream-extract")
+        self.assertIn(sources[-1], c_build)
+        self.assertNotIn("PulseStreamRust", c_build.split("--codegen krml", 1)[1])
+        workflow = (ROOT / ".github/workflows/verify.yml").read_text()
+        required, optional = workflow.split("  latest-fstar-migration:", 1)
+        self.assertIn("make pulse-rust-stream-smoke", optional)
+        self.assertNotIn("pulse-rust-stream-smoke", required)
+
+    def test_rust_stream_comparison_rebuilds_the_pinned_c_module_separately(self):
+        commands = self.dry_run("pulse-rust-stream-compare", "BUILD_LANE=exploration-test")
+        archive = "dist/exploration-test/rust-stream-oracle/pulse-stream/libism_pulse_stream.a"
+        self.assertIn("check_toolchain.py", commands)
+        self.assertIn("check_stream_artifacts.py record", commands)
+        self.assertIn("migration/rust/pulse_stream_oracle.c", commands)
+        self.assertIn("migration/rust/pulse_stream_compare.rs", commands)
+        self.assertIn(archive, commands)
+        self.assertNotIn("dist/candidate-", commands)
+        self.assertNotIn("dist/pulse-v", commands)
+        self.assertNotIn("pulse_stream_oracle", self.dry_run("candidate-check"))
 
     def test_rust_assessment_rejects_stale_modules_and_translation_errors(self):
         with tempfile.TemporaryDirectory() as work:

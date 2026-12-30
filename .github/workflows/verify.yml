@@ -199,3 +199,13 @@ jobs:
             -v "${PWD}:/workspace" \
             localhost/verified-dns-server:fstar-migration \
             make pulse-rust-smoke
+
+      - name: Test experimental Rust stream extraction
+        continue-on-error: true
+        run: |
+          docker run --rm \
+            --user "$(id -u):$(id -g)" \
+            -e HOME=/tmp \
+            -v "${PWD}:/workspace" \
+            localhost/verified-dns-server:fstar-migration \
+            make pulse-rust-stream-smoke

@@ -238,7 +238,9 @@ preserving the existing sequential ones.
 - [x] Extract both Rust modules with cross-module inlining. Reject missing output and translation errors.
 - [x] Compare both paths in Rust and call the reference update from C with `make pulse-rust-smoke`.
 - [x] Record ownership, slice bounds, and the [experimental ABI](UNVERIFIED_SHELL.md#pulserust-migration-abi) in DR-0065.
-- [ ] Assess Rust extraction for the real stream contract, including byte copies, FIN, and DNS ID checks.
+- [x] Extract the [stream operations](UNVERIFIED_SHELL.md#experimental-rust-stream) with separate borrows under DR-0066.
+- [x] Test exact copies, FIN, and all DNS IDs. Compare the Rust results with the pinned C implementation.
+- [ ] Define a safe Rust interface that enforces slice lengths and phase bounds before each call.
 - [ ] Review generated code and test shell integration against the DR-0014 criteria before any Rust promotion.
 
 ### Existing parser and build work

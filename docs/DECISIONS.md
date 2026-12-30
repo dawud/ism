@@ -1833,3 +1833,27 @@ Require separate evidence for the real stream contract and shell integration bef
 On x86-64 Linux, `make pulse-rust-smoke` passed with F* `v2026.09.13` and `v2026.05.10` and Rust `1.95.0`.
 The Rust test covered 1,372 combinations of counters, lengths, and phase codes.
 Both the Rust test and the C caller detected an inverted decision in a temporary copy of the generated reference function.
+
+## DR-0066 Extract the stream operations with separate Rust borrows
+
+Accepted on 2026-12-30 for the experimental Rust tests. DR-0064 still selects the C runtime.
+
+Direct extraction of `DNS.Migration.PulseStream` with the pinned compiler produced Rust that failed to compile.
+The generated handlers tried to move a context with a mutable slice out of another slice (`E0508`).
+The data dispatcher also referenced a missing `crate::lowstar::ignore` helper (`E0433`).
+Aggressive inlining did not resolve either error.
+
+Use [separate Pulse entry points](../migration/DNS.Migration.PulseStreamRust.fst) for the Rust experiment.
+Pass the stream ID and phase by value. Borrow the message separately from the input.
+Return the original ID, the next phase, and its shell code.
+Reuse the existing model, `PulseStream.copy_range`, and `PulseStream.data_result`.
+Verify this module with the candidate. Keep its extraction separate from the C runtime.
+
+On x86-64 Linux, F* `v2026.09.13` verified the stream proof and Rust `1.95.0` compiled the generated code without edits.
+Six Rust tests passed. The [comparison](UNVERIFIED_SHELL.md#experimental-rust-stream) matched the C implementation in 1,071 cases.
+Both test suites detected two temporary changes. One ignored the low DNS ID byte. The other changed each copied byte.
+These results cover separate data and FIN calls. They provide no proof of compiler correctness or shell integration.
+
+F* `v2026.05.10` failed at the existing `PulseStream.copy_range` call before Rust extraction.
+Its `FStar.SizeT.uint32_to_sizet` requires `fits_u32`. The pinned release also accepts a proof that the individual value fits.
+Keep the pinned compiler and the existing buffer contracts.

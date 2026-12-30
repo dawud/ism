@@ -28,8 +28,8 @@ The separate EverParse build uses `everparse-verify`. The inventory rejects an u
 
 ## Complete source inventory
 
-DR-0065 adds one reference pilot after M5. The current inventory has 86 files.
-Pulse verifies 66 files, including 34 that only Pulse verifies. The C extraction sets have the same sizes as in M5.
+DR-0065 and DR-0066 add two proof inputs after M5. The current inventory has 87 files.
+Pulse verifies 67 files, including 35 that only Pulse verifies. The C extraction sets have the same sizes as in M5.
 The historical counts below describe the inputs at each review.
 
 | File | Gate | Contracts and limits to preserve | Migration disposition |
@@ -39,6 +39,7 @@ The historical counts below describe the inputs at each review.
 | `src/transport/DNS.QUIC.StreamModel.Tests.fst` | verify, candidate-verify | Framing, invalid and terminal phases, FIN, copy bounds, shell codes, and the empty FIN guard. | Both compilers verify these tests. |
 | `migration/DNS.Migration.PulseStream.fst` | candidate-verify+extract | Separate data and FIN dispatch. Exact phase, shell code, and copy effects. Ownership of the context and arrays. | The first five lanes select the extracted dispatch wrappers. The caller supplies a matching stream ID. |
 | `migration/DNS.Migration.PulseStream.Tests.fst` | candidate-verify | Split prefix, byte copies, FIN, invalid and terminal phases, dispatch results, and mismatched ID rejection. | Candidate proof tests only. |
+| `migration/DNS.Migration.PulseStreamRust.fst` | candidate-verify | Separate buffers, exact copy range, FIN, DNS ID, phase, shell code, and stream ID preservation. | Only the optional Rust test extracts these entry points. See DR-0066. |
 | `migration/DNS.Migration.PulseIngress.fst` | candidate-verify+extract | Combined fragment dispatch with optional FIN. Exact phase, shell code, and byte effects. Matching ID and separate ownership. | Ingress ABI version 2 exposes the shared code and guard. Authentication remains external. |
 | `migration/DNS.Migration.PulseIngress.Tests.fst` | candidate-verify | Combined dispatch, empty FIN agreement, malformed input, terminal states, and rejected ownership misuse. | Candidate proof tests only. |
 | `migration/DNS.Migration.PulseShellBoundary.fst` | candidate-verify | Original reference counter with natural numbers. | The 32-bit proof uses this model. |

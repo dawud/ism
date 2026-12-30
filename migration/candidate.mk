@@ -18,7 +18,8 @@ CANDIDATE_FSTAR_OPTS = --z3version $(Z3_VERSION) --smt $(CANDIDATE_Z3) \
 CANDIDATE_STREAM_FILES = src/transport/DNS.QUIC.StreamModel.fst \
                          src/transport/DNS.QUIC.StreamModel.Tests.fst \
                          migration/DNS.Migration.PulseStream.fst \
-                         migration/DNS.Migration.PulseStream.Tests.fst
+                         migration/DNS.Migration.PulseStream.Tests.fst \
+                         $(PULSE_RUST_STREAM_ROOT)
 
 CANDIDATE_INGRESS_FILES = migration/DNS.Migration.PulseIngress.fst \
                           migration/DNS.Migration.PulseIngress.Tests.fst
