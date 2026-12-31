@@ -38,6 +38,12 @@ typedef struct ism_msquic_stream_smoke_state_s
   uint64_t server_stream_id;
   uint32_t client_response_len;
   uint8_t client_response[128];
+#if defined(ISM_TEST_RUST_INGRESS)
+  const uint8_t *query;
+  uint32_t query_length;
+  uint32_t ingress_bytes;
+  bool ingress_fin;
+#endif
 }
 ism_msquic_stream_smoke_state;
 
@@ -49,6 +55,51 @@ typedef struct ism_msquic_stream_smoke_server_context_s
   ism_msquic_stream_smoke_state *state;
 }
 ism_msquic_stream_smoke_server_context;
+
+#if defined(ISM_TEST_RUST_INGRESS)
+#include "ism_pulse_ingress.h"
+
+static _Thread_local ism_msquic_stream_smoke_server_context *active_server;
+
+extern __typeof__(ism_pulse_ingress_fragment) __real_ism_pulse_ingress_fragment;
+
+ism_pulse_result __wrap_ism_pulse_ingress_fragment(
+  ism_pulse_phase phase, uint64_t context_id, uint64_t fragment_id,
+  uint8_t *message, size_t capacity, uint8_t *input, size_t input_capacity,
+  uint32_t length, uint8_t fin)
+{
+  ism_msquic_stream_smoke_server_context *server = active_server;
+  if (server == NULL)
+    return (ism_pulse_result){.phase.tag = ISM_PULSE_DONE, .code = ISM_PULSE_CODE_DONE};
+
+  ism_msquic_stream_smoke_state *state = server->state;
+  ism_msquic_runtime_stream *runtime = server->stream_runtime;
+  pthread_mutex_lock(&state->lock);
+  bool valid = !state->ingress_fin && context_id == 0 && fragment_id == context_id &&
+    runtime->stream_id == context_id && fin <= 1 &&
+    length <= state->query_length - state->ingress_bytes &&
+    (length == 0 ? fin == 1 :
+      (input == runtime->ingress_buffer && input_capacity == runtime->ingress_capacity &&
+       length <= input_capacity && memcmp(input, state->query + state->ingress_bytes, length) == 0));
+  if (!valid)
+  {
+    state->failed = true;
+    pthread_mutex_unlock(&state->lock);
+    return (ism_pulse_result){.phase.tag = ISM_PULSE_DONE, .code = ISM_PULSE_CODE_DONE};
+  }
+
+  ism_pulse_result result = __real_ism_pulse_ingress_fragment(phase, context_id, fragment_id,
+    message, capacity, input, input_capacity, length, fin);
+  state->ingress_bytes += length;
+  state->ingress_fin = fin != 0;
+  if (fin && (result.code != 2 || result.phase.tag != ISM_PULSE_PROCESSING ||
+              result.phase.expected + 2U != state->query_length ||
+              state->ingress_bytes != state->query_length))
+    state->failed = true;
+  pthread_mutex_unlock(&state->lock);
+  return result;
+}
+#endif
 
 typedef enum ism_msquic_stream_smoke_wait_e
 {
@@ -301,11 +352,18 @@ ism_msquic_stream_smoke_server_stream_callback(
     pthread_mutex_unlock(&server_context->state->lock);
   }
 
+#if defined(ISM_TEST_RUST_INGRESS)
+  if (event->Type == QUIC_STREAM_EVENT_RECEIVE || event->Type == QUIC_STREAM_EVENT_PEER_SEND_SHUTDOWN)
+    active_server = server_context;
+#endif
   QUIC_STATUS status = ism_msquic_runtime_stream_callback(
     stream,
     server_context->stream_runtime,
     event
   );
+#if defined(ISM_TEST_RUST_INGRESS)
+  active_server = NULL;
+#endif
 
   if (event->Type == QUIC_STREAM_EVENT_SEND_COMPLETE)
   {
@@ -592,6 +650,11 @@ main(int argc, char **argv)
     sizeof exact_a_query,
     exact_a_query
   };
+
+#if defined(ISM_TEST_RUST_INGRESS)
+  state.query = exact_a_query;
+  state.query_length = sizeof exact_a_query;
+#endif
 
   memset(&local_address, 0, sizeof local_address);
   memset(&bound_address, 0, sizeof bound_address);
@@ -903,10 +966,18 @@ cleanup:
              parser_length, parser_available);
   }
 #endif
+#if defined(ISM_TEST_RUST_INGRESS)
+  if (state.failed || !state.server_receive_seen || !state.ingress_fin ||
+      state.ingress_bytes != sizeof exact_a_query)
+    result = 1;
+#endif
   pthread_mutex_destroy(&state.lock);
 #if defined(ISM_USE_PULSE_SEND) && ISM_USE_PULSE_SEND
   if (adapter_initialized && (ism_shell_event_queue_len(&queue) != 0 ||
                              !ism_msquic_adapter_dispose(&adapter))) result = 1;
+#endif
+#ifdef ISM_TEST_RUST_INGRESS
+  if (result == 0) printf("Rust processed the live query of %u bytes with one FIN.\n", state.ingress_bytes);
 #endif
   return result;
 }

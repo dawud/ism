@@ -395,7 +395,22 @@ It tests separate data and FIN calls. The default runtime still uses guarded Pul
 
 Use `make pulse-rust-ingress-shell-smoke` in the same image to compare [combined data and FIN calls](docs/UNVERIFIED_SHELL.md#combined-rust-ingress-during-a-pending-send).
 This target includes the separate stream tests. It checks the Rust and Pulse C paths with and without a pending send.
-The optional `pinned-rust-stream` job runs this target on the schedule and on manual requests.
+
+Use the pinned exploration image and the Low* image to run the [live callback test](docs/UNVERIFIED_SHELL.md#live-msquic-callbacks-with-rust-ingress).
+The build copies MsQuic and EverParse from the Low* image.
+It keeps the pinned F* bundle and Rust compiler from the exploration image.
+
+```bash
+podman build --build-arg PULSE_IMAGE=localhost/verified-dns-server:fstar-migration \
+  -t localhost/verified-dns-server:rust-runtime -f Containerfile .
+podman run --rm --userns=keep-id -v "$(pwd):/workspace:z" \
+  localhost/verified-dns-server:rust-runtime make -j2 pulse-rust-runtime-check
+```
+
+This optional target includes the capacity pilot and both shell tests.
+It checks the Rust ingress calls during a live DoQ exchange with test credentials.
+The optional `pinned-rust-stream` job runs on the schedule and on manual requests.
+It saves the log, generated Rust, tool versions, manifests, and runtime binaries in `rust-runtime-<commit>`.
 
 The [Rust library](migration/rust/pulse_stream.rs) checks the message size, declared input length, and expected length before dispatch.
 Use `make pulse-rust-stream-library` in the exploration image to build only the library.

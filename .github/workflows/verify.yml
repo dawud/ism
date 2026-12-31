@@ -211,7 +211,7 @@ jobs:
             make pulse-rust-stream-smoke
 
   pinned-rust-stream:
-    name: Experimental Rust stream with the C shell
+    name: Test experimental Rust with live MsQuic callbacks
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -223,11 +223,34 @@ jobs:
       - name: Build the exploration image with the pinned F* bundle
         run: docker build -t localhost/verified-dns-server:rust-stream -f Containerfile.migration .
 
-      - name: Test the Rust pilot and the stream interface
+      - name: Build the pinned transport and validator
+        run: docker build -t localhost/verified-dns-server:lowstar -f Containerfile.lowstar .
+
+      - name: Add MsQuic and EverParse to the Rust image
         run: |
+          docker build --build-arg PULSE_IMAGE=localhost/verified-dns-server:rust-stream \
+            -t localhost/verified-dns-server:rust-runtime -f Containerfile .
+
+      - name: Run the Rust pilot, shell comparisons, and callback tests
+        run: |
+          set -o pipefail
           docker run --rm \
             --user "$(id -u):$(id -g)" \
             -e HOME=/tmp \
             -v "${PWD}:/workspace" \
-            localhost/verified-dns-server:rust-stream \
-            make -j2 pulse-rust-smoke pulse-rust-ingress-shell-smoke
+            localhost/verified-dns-server:rust-runtime \
+            make -j2 pulse-rust-runtime-check 2>&1 | tee rust-runtime.log
+
+      - name: Save the Rust test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rust-runtime-${{ github.sha }}
+          path: |
+            rust-runtime.log
+            dist/exploration-*/pulse-rust*/**/*.rs
+            dist/exploration-*/pulse-rust*/rust-translation.log
+            dist/exploration-*/rust-stream-oracle/toolchain.json
+            dist/exploration-*/rust-stream-oracle/*/*-manifest.json
+            dist/exploration-*/rust-runtime/
+          if-no-files-found: warn

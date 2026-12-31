@@ -1916,3 +1916,31 @@ The [shell tests](UNVERIFIED_SHELL.md#combined-rust-ingress-during-a-pending-sen
 On x86-64 Linux, the comparison passed 6,208 ingress cases and 1,475 fragment and descriptor checks during pending sends.
 Both shell builds passed the frame split, overlap, completion, drop, and replay tests.
 Keep Rust experimental until the remaining DR-0014 criteria have evidence.
+
+## DR-0070 Test Rust ingress with live MsQuic callbacks
+
+Accepted on 2026-12-31 for the optional Rust experiment. DR-0064 still selects guarded Pulse C for the default runtime.
+
+Use [a separate build](../migration/rust_runtime.mk) for `make pulse-rust-runtime-check`.
+Keep the pinned F* bundle and use the same MsQuic and EverParse inputs as the default build.
+Run the capacity pilot, the stream comparisons, and the seven runtime tests.
+Keep the shell, worker, validator, and send session in C. Substitute the Rust ingress operations from DR-0069.
+
+The C send object also defines a function for fragments during a pending send.
+Compile it with separate function sections for the runtime experiment. Discard unused sections at link time.
+Reject a runtime binary if it retains that C function, the C ingress module, or the separate stream operations.
+Keep the C reference in the comparison tests.
+
+The [live test](UNVERIFIED_SHELL.md#live-msquic-callbacks-with-rust-ingress) checks each fragment during the callback.
+It requires the exact query, one FIN, the processing phase, the exact response, and send completion.
+Use the separate guarded tests to check the Rust path during a pending send.
+The live test covers one stream. The C adapters and callback lifetimes remain outside the proof.
+
+On x86-64 Linux, the local test used Rust 1.95.0 and the pinned F* bundle.
+The live exchange passed with a 35-byte query, one FIN, and a 35-byte response.
+All 133 guarded runtime comparisons passed. Both the Pulse and Low* builds passed `make check` with existing warnings.
+The local workflow dry run passed. Hosted results remain open.
+
+Keep the job optional on scheduled and manual runs. Retain the log and build evidence under the commit ID.
+Require successful hosted results for the same commit before any promotion under DR-0014.
+A local run or a workflow dry run alone cannot satisfy that requirement.

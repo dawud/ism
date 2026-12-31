@@ -424,12 +424,48 @@ class MakeTests(unittest.TestCase):
             self.assertNotIn(item, rust)
         for gate in ("check", "candidate-check", "pulse-rust-stream-shell-smoke"):
             self.assertNotIn("ism_rust_ingress_while_pending", self.dry_run(gate))
-        workflow = (ROOT / ".github/workflows/verify.yml").read_text()
-        other, job = workflow.split("  pinned-rust-stream:", 1)
-        self.assertNotIn(target, other)
-        self.assertIn("continue-on-error: true", job)
-        self.assertIn("Containerfile.migration", job)
-        self.assertIn(f"make -j2 pulse-rust-smoke {target}", job)
+
+    def test_rust_runtime_uses_guarded_callbacks_in_a_separate_directory(self):
+        target = "pulse-rust-runtime-check"
+        commands = self.dry_run(target, "BUILD_LANE=stable", "PULSE_GUARDED_INGRESS_ENABLED=0")
+        root = "dist/exploration-v2026.09.13"
+        for item in (f"{root}/pulse-rust/pulse-value-ffi-smoke", f"{root}/pulse-rust-stream/guarded-rust",
+                     "candidate-response-c-smoke", "candidate-worker-c-smoke", "check_toolchain.py",
+                     "DNS.Protocol.Parser.EverParseAdapter.fst", "-DISM_TEST_RUST_INGRESS=1",
+                     "-DISM_USE_PULSE_GUARDED_INGRESS=1", "-DISM_ENABLE_MSQUIC=1", "--rust-ingress",
+                     f"{root}/rust-runtime/rustc.txt", f"{root}/rust-runtime/SHA256SUMS"):
+            self.assertIn(item, commands)
+        for name in ("stream", "ingress", "table", "send", "response", "worker"):
+            self.assertIn(f"check_{name}_artifacts.py check --directory {root}/rust-stream-oracle/", commands)
+        link = next(line for line in commands.splitlines() if line.startswith("cc ") and "msquic_stream_smoke.o" in line)
+        for item in ("msquic_runtime.o", "ism_event_queue.o", "ism_pulse_worker_everparse.o",
+                     "libism_pulse_table.a", "libism_pulse_response.a", "libism_pulse_worker.a",
+                     "rust-send.o", "pending-adapter.o", "send-functions.o", "libpulse_stream_ffi.a"):
+            self.assertIn(item, link)
+        for item in ("libism_pulse_send.a", "libism_pulse_ingress.a", "libism_pulse_stream.a", "DNS_Migration_PulseSend.o"):
+            self.assertNotIn(item, link)
+        self.assertIn("--wrap=ism_pulse_ingress_fragment -L /opt/msquic/lib", commands)
+        for name in ("ingress-runtime", "guarded-ingress-runtime", "worker-runtime", "send-runtime",
+                     "link", "connection", "stream"):
+            self.assertLess(commands.index("--rust-ingress"), commands.index(f"\n{root}/rust-runtime/{name}-smoke"))
+        self.assertIn("stream-smoke shell/msquic_loopback_cert.pem shell/msquic_loopback_key.pem", commands)
+        for item in ("/opt/karamel/", "dist/pulse-v", "dist/candidate-", "dist/pulse-guarded-ingress-runtime-"):
+            self.assertNotIn(item, commands)
+        for gate in ("check", "pulse-guarded-ingress-runtime-check", "pulse-rust-ingress-shell-smoke"):
+            self.assertNotIn("--rust-ingress", self.dry_run(gate))
+
+    def test_rust_runtime_job_retains_evidence_and_reports_failures(self):
+        other, job = (ROOT / ".github/workflows/verify.yml").read_text().split("  pinned-rust-stream:", 1)
+        self.assertNotIn("pulse-rust-runtime-check", other)
+        for item in ("github.event_name == 'schedule'", "github.event_name == 'workflow_dispatch'",
+                     "continue-on-error: true", "Containerfile.migration", "Containerfile.lowstar",
+                     "--build-arg PULSE_IMAGE=localhost/verified-dns-server:rust-stream",
+                     "set -o pipefail", "make -j2 pulse-rust-runtime-check 2>&1 | tee rust-runtime.log",
+                     "if: always()", "actions/upload-artifact@", "rust-runtime-${{ github.sha }}",
+                     "rust-translation.log", "toolchain.json", "*-manifest.json", "dist/exploration-*/rust-runtime/"):
+            self.assertIn(item, job)
+        self.assertIn("COPY migration/toolchain.lock /opt/ism/toolchain.lock",
+                      (ROOT / "Containerfile.migration").read_text())
 
     def test_rust_stream_shell_rejects_a_change_to_the_reviewed_module(self):
         with tempfile.TemporaryDirectory() as work:
@@ -1903,6 +1939,25 @@ class IngressHandoffTests(unittest.TestCase):
 
 
 class RuntimeIndependenceTests(unittest.TestCase):
+    def test_rust_runtime_rejects_missing_guards_and_mixed_providers(self):
+        required = (runtime_checks.REQUIRED - {"ism_pulse_stream_data"}) | {
+            "ism_pulse_ingress_fragment", "ism_pulse_ingress_abi_version", "ism_pulse_ingress_phase_code",
+            "ism_pulse_ingress_reject_empty_fin", "ism_pulse_shell_send_ingress", "ism_pulse_shell_send_check_input",
+            "ism_pulse_send_ingress", "ism_pulse_send_check_input", "ism_rust_ingress_while_pending",
+            "ism_rust_pending_fragment"}
+        runtime_checks.check_symbols(required, guarded=True, rust=True)
+        for name in required:
+            with self.assertRaisesRegex(ValueError, "missing"):
+                runtime_checks.check_symbols(required - {name}, guarded=True, rust=True)
+        for name in ("DNS_Migration_PulseIngress_handle_authenticated_stream_fragment",
+                     "DNS_Migration_PulseSend_ingress_while_pending", "ism_pulse_stream_data", "ism_pulse_stream_fin", "DNS_ShellBoundary", "ism_parser_parse"):
+            with self.assertRaises(ValueError):
+                runtime_checks.check_symbols(required | {name}, guarded=True, rust=True)
+        with self.assertRaisesRegex(ValueError, "requires guarded"):
+            runtime_checks.check_symbols(required, ingress=True, rust=True)
+        with self.assertRaisesRegex(ValueError, "contains Rust"):
+            runtime_checks.check_symbols(required, guarded=True)
+
     def test_guarded_runtime_requires_both_adapters_and_input_check(self):
         required = (runtime_checks.REQUIRED - {"ism_pulse_stream_data"}) | {
             "ism_pulse_ingress_fragment", "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment",

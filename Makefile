@@ -306,8 +306,8 @@ PULSE_RUST_GUARDED_FLAGS = $(PULSE_RUST_SHELL_FLAGS) -DISM_USE_PULSE_INGRESS=1 -
 PULSE_RUST_GUARDED_SOURCES = migration/rust/pulse_ingress_shell_smoke.c shell/ism_shell.c \
   shell/pulse_stream_adapter.c shell/pulse_table_adapter.c shell/pulse_send_adapter.c \
   dist/$(PULSE_RUST_ORACLE_LANE)/pulse-multiplexer/libism_pulse_table.a
-PULSE_RUST_SEND_OBJECTS = $(PULSE_RUST_STREAM_DIR)/rust-send.o $(PULSE_RUST_STREAM_DIR)/pending-adapter.o \
-  $(PULSE_RUST_SEND_DIR)/DNS_Migration_PulseSend.o
+PULSE_RUST_SEND_ADAPTERS = $(PULSE_RUST_STREAM_DIR)/rust-send.o $(PULSE_RUST_STREAM_DIR)/pending-adapter.o
+PULSE_RUST_SEND_OBJECTS = $(PULSE_RUST_SEND_ADAPTERS) $(PULSE_RUST_SEND_DIR)/DNS_Migration_PulseSend.o
 PULSE_RUST_LINK = $(PULSE_RUST_STREAM_FFI) -lpthread -ldl -lm
 
 .PHONY: pulse-rust-ingress-shell-smoke
@@ -333,6 +333,10 @@ pulse-rust-ingress-shell-smoke: pulse-rust-stream-shell-smoke
 	$(CC) $(PULSE_RUST_GUARDED_FLAGS) -DISM_TEST_RUST_INGRESS -Wl,--gc-sections $(PULSE_RUST_GUARDED_SOURCES) \
 	  $(PULSE_RUST_SEND_OBJECTS) $(PULSE_RUST_LINK) -o $(PULSE_RUST_STREAM_DIR)/guarded-rust
 	$(PULSE_RUST_STREAM_DIR)/guarded-rust
+
+.PHONY: pulse-rust-runtime-check
+pulse-rust-runtime-check:
+	$(MAKE) -f migration/rust_runtime.mk pulse-rust-runtime-test
 
 assess-pulse-pilot-rust: verify-pulse-pilot
 	@mkdir -p $(PULSE_PILOT_RUST_DIR)

@@ -308,7 +308,7 @@ The shell test trusts the caller to keep input separate from the pending respons
 The Rust adapter sees only the target message and the input.
 
 **Keep the experiment separate from the default runtime.**
-The optional CI job runs the capacity pilot and the combined shell test as separate targets.
+The optional CI job includes the capacity pilot, the combined shell test, and the [live exchange](#live-msquic-callbacks-with-rust-ingress).
 A failure does not block release. DR-0064 still selects guarded Pulse C for the runtime.
 
 ### Combined Rust ingress during a pending send
@@ -348,6 +348,33 @@ The [shell test](../migration/rust/pulse_ingress_shell_smoke.c) runs with both i
 It checks all splits of a 14-byte frame, completion and drop, replay rejection, overlap, reset, and slot reuse.
 A counter checks that accepted fragments reach the Rust adapter during a pending send.
 The shell tests omit the worker, transport, validator, and concurrent callbacks.
+
+### Live MsQuic callbacks with Rust ingress
+
+Use `make pulse-rust-runtime-check` in the [Rust image with MsQuic](../README.md#optional-release-and-rust-experiments).
+The [test build](../migration/rust_runtime.mk) uses the pinned F* bundle and the comparison rules.
+It includes the capacity pilot, separate stream tests, and combined shell tests.
+It checks the C manifests before it links the runtime tests.
+
+The [loopback test](../shell/msquic_stream_smoke.c) uses test credentials and one bidirectional stream.
+The server calls the same MsQuic runtime, event queue, and shell as the default build.
+The test links the Rust adapter for combined ingress and the C adapter for pending sends.
+Pulse C still supplies the table, send session, response framing, and minimal worker. EverParse checks the question.
+
+A test wrapper observes ingress only during a receive or peer shutdown callback on the same thread.
+It checks stream zero, the address of the shell input buffer, and each fragment against the 35-byte query.
+It accepts different fragment boundaries. It requires one FIN and a transition to processing with a 33-byte message.
+The client checks all 35 response bytes. The server must report send completion without cancellation.
+The test also requires an empty queue and successful disposal.
+
+The guarded runtime test simulates a second stream during a pending send.
+It checks that each call through the send adapter reaches the Rust operation.
+The live exchange does not test concurrent streams, callback races, or a second stream during a pending send.
+The proof excludes the callbacks, the test wrapper, and the lifetime of the C buffers.
+
+The optional CI job keeps the log, generated Rust, tool versions, C manifests, and runtime binaries for the tested commit.
+Check the job steps and the log for failures. The workflow can succeed even if this job fails.
+Before promotion, check the release and rollback results for the same commit against DR-0014.
 
 ## Buffer Ownership
 

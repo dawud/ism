@@ -51,7 +51,14 @@ uint32_t __wrap_ism_pulse_send_ingress(ism_pulse_send_session *session, uint64_t
   ism_pulse_send_descriptor before, after;
   CHECK(ism_pulse_send_inspect(session, &before) == ISM_PULSE_SEND_ACCEPTED);
   ++guarded_calls;
+#ifdef ISM_TEST_RUST_INGRESS
+  extern unsigned ism_rust_pending_calls;
+  unsigned previous = ism_rust_pending_calls;
+#endif
   uint32_t result = __real_ism_pulse_send_ingress(session, id, input, capacity, length, fin, out);
+#ifdef ISM_TEST_RUST_INGRESS
+  CHECK(ism_rust_pending_calls == previous + 1);
+#endif
   CHECK(ism_pulse_send_inspect(session, &after) == ISM_PULSE_SEND_ACCEPTED);
   CHECK(before.data == after.data && before.length == after.length && before.fin == after.fin &&
     before.physical_slot == after.physical_slot && before.notification.stream_id == after.notification.stream_id &&

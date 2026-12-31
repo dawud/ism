@@ -27,6 +27,7 @@ RUN FSTAR_URL=https://github.com/FStarLang/FStar/releases/download/${FSTAR_VERSI
     && rm fstar.tar.gz
 
 RUN chmod -R a+rX /opt/fstar/fstar
+COPY migration/toolchain.lock /opt/ism/toolchain.lock
 
 RUN groupadd --gid ${GROUP_ID} ${USER_NAME} \
     && useradd --uid ${USER_ID} --gid ${GROUP_ID} --create-home --shell /bin/bash ${USER_NAME} \

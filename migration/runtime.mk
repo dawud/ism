@@ -99,10 +99,10 @@ endif
 	  -Wl,--wrap=ism_pulse_worker_dispatch -o $(PULSE_RUNTIME_DIR)/worker-runtime-smoke
 	$(CC) $(PULSE_RUNTIME_OBJ_DIR)/msquic_connection_smoke.o $(PULSE_RUNTIME_CALLBACK_OBJECTS) $(PULSE_RUNTIME_ARCHIVES) -o $(PULSE_RUNTIME_DIR)/connection-smoke
 	$(CC) $(PULSE_RUNTIME_OBJ_DIR)/msquic_stream_smoke.o $(PULSE_RUNTIME_CALLBACK_OBJECTS) $(PULSE_RUNTIME_ARCHIVES) \
-	  $(MSQUIC_LDFLAGS) -pthread -o $(PULSE_RUNTIME_DIR)/stream-smoke
+	  $(PULSE_STREAM_OBSERVER) $(MSQUIC_LDFLAGS) -pthread -o $(PULSE_RUNTIME_DIR)/stream-smoke
 	python3 migration/check_runtime_independence.py $(if $(filter 1,$(PULSE_INGRESS_ENABLED)),--ingress) \
 	  $(if $(filter 1,$(PULSE_GUARDED_INGRESS_ENABLED)),--guarded-ingress) \
-	  --dependencies $(PULSE_RUNTIME_OBJECTS:.o=.d) $(PULSE_RUNTIME_TEST_OBJECTS:.o=.d) --binary $(PULSE_RUNTIME_BINARIES)
+	  $(PULSE_RUNTIME_PROVIDER) --dependencies $(PULSE_RUNTIME_OBJECTS:.o=.d) $(PULSE_RUNTIME_TEST_OBJECTS:.o=.d) --binary $(PULSE_RUNTIME_BINARIES)
 
 pulse-runtime-link-test: pulse-runtime-link
 ifeq ($(PULSE_INGRESS_ENABLED),1)

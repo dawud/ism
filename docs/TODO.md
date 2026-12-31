@@ -243,7 +243,9 @@ preserving the existing sequential ones.
 - [x] Check slice lengths and phase bounds in the [Rust library](../migration/rust/pulse_stream.rs) before each call. See DR-0067.
 - [x] [Review the generated Rust](UNVERIFIED_SHELL.md#rust-stream-review-under-dr-0014) and test separate data and FIN calls from the C shell. See DR-0068.
 - [x] Compare [combined data and FIN calls](UNVERIFIED_SHELL.md#combined-rust-ingress-during-a-pending-send) with guarded Pulse C, including pending sends. See DR-0069.
-- [ ] Test live callbacks and establish the CI evidence that DR-0014 requires before any change to the default runtime.
+- [x] Test [live MsQuic callbacks with Rust ingress](UNVERIFIED_SHELL.md#live-msquic-callbacks-with-rust-ingress) on loopback. See DR-0070.
+- [x] Configure the optional CI job to retain logs, generated Rust, tool versions, manifests, and runtime binaries.
+- [ ] Check the hosted Rust, Pulse, and Low* results for the same commit against DR-0014 before any change to the default runtime.
 
 ### Existing parser and build work
 

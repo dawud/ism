@@ -33,7 +33,15 @@ def check_minimal_helpers(symbols):
             raise ValueError(f"The minimal runtime contains a parser helper: {name}")
 
 
-def check_symbols(symbols, ingress=False, guarded=False, *, parser=False):
+def check_symbols(symbols, ingress=False, guarded=False, *, parser=False, rust=False):
+    if rust:
+        if not guarded:
+            raise ValueError("Rust requires guarded ingress.")
+        if "DNS_Migration_PulseSend_ingress_while_pending" in symbols or \
+                any(name.startswith("DNS_Migration_PulseIngress_") for name in symbols):
+            raise ValueError("The Rust runtime contains C ingress.")
+    elif any(name.startswith("ism_rust_") for name in symbols):
+        raise ValueError("The C runtime contains Rust ingress.")
     if not parser:
         check_minimal_helpers(symbols)
     if any(name.startswith(FORBIDDEN) for name in symbols):
@@ -41,9 +49,11 @@ def check_symbols(symbols, ingress=False, guarded=False, *, parser=False):
     required = REQUIRED.copy()
     if ingress or guarded:
         required = (REQUIRED - {"ism_pulse_stream_data"}) | {
-            "ism_pulse_ingress_fragment", "DNS_Migration_PulseIngress_handle_authenticated_stream_fragment",
-            "DNS_Migration_PulseIngress_dispatch_authenticated_stream_fragment",
-            "DNS_Migration_PulseIngress_reject_empty_fin", "ism_pulse_ingress_reject_empty_fin"}
+            "ism_pulse_ingress_fragment", "ism_pulse_ingress_reject_empty_fin"}
+        if not rust:
+            required |= {"DNS_Migration_PulseIngress_handle_authenticated_stream_fragment",
+                         "DNS_Migration_PulseIngress_dispatch_authenticated_stream_fragment",
+                         "DNS_Migration_PulseIngress_reject_empty_fin"}
         if {"ism_pulse_stream_data", "ism_pulse_stream_fin"} & symbols or \
                 any(name.startswith(("DNS_Migration_PulseStream_handle_", "DNS_Migration_PulseStream_dispatch_"))
                     for name in symbols):
@@ -54,8 +64,13 @@ def check_symbols(symbols, ingress=False, guarded=False, *, parser=False):
     if guarded:
         required |= {"ism_pulse_shell_send_ingress", "ism_pulse_shell_send_check_input",
                      "ism_pulse_send_ingress", "ism_pulse_send_check_input",
-                     "ism_pulse_ingress_phase_code", "DNS_Migration_PulseIngress_shell_phase_code",
-                     "DNS_Migration_PulseSend_ingress_while_pending"}
+                     "ism_pulse_ingress_phase_code"}
+        if rust:
+            required |= {"ism_pulse_ingress_abi_version", "ism_rust_ingress_while_pending",
+                         "ism_rust_pending_fragment"}
+        else:
+            required |= {"DNS_Migration_PulseIngress_shell_phase_code",
+                         "DNS_Migration_PulseSend_ingress_while_pending"}
     if not required <= symbols:
         raise ValueError("A required runtime symbol is missing.")
 
@@ -66,6 +81,7 @@ def main():
     parser.add_argument("--binary", type=Path, nargs="+", required=True)
     parser.add_argument("--ingress", action="store_true")
     parser.add_argument("--guarded-ingress", action="store_true")
+    parser.add_argument("--rust-ingress", action="store_true")
     args = parser.parse_args()
     try:
         for path in args.dependencies:
@@ -73,7 +89,7 @@ def main():
         for path in args.binary:
             output = subprocess.check_output(["nm", "-a", str(path)], text=True)
             symbols = {line.split()[-1] for line in output.splitlines() if len(line.split()) >= 2}
-            check_symbols(symbols, args.ingress, args.guarded_ingress)
+            check_symbols(symbols, args.ingress, args.guarded_ingress, rust=args.rust_ingress)
         print("Runtime dependency checks passed.")
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         print(str(error), file=sys.stderr)

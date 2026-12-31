@@ -69,6 +69,7 @@ DR-0066 adds a separate [Rust stream test](UNVERIFIED_SHELL.md#experimental-rust
 DR-0067 routes both tests through the [Rust library](../migration/rust/pulse_stream.rs) that checks buffer and phase bounds.
 DR-0068 adds an optional [C shell test](UNVERIFIED_SHELL.md#rust-stream-review-under-dr-0014) for separate data and FIN calls.
 DR-0069 compares [combined Rust ingress](UNVERIFIED_SHELL.md#combined-rust-ingress-during-a-pending-send) with Pulse C, including the reserved stream check.
+DR-0070 adds [live MsQuic callbacks with Rust ingress](UNVERIFIED_SHELL.md#live-msquic-callbacks-with-rust-ingress) and retains the optional CI results by commit.
 The C session still protects the pending response and selects the target. The default runtime still uses guarded Pulse C ingress.
 
 The following milestones record the implementation order. The Low* baseline remains available.
