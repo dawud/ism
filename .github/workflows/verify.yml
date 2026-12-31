@@ -230,4 +230,4 @@ jobs:
             -e HOME=/tmp \
             -v "${PWD}:/workspace" \
             localhost/verified-dns-server:rust-stream \
-            make -j2 pulse-rust-smoke pulse-rust-stream-shell-smoke
+            make -j2 pulse-rust-smoke pulse-rust-ingress-shell-smoke

@@ -1894,3 +1894,25 @@ Keep Rust experimental under DR-0014. The test stops at the shell and uses separ
 The default path also checks combined fragments and input overlap with the pending response and other message buffers.
 The optional CI job runs the stream test separately from `pulse-rust-smoke`.
 Release coverage and live callback tests for Rust remain open. DR-0064 still applies.
+
+## DR-0069 Compare combined Rust ingress with guarded Pulse C
+
+Accepted on 2026-12-30 for the optional Rust experiment. DR-0064 still selects the C runtime.
+
+Use [PulseIngressRust](../migration/DNS.Migration.PulseIngressRust.fst) to compose data and FIN under the existing `PulseIngress.fragment_result` contract.
+Expose both Rust modules in one KaRaMeL bundle. Review the generated output before changing its digest.
+Keep the shell guard for empty FIN separate from the raw operation.
+A body with equal counters can otherwise enter processing on empty FIN.
+
+The send library calls its own ingress function during a pending send.
+In the test build only, redirect that call through a [C adapter](../migration/rust/pulse_pending_adapter.c) to the generated Rust operation.
+Use the C session for range checks, stream selection, reservation identity, and updates to the table.
+Keep the generated C operation as the reference for the comparison.
+
+The Rust proof covers the fragment and rejection for the supplied reserved ID.
+It excludes the C adapter, the session, and the link between the actual reservation and that ID.
+The [shell tests](UNVERIFIED_SHELL.md#combined-rust-ingress-during-a-pending-send) exercise this link. They do not prove it.
+
+On x86-64 Linux, the comparison passed 6,208 ingress cases and 1,475 fragment and descriptor checks during pending sends.
+Both shell builds passed the frame split, overlap, completion, drop, and replay tests.
+Keep Rust experimental until the remaining DR-0014 criteria have evidence.

@@ -392,7 +392,10 @@ The scheduled job uses this optional test.
 Use `make pulse-rust-stream-shell-smoke` in the pinned exploration image to test the [Rust adapter with the C shell](docs/UNVERIFIED_SHELL.md#rust-stream-calls-from-c).
 This target includes `pulse-rust-stream-compare`. It checks the generated source against the reviewed digest and links the Rust adapter to the shell.
 It tests separate data and FIN calls. The default runtime still uses guarded Pulse C ingress.
-The optional `pinned-rust-stream` job runs on the schedule and on manual requests.
+
+Use `make pulse-rust-ingress-shell-smoke` in the same image to compare [combined data and FIN calls](docs/UNVERIFIED_SHELL.md#combined-rust-ingress-during-a-pending-send).
+This target includes the separate stream tests. It checks the Rust and Pulse C paths with and without a pending send.
+The optional `pinned-rust-stream` job runs this target on the schedule and on manual requests.
 
 The [Rust library](migration/rust/pulse_stream.rs) checks the message size, declared input length, and expected length before dispatch.
 Use `make pulse-rust-stream-library` in the exploration image to build only the library.

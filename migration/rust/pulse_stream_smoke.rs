@@ -274,3 +274,80 @@ fn expected_length_bound_applies_to_data_and_fin() {
     check(fin, 7, Processing(65535), 2);
     check(data(7, fin.phase, &mut message, &[]), 7, fin.phase, 2);
 }
+
+#[test]
+fn combined_fin_uses_the_copied_dns_id_and_declared_prefix() {
+    let mut frame = [0; 15];
+    frame[1] = 12;
+    frame[14] = 0xff;
+    let mut message = vec![UNTOUCHED; CAPACITY];
+    for id in [[0, 0], [1, 0], [0, 1]] {
+        frame[2..4].copy_from_slice(&id);
+        message.fill(if id == [0, 0] { UNTOUCHED } else { 0 });
+        let result =
+            stream::dispatch_fragment(7, ReadingLength, &mut message, &frame, 14, true).unwrap();
+        if id == [0, 0] {
+            check(result, 7, Processing(12), 2);
+        } else {
+            check(result, 7, Done, 3);
+        }
+        assert_eq!(&message[..12], &frame[2..14]);
+        assert_ne!(message[12], frame[14]);
+    }
+    let body = ReadingMessage {
+        expected: 12,
+        current: 12,
+    };
+    message.fill(0);
+    assert_eq!(stream::reject_empty_fin(body), Ok(true));
+    let raw = stream::dispatch_fragment(7, body, &mut message, &[], 0, true).unwrap();
+    check(raw, 7, Processing(12), 2);
+}
+
+#[test]
+fn pending_distinguishes_reserved_id_from_protocol_rejection() {
+    let input = [0, 12, 0, 0, 0xa5];
+    let mut message = vec![UNTOUCHED; CAPACITY];
+    let id = u64::MAX;
+    let blocked = stream::dispatch_pending(id, id, ReadingLength, &mut message, &input, 5, true);
+    assert_eq!(blocked, Ok(None));
+    assert!(message.iter().all(|&b| b == UNTOUCHED));
+    let other = u64::from(u32::MAX);
+    let rejected =
+        stream::dispatch_pending(id, other, ReadingLength, &mut message, &input, 5, true);
+    check(rejected.unwrap().unwrap(), other, Done, 3);
+    assert_eq!(&message[..3], &input[2..]);
+    assert!(message[3..].iter().all(|&b| b == UNTOUCHED));
+}
+
+#[test]
+fn combined_bounds_precede_dispatch() {
+    use DispatchError::*;
+    let mut storage = vec![UNTOUCHED; CAPACITY];
+    for (phase, size, len, error) in [
+        (AwaitingFin(12), CAPACITY - 1, 0, MessageTooShort),
+        (ReadingLength, CAPACITY, u32::MAX, InputTooShort),
+        (Processing(65536), CAPACITY, 0, ExpectedTooLarge),
+    ] {
+        let message = &mut storage[..size];
+        assert_eq!(
+            stream::dispatch_fragment(4, phase, message, &[], len, true),
+            Err(error)
+        );
+        for id in [4, 7] {
+            assert_eq!(
+                stream::dispatch_pending(4, id, phase, message, &[], len, true),
+                Err(error)
+            );
+        }
+        assert!(storage.iter().all(|&b| b == UNTOUCHED));
+    }
+    assert_eq!(
+        stream::phase_code(AwaitingFin(65536)),
+        Err(ExpectedTooLarge)
+    );
+    assert_eq!(
+        stream::reject_empty_fin(Processing(u32::MAX)),
+        Err(ExpectedTooLarge)
+    );
+}

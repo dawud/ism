@@ -28,8 +28,8 @@ The separate EverParse build uses `everparse-verify`. The inventory rejects an u
 
 ## Complete source inventory
 
-DR-0065 and DR-0066 add two proof inputs after M5. The current inventory has 87 files.
-Pulse verifies 67 files, including 35 that only Pulse verifies. The C extraction sets have the same sizes as in M5.
+DR-0065, DR-0066, and DR-0069 add three proof inputs after M5. The current inventory has 88 files.
+Pulse verifies 68 files, including 36 that only Pulse verifies. The C extraction sets have the same sizes as in M5.
 The historical counts below describe the inputs at each review.
 
 | File | Gate | Contracts and limits to preserve | Migration disposition |
@@ -42,6 +42,7 @@ The historical counts below describe the inputs at each review.
 | `migration/DNS.Migration.PulseStreamRust.fst` | candidate-verify | Separate buffers, exact copy range, FIN, DNS ID, phase, shell code, and stream ID preservation. | Only the optional Rust test extracts these entry points. See DR-0066. |
 | `migration/DNS.Migration.PulseIngress.fst` | candidate-verify+extract | Combined fragment dispatch with optional FIN. Exact phase, shell code, and byte effects. Matching ID and separate ownership. | Ingress ABI version 2 exposes the shared code and guard. Authentication remains external. |
 | `migration/DNS.Migration.PulseIngress.Tests.fst` | candidate-verify | Combined dispatch, empty FIN agreement, malformed input, terminal states, and rejected ownership misuse. | Candidate proof tests only. |
+| `migration/DNS.Migration.PulseIngressRust.fst` | candidate-verify | Combined dispatch satisfies the Pulse ingress contract. The reserved ID preserves the message. | Only the Rust test extracts these functions. The caller supplies the reservation and selects the target. See DR-0069. |
 | `migration/DNS.Migration.PulseShellBoundary.fst` | candidate-verify | Original reference counter with natural numbers. | The 32-bit proof uses this model. |
 | `migration/DNS.Migration.PulseShellBoundaryRef32.fst` | candidate-verify | The reference update preserves ownership and agrees with both counters for all 32-bit inputs. | Only the optional Rust test extracts this module. |
 | `migration/DNS.Migration.PulseShellBoundaryValue.fst` | candidate-verify+extract | Original pure value capacity counter; no real DoQ lifecycle | Retained candidate C smoke and optional Rust experiment |

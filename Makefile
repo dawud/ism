@@ -84,13 +84,14 @@ PULSE_RUST_STREAM_OBJ = $(OBJ_DIR)/pulse-rust-stream
 PULSE_RUST_STREAM_LIB = $(PULSE_RUST_STREAM_DIR)/libpulse_stream.rlib
 PULSE_RUST_STREAM_ROOT = migration/DNS.Migration.PulseStreamRust.fst
 PULSE_RUST_STREAM_FILES = src/transport/DNS.QUIC.StreamModel.fst migration/DNS.Migration.PulseStream.fst \
-                          $(PULSE_RUST_STREAM_ROOT)
+                          $(PULSE_RUST_STREAM_ROOT) migration/DNS.Migration.PulseIngress.fst $(PULSE_RUST_INGRESS_ROOT)
+PULSE_RUST_INGRESS_ROOT = migration/DNS.Migration.PulseIngressRust.fst
 PULSE_RUST_STREAM_MODULES = DNS.QUIC.StreamModel DNS.Migration.PulseStream \
-                            DNS.Migration.PulseStreamRust Pulse.Lib.Pervasives
-PULSE_RUST_STREAM_FILE = $(PULSE_RUST_STREAM_DIR)/dns/migration_pulsestreamrust.rs
+                            DNS.Migration.PulseStreamRust DNS.Migration.PulseIngressRust Pulse.Lib.Pervasives
+PULSE_RUST_STREAM_FILE = $(PULSE_RUST_STREAM_DIR)/dns/migration_pulsestreamrust_dns_migration_pulseingressrust.rs
 PULSE_RUST_STREAM_OPTS = --cache_checked_modules --cache_dir $(PULSE_RUST_STREAM_OBJ) \
                          --include src/transport $(addprefix --include ,$(PULSE_INCLUDE_DIRS))
-PULSE_RUST_STREAM_BUNDLE = DNS.Migration.PulseStreamRust=DNS.QUIC.StreamModel,DNS.Migration.PulseStream,DNS.Migration.PulseStreamRust,Pulse.Lib.Pervasives
+PULSE_RUST_STREAM_BUNDLE = DNS.Migration.PulseStreamRust+DNS.Migration.PulseIngressRust=DNS.QUIC.StreamModel,DNS.Migration.PulseStream,Pulse.Lib.Pervasives
 RUSTC ?= rustc
 RUSTDOC ?= rustdoc
 
@@ -241,7 +242,7 @@ assess-pulse-stream-rust:
 	done
 	$(FSTAR_HOME)/bin/fstar.exe $(PULSE_RUST_STREAM_OPTS) --warn_error +250 \
 	  --odir $(PULSE_RUST_STREAM_DIR) --codegen krml --extract '$(PULSE_RUST_STREAM_MODULES)' \
-	  $(PULSE_RUST_STREAM_ROOT)
+	  $(PULSE_RUST_INGRESS_ROOT)
 	$(call translate_pulse_rust,$(PULSE_RUST_STREAM_DIR),$(PULSE_RUST_STREAM_BUNDLE))
 	@test -s $(PULSE_RUST_STREAM_FILE)
 
@@ -273,7 +274,7 @@ PULSE_RUST_STREAM_FFI = $(PULSE_RUST_STREAM_DIR)/libpulse_stream_ffi.a
 PULSE_RUST_SHELL_FLAGS = -std=c11 -O2 -Wall -Wextra -Werror -I migration/c -I shell \
   -DISM_USE_PULSE_STREAM=1 -DISM_USE_PULSE_TABLE=1 -DISM_USE_PULSE_RESPONSE=1 \
   -DISM_USE_PULSE_SEND=1 -DISM_USE_PULSE_WORKER=1 -ffunction-sections
-PULSE_RUST_REVIEWED_SHA256 = 8120c5779993122d3711245041dcc02554a86320440de2951047930f12795297
+PULSE_RUST_REVIEWED_SHA256 = d5008b7584312b3952260a078f877699a9506d79941b4983b0050023d41d087e
 
 .PHONY: pulse-rust-stream-shell-smoke
 pulse-rust-stream-shell-smoke: pulse-rust-stream-compare
@@ -296,6 +297,42 @@ pulse-rust-stream-shell-smoke: pulse-rust-stream-compare
 	  dist/$(PULSE_RUST_ORACLE_LANE)/pulse-send/libism_pulse_send.a \
 	  $(PULSE_RUST_STREAM_FFI) -lpthread -ldl -lm -o $(PULSE_RUST_STREAM_DIR)/shell-smoke
 	$(PULSE_RUST_STREAM_DIR)/shell-smoke
+
+PULSE_RUST_CFLAGS = -std=c11 -O2 -D_DEFAULT_SOURCE -D_BSD_SOURCE -Wall -Wextra -Werror -I migration/c \
+  -I $(FSTAR_HOME)/include/krml -I $(FSTAR_HOME)/lib/krml/dist/minimal
+PULSE_RUST_INGRESS_DIR = dist/$(PULSE_RUST_ORACLE_LANE)/pulse-ingress
+PULSE_RUST_SEND_DIR = dist/$(PULSE_RUST_ORACLE_LANE)/pulse-send
+PULSE_RUST_GUARDED_FLAGS = $(PULSE_RUST_SHELL_FLAGS) -DISM_USE_PULSE_INGRESS=1 -DISM_USE_PULSE_GUARDED_INGRESS=1
+PULSE_RUST_GUARDED_SOURCES = migration/rust/pulse_ingress_shell_smoke.c shell/ism_shell.c \
+  shell/pulse_stream_adapter.c shell/pulse_table_adapter.c shell/pulse_send_adapter.c \
+  dist/$(PULSE_RUST_ORACLE_LANE)/pulse-multiplexer/libism_pulse_table.a
+PULSE_RUST_SEND_OBJECTS = $(PULSE_RUST_STREAM_DIR)/rust-send.o $(PULSE_RUST_STREAM_DIR)/pending-adapter.o \
+  $(PULSE_RUST_SEND_DIR)/DNS_Migration_PulseSend.o
+PULSE_RUST_LINK = $(PULSE_RUST_STREAM_FFI) -lpthread -ldl -lm
+
+.PHONY: pulse-rust-ingress-shell-smoke
+pulse-rust-ingress-shell-smoke: pulse-rust-stream-shell-smoke
+	$(MAKE) candidate-ingress-c-smoke CANDIDATE_LANE=$(PULSE_RUST_ORACLE_LANE)
+	$(CC) $(PULSE_RUST_CFLAGS) -I $(PULSE_RUST_INGRESS_DIR) -DISM_INGRESS_DIRECT_TEST \
+	  migration/c/pulse_ingress_smoke.c $(PULSE_RUST_INGRESS_DIR)/DNS_Migration_PulseIngress.o \
+	  $(PULSE_RUST_LINK) -o $(PULSE_RUST_STREAM_DIR)/ingress-compare
+	$(PULSE_RUST_STREAM_DIR)/ingress-compare
+	$(CC) $(PULSE_RUST_CFLAGS) -I $(PULSE_RUST_SEND_DIR) \
+	  -DDNS_Migration_PulseSend_ingress_while_pending=ism_rust_ingress_while_pending \
+	  -c migration/c/ism_pulse_send.c -o $(PULSE_RUST_STREAM_DIR)/rust-send.o
+	$(CC) $(PULSE_RUST_CFLAGS) -I $(PULSE_RUST_SEND_DIR) \
+	  -c migration/rust/pulse_pending_adapter.c -o $(PULSE_RUST_STREAM_DIR)/pending-adapter.o
+	$(CC) $(PULSE_RUST_CFLAGS) -I $(PULSE_RUST_SEND_DIR) -DISM_SEND_INGRESS_DIRECT_TEST \
+	  migration/c/pulse_send_ingress_smoke.c $(PULSE_RUST_SEND_OBJECTS) \
+	  $(PULSE_RUST_LINK) -o $(PULSE_RUST_STREAM_DIR)/pending-compare
+	$(PULSE_RUST_STREAM_DIR)/pending-compare
+	$(CC) $(PULSE_RUST_GUARDED_FLAGS) -Wl,--gc-sections $(PULSE_RUST_GUARDED_SOURCES) \
+	  $(PULSE_RUST_INGRESS_DIR)/libism_pulse_ingress.a $(PULSE_RUST_SEND_DIR)/libism_pulse_send.a \
+	  -o $(PULSE_RUST_STREAM_DIR)/guarded-c
+	$(PULSE_RUST_STREAM_DIR)/guarded-c
+	$(CC) $(PULSE_RUST_GUARDED_FLAGS) -DISM_TEST_RUST_INGRESS -Wl,--gc-sections $(PULSE_RUST_GUARDED_SOURCES) \
+	  $(PULSE_RUST_SEND_OBJECTS) $(PULSE_RUST_LINK) -o $(PULSE_RUST_STREAM_DIR)/guarded-rust
+	$(PULSE_RUST_STREAM_DIR)/guarded-rust
 
 assess-pulse-pilot-rust: verify-pulse-pilot
 	@mkdir -p $(PULSE_PILOT_RUST_DIR)

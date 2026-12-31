@@ -22,7 +22,8 @@ CANDIDATE_STREAM_FILES = src/transport/DNS.QUIC.StreamModel.fst \
                          $(PULSE_RUST_STREAM_ROOT)
 
 CANDIDATE_INGRESS_FILES = migration/DNS.Migration.PulseIngress.fst \
-                          migration/DNS.Migration.PulseIngress.Tests.fst
+                          migration/DNS.Migration.PulseIngress.Tests.fst \
+                          $(PULSE_RUST_INGRESS_ROOT)
 
 .PHONY: candidate-ingress-verify
 candidate-ingress-verify: candidate-stream-verify

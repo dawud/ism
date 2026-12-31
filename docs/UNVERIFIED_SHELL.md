@@ -281,7 +281,9 @@ These checks do not roll back a slot that the shell already opened.
 
 ### Rust stream review under DR-0014
 
-The review covers `dns/migration_pulsestreamrust.rs` from F* `v2026.09.13` and KaRaMeL `9abbb865` on x86-64 Linux.
+The review covers `dns/migration_pulsestreamrust_dns_migration_pulseingressrust.rs` from F* `v2026.09.13` and KaRaMeL `9abbb865` on x86-64 Linux.
+DR-0069 adds combined dispatch, a reserved ID check, and functions for the shell code and empty FIN guard.
+The new functions reuse the previous copy loop and FIN checks. They add no indexing, allocation, or raw pointer operations.
 The shell test checks the SHA-256 digest in `PULSE_RUST_REVIEWED_SHA256` before it builds the adapter.
 Review any change to the generated module before you update that digest.
 
@@ -306,9 +308,46 @@ The shell test trusts the caller to keep input separate from the pending respons
 The Rust adapter sees only the target message and the input.
 
 **Keep the experiment separate from the default runtime.**
-The test covers separate data and FIN calls. It does not cover combined ingress, the full pending-send checks, or live MsQuic callbacks.
-The optional CI job runs the capacity pilot and the stream test as separate targets. A failure does not block release.
-DR-0064 still selects guarded Pulse C for the runtime.
+The optional CI job runs the capacity pilot and the combined shell test as separate targets.
+A failure does not block release. DR-0064 still selects guarded Pulse C for the runtime.
+
+### Combined Rust ingress during a pending send
+
+`make pulse-rust-ingress-shell-smoke` includes the separate stream tests.
+The [Rust adapter](../migration/rust/pulse_stream_ffi.rs) implements combined dispatch under [ingress ABI version 2](PULSE_INGRESS_C_ABI.md#interface-and-representation).
+The caller must meet the [buffer requirements](#rust-stream-calls-from-c) for data calls, even for empty FIN.
+Supply the complete capacities, matching context and fragment IDs, and a FIN flag of 0 or 1.
+
+- `dispatch_fragment` processes the declared prefix. If the caller sets FIN, the function then reads the DNS ID from the updated message.
+- `dispatch_pending` also takes the reserved stream ID. For valid arguments, a matching ID returns `Ok(None)` and preserves the message.
+- For another stream, `Ok(Some(dispatch))` includes the new phase and code. Even a protocol rejection can copy a bounded prefix.
+- Invalid arguments return a library error before dispatch. The public C fragment function returns `Done` and code 3 for invalid descriptors.
+
+The shell applies `reject_empty_fin` to an empty FIN before dispatch.
+For a body with equal counters, the raw operation can enter processing. The shell returns code 3 instead.
+The idle shell marks the stream as done. During a pending send, the shell preserves both phase copies on this rejection.
+
+The [Pulse proof](../migration/DNS.Migration.PulseIngressRust.fst) uses the same `fragment_result` contract as the C extraction.
+It covers message and input bytes, the supplied stream ID, the next phase, and the shell code.
+The pending operation also proves rejection for the supplied reserved ID.
+It takes no session pointer or response buffer. The proof does not establish that the caller supplied the real reservation.
+
+The test builds a separate copy of `ism_pulse_send.c`. Only this copy redirects the call to `ingress_while_pending`.
+The C session still checks the full input range against every message slot, the session, its control record, and the complete pending response.
+It checks the output range and finds the first matching active stream.
+The shell also checks connection storage and the correspondence between the session and the live table.
+
+The [test adapter](../migration/rust/pulse_pending_adapter.c) reads the reservation through `inspect_pending`.
+It passes the IDs, phase, message pointer, input prefix, and FIN to `ism_rust_pending_fragment`.
+The private result contains a neutral phase and an `applied` byte at offset 12. It occupies 16 bytes.
+The adapter updates the target phase only on acceptance. An undecodable accepted phase aborts the test.
+C then updates the session snapshot and the live shell. These steps remain outside the combined Rust proof.
+
+The tests compare Rust with the generated C functions for ordinary and pending calls.
+The [shell test](../migration/rust/pulse_ingress_shell_smoke.c) runs with both implementations.
+It checks all splits of a 14-byte frame, completion and drop, replay rejection, overlap, reset, and slot reuse.
+A counter checks that accepted fragments reach the Rust adapter during a pending send.
+The shell tests omit the worker, transport, validator, and concurrent callbacks.
 
 ## Buffer Ownership
 
@@ -510,7 +549,7 @@ The unverified shell must stay small and auditable.
   receive-to-response preparation without proving production polling, timer, or
   send-path behavior.
 - Run `make pulse-rust-smoke` after a change to the Rust capacity interface.
-- Run `make pulse-rust-stream-shell-smoke` after a change to the Rust stream experiment.
+- Run `make pulse-rust-ingress-shell-smoke` after a change to the Rust stream experiment.
 - Keep generated EverParse wrapper symbols aligned with `make
   everparse-generate` and `make everparse-verify`.
 - Update `docs/THREAT_MODEL.md` whenever the shell gains or loses trusted

@@ -242,7 +242,7 @@ preserving the existing sequential ones.
 - [x] Test exact copies, FIN, and all DNS IDs. Compare the Rust results with the pinned C implementation.
 - [x] Check slice lengths and phase bounds in the [Rust library](../migration/rust/pulse_stream.rs) before each call. See DR-0067.
 - [x] [Review the generated Rust](UNVERIFIED_SHELL.md#rust-stream-review-under-dr-0014) and test separate data and FIN calls from the C shell. See DR-0068.
-- [ ] Before Rust promotion, compare combined data and FIN calls with the guarded Pulse C path, including pending sends.
+- [x] Compare [combined data and FIN calls](UNVERIFIED_SHELL.md#combined-rust-ingress-during-a-pending-send) with guarded Pulse C, including pending sends. See DR-0069.
 - [ ] Test live callbacks and establish the CI evidence that DR-0014 requires before any change to the default runtime.
 
 ### Existing parser and build work

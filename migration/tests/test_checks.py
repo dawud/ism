@@ -256,7 +256,8 @@ class PromotionTests(unittest.TestCase):
         actual = [source for line in commands.splitlines() if line.startswith("for f in ")
                   for source in line.split("; do")[0].split()[3:]]
         self.assertCountEqual(actual, declared)
-        self.assertEqual(len(set(actual)), 67)
+        self.assertEqual(len(set(actual)), 68)
+        self.assertIn("migration/DNS.Migration.PulseIngressRust.fst", actual)
         self.assertIn("migration/DNS.Migration.PulseStreamRust.fst", actual)
         self.assertIn("migration/DNS.Migration.PulseShellBoundaryRef32.fst", actual)
         self.assertIn("migration/DNS.Migration.PulseSend.fsti", actual)
@@ -341,15 +342,18 @@ class MakeTests(unittest.TestCase):
         commands = self.dry_run("pulse-rust-stream-smoke", "BUILD_LANE=exploration-test")
         output = "dist/exploration-test/pulse-rust-stream"
         sources = ("src/transport/DNS.QUIC.StreamModel.fst", "migration/DNS.Migration.PulseStream.fst",
-                   "migration/DNS.Migration.PulseStreamRust.fst")
+                   "migration/DNS.Migration.PulseStreamRust.fst", "migration/DNS.Migration.PulseIngress.fst",
+                   "migration/DNS.Migration.PulseIngressRust.fst")
         self.assertIn("for f in " + " ".join(sources), commands)
         self.assertIn("--cache_dir obj/exploration-test/pulse-rust-stream", commands)
         self.assertIn("--cache_checked_modules", commands)
         self.assertIn("--warn_error +250", commands)
         self.assertIn("-warn-error @1@2@4@5@15", commands)
         self.assertIn("-backend rust", commands)
-        self.assertIn("DNS.Migration.PulseStreamRust,Pulse.Lib.Pervasives", commands)
-        self.assertIn(f"test -s {output}/dns/migration_pulsestreamrust.rs", commands)
+        self.assertIn("DNS.Migration.PulseStreamRust+DNS.Migration.PulseIngressRust=", commands)
+        self.assertIn("DNS.Migration.PulseStreamRust DNS.Migration.PulseIngressRust Pulse.Lib.Pervasives", commands)
+        self.assertNotIn("DNS.Migration.PulseIngress DNS.Migration.PulseIngressRust", commands)
+        self.assertIn(f"test -s {output}/dns/migration_pulsestreamrust_dns_migration_pulseingressrust.rs", commands)
         self.assertIn(f"--crate-type rlib -F unsafe-code {output}/pulse_stream.rs", commands)
         self.assertIn("--test -F unsafe-code migration/rust/pulse_stream_smoke.rs", commands)
         self.assertIn(f"rustdoc --edition=2021 --test {output}/pulse_stream.rs", commands)
@@ -358,7 +362,10 @@ class MakeTests(unittest.TestCase):
                        "check_toolchain.py", "pulse-rust/", "dist/candidate-"):
             self.assertNotIn(option, commands)
         c_build = self.dry_run("candidate-stream-extract")
-        self.assertIn(sources[-1], c_build)
+        self.assertIn(sources[2], c_build)
+        ingress = self.dry_run("candidate-ingress-extract")
+        self.assertIn(sources[-1], ingress)
+        self.assertNotIn("PulseIngressRust", ingress.split("--codegen krml", 1)[1])
         self.assertNotIn("PulseStreamRust", c_build.split("--codegen krml", 1)[1])
         workflow = (ROOT / ".github/workflows/verify.yml").read_text()
         required, optional = workflow.split("  latest-fstar-migration:", 1)
@@ -397,6 +404,26 @@ class MakeTests(unittest.TestCase):
             self.assertNotIn(entry, link)
         self.assertNotIn("-DISM_USE_PULSE_INGRESS", commands)
         self.assertNotIn("pulse_stream_ffi.rs", self.dry_run("pulse-rust-stream-smoke"))
+
+    def test_rust_combined_shell_checks_both_implementations_during_a_send(self):
+        target = "pulse-rust-ingress-shell-smoke"
+        commands = self.dry_run(target, "BUILD_LANE=exploration-test")
+        for item in ("-DISM_INGRESS_DIRECT_TEST", "-DISM_SEND_INGRESS_DIRECT_TEST",
+                     "-DISM_USE_PULSE_INGRESS=1", "-DISM_USE_PULSE_GUARDED_INGRESS=1",
+                     "-DDNS_Migration_PulseSend_ingress_while_pending=ism_rust_ingress_while_pending",
+                     "migration/rust/pulse_pending_adapter.c", "ingress-compare", "pending-compare",
+                     "pulse-rust-stream/guarded-c", "pulse-rust-stream/guarded-rust"):
+            self.assertIn(item, commands)
+        before, rust = commands.split("-DISM_TEST_RUST_INGRESS", 1)
+        self.assertIn("libism_pulse_ingress.a", before)
+        self.assertIn("libism_pulse_send.a", before)
+        for item in ("pulse_ingress_shell_smoke.c", "rust-send.o", "pending-adapter.o",
+                     "DNS_Migration_PulseSend.o", "libpulse_stream_ffi.a"):
+            self.assertIn(item, rust)
+        for item in ("libism_pulse_ingress.a", "libism_pulse_send.a", "libism_pulse_stream.a"):
+            self.assertNotIn(item, rust)
+        for gate in ("check", "candidate-check", "pulse-rust-stream-shell-smoke"):
+            self.assertNotIn("ism_rust_ingress_while_pending", self.dry_run(gate))
         workflow = (ROOT / ".github/workflows/verify.yml").read_text()
         other, job = workflow.split("  pinned-rust-stream:", 1)
         self.assertNotIn(target, other)
@@ -406,7 +433,7 @@ class MakeTests(unittest.TestCase):
 
     def test_rust_stream_shell_rejects_a_change_to_the_reviewed_module(self):
         with tempfile.TemporaryDirectory() as work:
-            source = Path(work) / "migration_pulsestreamrust.rs"
+            source = Path(work) / "migration_pulsestreamrust_dns_migration_pulseingressrust.rs"
             source.write_text("fn changed() {}")
             result = subprocess.run(
                 ["make", "-o", "pulse-rust-stream-compare", "pulse-rust-stream-shell-smoke",

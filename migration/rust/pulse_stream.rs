@@ -28,7 +28,7 @@
 #![forbid(unsafe_code)]
 
 #[allow(dead_code)]
-#[path = "dns/migration_pulsestreamrust.rs"]
+#[path = "dns/migration_pulsestreamrust_dns_migration_pulseingressrust.rs"]
 mod generated;
 
 /// The minimum message capacity for data calls.
@@ -105,6 +105,67 @@ fn decode(result: generated::result) -> Dispatch {
     }
 }
 
+fn checked_data(
+    phase: Phase,
+    capacity: usize,
+    input: &[u8],
+    len: u32,
+) -> Result<(RawPhase, &[u8]), DispatchError> {
+    let initial = checked_phase(phase)?;
+    if capacity < MESSAGE_CAPACITY {
+        return Err(DispatchError::MessageTooShort);
+    }
+    let count = usize::try_from(len).map_err(|_| DispatchError::InputTooShort)?;
+    let fragment = input.get(..count).ok_or(DispatchError::InputTooShort)?;
+    Ok((initial, fragment))
+}
+
+pub fn phase_code(phase: Phase) -> Result<u8, DispatchError> {
+    Ok(generated::phase_code(checked_phase(phase)?))
+}
+
+/// The shell applies this guard before a combined call with an empty FIN.
+pub fn reject_empty_fin(phase: Phase) -> Result<bool, DispatchError> {
+    Ok(generated::empty_fin_rejected(checked_phase(phase)?))
+}
+
+/// Copy the fragment before the optional FIN checks the DNS ID.
+/// The caller selects the matching stream and supplies separate storage.
+pub fn dispatch_fragment(
+    id: u64,
+    phase: Phase,
+    message: &mut [u8],
+    input: &[u8],
+    len: u32,
+    fin: bool,
+) -> Result<Dispatch, DispatchError> {
+    let (initial, data) = checked_data(phase, message.len(), input, len)?;
+    Ok(decode(generated::dispatch_fragment(
+        id, initial, message, data, len, fin,
+    )))
+}
+
+/// Return None for the reserved stream. A protocol rejection returns Some with phase Done.
+/// The caller protects the pending response and selects the first matching stream.
+pub fn dispatch_pending(
+    reserved: u64,
+    id: u64,
+    phase: Phase,
+    message: &mut [u8],
+    input: &[u8],
+    len: u32,
+    fin: bool,
+) -> Result<Option<Dispatch>, DispatchError> {
+    use generated::pending_result::{Applied, Reserved};
+    let (initial, data) = checked_data(phase, message.len(), input, len)?;
+    Ok(
+        match generated::dispatch_pending(reserved, id, initial, message, data, len, fin) {
+            Reserved => None,
+            Applied { _0: r } => Some(decode(r)),
+        },
+    )
+}
+
 /// Process the first `len` bytes of `input`. Supply at least `MESSAGE_CAPACITY` bytes in `message`.
 /// An error leaves the message intact. A successful call can return `Phase::Done` after a partial copy.
 pub fn dispatch_data(
@@ -114,12 +175,7 @@ pub fn dispatch_data(
     input: &[u8],
     len: u32,
 ) -> Result<Dispatch, DispatchError> {
-    let initial = checked_phase(phase)?;
-    if message.len() < MESSAGE_CAPACITY {
-        return Err(DispatchError::MessageTooShort);
-    }
-    let count = usize::try_from(len).map_err(|_| DispatchError::InputTooShort)?;
-    let fragment = input.get(..count).ok_or(DispatchError::InputTooShort)?;
+    let (initial, fragment) = checked_data(phase, message.len(), input, len)?;
     Ok(decode(generated::dispatch_data(
         id, initial, message, fragment, len,
     )))
