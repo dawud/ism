@@ -1939,8 +1939,12 @@ The live test covers one stream. The C adapters and callback lifetimes remain ou
 On x86-64 Linux, the local test used Rust 1.95.0 and the pinned F* bundle.
 The live exchange passed with a 35-byte query, one FIN, and a 35-byte response.
 All 133 guarded runtime comparisons passed. Both the Pulse and Low* builds passed `make check` with existing warnings.
-The local workflow dry run passed. Hosted results remain open.
+The local workflow dry run passed.
 
 Keep the job optional on scheduled and manual runs. Retain the log and build evidence under the commit ID.
 Require successful hosted results for the same commit before any promotion under DR-0014.
 A local run or a workflow dry run alone cannot satisfy that requirement.
+
+On 2027-01-01, [the hosted review](UNVERIFIED_SHELL.md#hosted-run-on-2027-01-01) for `0e8d711` established that the pinned Rust, Pulse, and Low* tests passed together.
+The separate probe of F* `v2026.12.20` reported three failures. Keep guarded Pulse C as the default under DR-0064.
+The experiment still lacks evidence of equivalent release coverage or a plan for temporary coexistence under DR-0014.

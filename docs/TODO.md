@@ -245,7 +245,9 @@ preserving the existing sequential ones.
 - [x] Compare [combined data and FIN calls](UNVERIFIED_SHELL.md#combined-rust-ingress-during-a-pending-send) with guarded Pulse C, including pending sends. See DR-0069.
 - [x] Test [live MsQuic callbacks with Rust ingress](UNVERIFIED_SHELL.md#live-msquic-callbacks-with-rust-ingress) on loopback. See DR-0070.
 - [x] Configure the optional CI job to retain logs, generated Rust, tool versions, manifests, and runtime binaries.
-- [ ] Check the hosted Rust, Pulse, and Low* results for the same commit against DR-0014 before any change to the default runtime.
+- [x] Add a [read-only check](../README.md#check-hosted-results-for-the-rust-experiment) for the hosted jobs and the Rust archive.
+- [x] Check [hosted Rust, Pulse, and Low* results for `0e8d711`](UNVERIFIED_SHELL.md#hosted-run-on-2027-01-01) against DR-0014. Keep Rust experimental.
+- [ ] Before Rust adoption, demonstrate equivalent coverage or document a limited period of coexistence with guarded Pulse C and a rollback procedure.
 
 ### Existing parser and build work
 

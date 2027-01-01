@@ -416,6 +416,24 @@ The [Rust library](migration/rust/pulse_stream.rs) checks the message size, decl
 Use `make pulse-rust-stream-library` in the exploration image to build only the library.
 The build writes `libpulse_stream.rlib` under `dist/exploration-<version>/pulse-rust-stream/`.
 
+### Check hosted results for the Rust experiment
+
+Use Python 3.11 or later and the GitHub CLI with read access to Actions in `dawud/ism`.
+Run the [checker](migration/check_rust_ci.py) at the commit under review.
+
+```bash
+python3 migration/check_rust_ci.py
+```
+
+By default, the checker selects the latest scheduled or manual run for `HEAD`.
+Use `--run-id RUN_ID` to select a specific run for the same commit.
+The checker reads GitHub data and downloads the Rust archive to a temporary file.
+It never starts a workflow or executes the archived binaries.
+
+The JSON report identifies the commit, run, attempt, jobs, archive, and digest.
+A missing run, a failed or skipped required step, or incomplete Rust evidence causes a nonzero exit.
+Check the [remaining DR-0014 criteria](docs/UNVERIFIED_SHELL.md#rust-promotion-review) before any change to the default runtime.
+
 ### Manual build
 
 Use the [Makefile](Makefile) and the [toolchain lock](migration/toolchain.lock) for the default build.

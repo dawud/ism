@@ -376,6 +376,58 @@ The optional CI job keeps the log, generated Rust, tool versions, C manifests, a
 Check the job steps and the log for failures. The workflow can succeed even if this job fails.
 Before promotion, check the release and rollback results for the same commit against DR-0014.
 
+### Rust promotion review
+
+[DR-0014](DECISIONS.md#dr-0014-evaluate-recent-f-pulse-and-rust-as-the-long-term-path) and [DR-0070](DECISIONS.md#dr-0070-test-rust-ingress-with-live-msquic-callbacks) require hosted results and a review of the production boundary.
+The [hosted check](../README.md#check-hosted-results-for-the-rust-experiment) covers the test results for one commit.
+The default runtime still uses Pulse C.
+
+| Criterion | Evidence and limits |
+| --- | --- |
+| Stable interface | [Stream ABI version 1](#rust-stream-calls-from-c) and [ingress ABI version 2](#combined-rust-ingress-during-a-pending-send) define the test interfaces on x86-64 Linux. The pending adapter uses a private interface. |
+| Ownership and errors | The [caller obligations](#rust-stream-calls-from-c) and [trusted inventory](THREAT_MODEL.md#trusted-boundary-inventory) cover storage, aliasing, release, and error states. The proof excludes raw pointers and callback lifetime. |
+| Hosted Rust tests | Check the capacity pilot, C caller, shell comparisons, and live callback in the pinned job. A successful workflow alone cannot establish that the optional job passed. |
+| Generated Rust | The [source review](#rust-stream-review-under-dr-0014) covers the pinned stream module. The checker compares its digest with the value in the committed Makefile. Review any new output. |
+| Adapter scope | The Rust adapter converts representations and checks descriptors. C retains stream selection, send state, and transport control. Review any change to these responsibilities. |
+| Replacement or coexistence | The experiment covers one live stream and simulates pending sends. It has no production rollout or rollback plan for Rust. Assess coverage and define the migration period before adoption. |
+| Existing builds | Check the Pulse release, pinned candidate, and Low* results for the same commit. The tests include proof, extraction, C integration, and MsQuic checks. |
+
+The checker reads the [job steps](https://docs.github.com/en/rest/actions/workflow-jobs) for the latest attempt of the selected run.
+It checks the [Rust archive](https://docs.github.com/en/rest/actions/artifacts) against the digest from GitHub.
+It checks the log, compiler report, toolchain identity, generated stream source, and checksums for seven runtime binaries.
+It compares six C manifests with the toolchain report. The archive excludes the C libraries, so the checker cannot recalculate their digests.
+It trusts GitHub, the workflow, and the build tools. It cannot prove the compiler correct or establish production readiness.
+
+#### Hosted run on 2027-01-01
+
+[Run 53163619316](https://github.com/dawud/ism/actions/runs/53163619316) used commit [`0e8d711`](https://github.com/dawud/ism/commit/0e8d711abaef899d7fc53a04d20a60b926a9ae47) on x86-64 Linux.
+The [release and baseline job](https://github.com/dawud/ism/actions/runs/53163619316/job/164629569344) passed the Low* and Pulse builds, archive comparisons, and all seven C and MsQuic integration tests.
+The [pinned candidate](https://github.com/dawud/ism/actions/runs/53163619316/job/164629569541) and [Rust callback tests](https://github.com/dawud/ism/actions/runs/53163619316/job/164629569827) passed on the first attempt.
+Rust 1.100.1 compiled the generated code. The stream source matched the reviewed digest in the Makefile.
+The checker matched all six C manifests to the pinned toolchain and checked all seven runtime binaries.
+
+- Rust and Pulse C agreed on 1,020 data calls and 51 FIN calls.
+- The combined ingress tests passed 6,208 cases. The pending send tests passed 1,475 checks.
+- The guarded runtime passed 133 comparisons. Rust processed the live 35-byte query with one FIN.
+
+The [Rust archive](https://github.com/dawud/ism/actions/runs/53163619316/artifacts/18412855050) matched the SHA-256 digest from GitHub, `e25ea4de7953fef61cebd507792d5232aeec42c47de09d204411f7aaf492c8d1`.
+GitHub lists 2027-04-01 as the expiration date.
+
+The [optional compatibility job](https://github.com/dawud/ism/actions/runs/53163619316/job/164629569700) tested F* `v2026.12.20` on the same commit.
+The Pulse pilots passed. GitHub reported success because the workflow permits failures in the following three steps.
+
+- Legacy verification could not find `FStar.HyperStack.ST` in `DNS.Protocol.Parser.fst`.
+- Rust pilot extraction rejected `--codegen krml`.
+- Stream verification could not resolve `stream_id` at line 45 of `DNS.Migration.PulseStreamRust.fst`.
+
+These results apply to the optional release probe. The pinned Rust and Pulse jobs use F* `v2026.09.13`.
+
+**Review outcome.** Keep Rust experimental under DR-0014. The tests cover the pinned build and the documented interfaces.
+They do not establish that Rust can replace guarded Pulse C in production.
+The live test covers one stream. The pending send test simulates the second stream.
+The shell still controls buffer lifetime and callback order. The proof assumes that the shell supplies the correct reservation.
+Before adoption, document equivalent release coverage or define a limited period of coexistence with a rollback procedure.
+
 ## Buffer Ownership
 
 Each buffer crossing from the shell into verified code has a single writer for
