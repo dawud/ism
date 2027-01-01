@@ -247,7 +247,7 @@ preserving the existing sequential ones.
 - [x] Configure the optional CI job to retain logs, generated Rust, tool versions, manifests, and runtime binaries.
 - [x] Add a [read-only check](../README.md#check-hosted-results-for-the-rust-experiment) for the hosted jobs and the Rust archive.
 - [x] Check [hosted Rust, Pulse, and Low* results for `0e8d711`](UNVERIFIED_SHELL.md#hosted-run-on-2027-01-01) against DR-0014. Keep Rust experimental.
-- [ ] Before Rust adoption, demonstrate equivalent coverage or document a limited period of coexistence with guarded Pulse C and a rollback procedure.
+- [x] Limit [Rust coexistence](UNVERIFIED_SHELL.md#rust-coexistence-and-rollback) to one test run and test the [return to guarded Pulse C](../README.md#rehearse-a-rollback-from-rust-to-guarded-pulse-c). See DR-0071.
 
 ### Existing parser and build work
 

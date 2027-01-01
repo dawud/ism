@@ -416,6 +416,32 @@ The [Rust library](migration/rust/pulse_stream.rs) checks the message size, decl
 Use `make pulse-rust-stream-library` in the exploration image to build only the library.
 The build writes `libpulse_stream.rlib` under `dist/exploration-<version>/pulse-rust-stream/`.
 
+### Rehearse a rollback from Rust to guarded Pulse C
+
+Use this optional [rollback check](migration/check_rust_rollback.py) for the [bounded Rust experiment](docs/UNVERIFIED_SHELL.md#rust-coexistence-and-rollback).
+Build the [default image](#build-and-test) and the [Rust runtime image](#optional-release-and-rust-experiments) first.
+Use x86-64 Linux with Git, Python 3.11 or later, GNU `nm`, and Podman.
+Select the commit under review as `HEAD`. The check excludes all uncommitted changes.
+
+```bash
+python3 migration/check_rust_rollback.py
+```
+
+The check runs `make -j2 pulse-rust-runtime-check` once. It then runs `make -j2 check` in the default image.
+Each container uses a separate copy of the same Git archive, a private loopback interface, and a one-hour time limit.
+The check inspects the defined symbols and test commands for all seven runtime binaries in each build.
+It discards the temporary builds. It leaves local build products and the default runtime unchanged.
+
+If Rust fails, the check still attempts the C rebuild. Either failure gives a nonzero exit.
+After an interruption, stop any remaining test container. Run the following command at the same commit.
+
+```bash
+python3 migration/check_rust_rollback.py --pulse-only
+```
+
+Check the log for `Pulse C rollback passed.`
+This check does not switch a running server or replace the hosted review.
+
 ### Check hosted results for the Rust experiment
 
 Use Python 3.11 or later and the GitHub CLI with read access to Actions in `dawud/ism`.

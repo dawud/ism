@@ -1947,4 +1947,25 @@ A local run or a workflow dry run alone cannot satisfy that requirement.
 
 On 2027-01-01, [the hosted review](UNVERIFIED_SHELL.md#hosted-run-on-2027-01-01) for `0e8d711` established that the pinned Rust, Pulse, and Low* tests passed together.
 The separate probe of F* `v2026.12.20` reported three failures. Keep guarded Pulse C as the default under DR-0064.
-The experiment still lacks evidence of equivalent release coverage or a plan for temporary coexistence under DR-0014.
+The hosted tests did not establish equivalent release coverage. DR-0071 addresses temporary coexistence for the experiment.
+
+## DR-0071 Limit Rust coexistence to one test run
+
+Accepted on 2027-01-01 for the local experiment under DR-0014. DR-0064 still selects guarded Pulse C.
+
+Use separate binaries behind the existing shell adapter. Keep the Rust trial on loopback.
+Limit the trial to one invocation of `pulse-rust-runtime-check` per review, with a one-hour limit on the Rust container.
+End the trial on completion, failure, or timeout. Never transfer live connections, buffers, or callbacks between implementations.
+
+Run the [rollback check](../README.md#rehearse-a-rollback-from-rust-to-guarded-pulse-c) from a single Git archive.
+Use a fresh directory and the default image for `make check`, even after a Rust failure.
+Check the test commands and defined symbols for all seven runtime binaries in each successful build.
+Require both builds to pass for a successful comparison. Report the C result separately.
+
+The [procedure](UNVERIFIED_SHELL.md#rust-coexistence-and-rollback) covers build selection and recovery in the prototype.
+Keep the independent hosted checks from DR-0070. This decision permits no production deployment or automatic fallback during a callback.
+
+On 2027-01-01, the local check passed on x86-64 Linux for [`ac8b654`](https://github.com/dawud/ism/commit/ac8b6545ee921dbd139221db4ebe043bfe12d92d).
+Rust processed the live 35-byte query with one FIN. Both builds passed 133 guarded ingress comparisons and all seven runtime tests.
+The clean C build passed `make -j2 check` with the [existing warnings](PULSE_MIGRATION_INVENTORY.md#warnings-and-resource-use).
+The symbol checks found no Rust ingress in the seven C binaries.

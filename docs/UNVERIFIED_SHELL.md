@@ -389,7 +389,7 @@ The default runtime still uses Pulse C.
 | Hosted Rust tests | Check the capacity pilot, C caller, shell comparisons, and live callback in the pinned job. A successful workflow alone cannot establish that the optional job passed. |
 | Generated Rust | The [source review](#rust-stream-review-under-dr-0014) covers the pinned stream module. The checker compares its digest with the value in the committed Makefile. Review any new output. |
 | Adapter scope | The Rust adapter converts representations and checks descriptors. C retains stream selection, send state, and transport control. Review any change to these responsibilities. |
-| Replacement or coexistence | The experiment covers one live stream and simulates pending sends. It has no production rollout or rollback plan for Rust. Assess coverage and define the migration period before adoption. |
+| Replacement or coexistence | [DR-0071](#rust-coexistence-and-rollback) limits coexistence to one test run with separate binaries and a clean C rebuild. Production rollout remains outside this trial. |
 | Existing builds | Check the Pulse release, pinned candidate, and Low* results for the same commit. The tests include proof, extraction, C integration, and MsQuic checks. |
 
 The checker reads the [job steps](https://docs.github.com/en/rest/actions/workflow-jobs) for the latest attempt of the selected run.
@@ -426,7 +426,34 @@ These results apply to the optional release probe. The pinned Rust and Pulse job
 They do not establish that Rust can replace guarded Pulse C in production.
 The live test covers one stream. The pending send test simulates the second stream.
 The shell still controls buffer lifetime and callback order. The proof assumes that the shell supplies the correct reservation.
-Before adoption, document equivalent release coverage or define a limited period of coexistence with a rollback procedure.
+The [rollback procedure](#rust-coexistence-and-rollback) addresses temporary coexistence for testing only.
+
+### Rust coexistence and rollback
+
+[DR-0071](DECISIONS.md#dr-0071-limit-rust-coexistence-to-one-test-run) limits each local comparison to one Rust test run for one commit.
+Use Rust only in test binaries. Limit live traffic to loopback. Keep guarded Pulse C as the release build.
+Use the [rollback check](../README.md#rehearse-a-rollback-from-rust-to-guarded-pulse-c) on a trusted commit with the pinned tools.
+
+| Boundary | Rust test | Default build after rollback |
+| --- | --- | --- |
+| Idle stream | The [shell adapter](../shell/pulse_stream_adapter.c) calls [Rust](../migration/rust/pulse_stream_ffi.rs) through ingress ABI version 2. | The same adapter calls [Pulse C](../migration/c/ism_pulse_ingress.c). |
+| Pending send | The C session checks the target and storage. The [pending adapter](../migration/rust/pulse_pending_adapter.c) passes the reserved ID to Rust. | The C session calls `DNS_Migration_PulseSend_ingress_while_pending`. |
+| Other operations | C controls the queue, table, send session, worker, validator, and MsQuic callbacks. | The same components use fresh connection state. |
+
+The linker selects one ingress implementation for each binary. Never switch providers during a connection or reuse a send receipt across processes.
+The live test uses test credentials. It must finish the exchange and release its resources before it can report success.
+If the test fails or times out, discard the entire test process and its state.
+Do not retry a fragment through the other provider.
+
+1. Record the commit and the test log. Stop the experiment on any failure, including a provider mismatch.
+2. Rebuild the default image's test targets from the same commit in a separate directory.
+3. Require the default proofs, extraction, C tests, and MsQuic checks to pass.
+4. Check for guarded Pulse C in each runtime binary. Reject Rust ingress symbols and separate data or FIN implementations.
+5. If the rebuild fails, keep the last working Pulse C release. Investigate the failure before another trial.
+
+A successful C rebuild cannot turn a failed Rust run into a pass. Discard the Rust build even after success.
+Before changing the default, repeat the [hosted review](#rust-promotion-review) for the proposed commit and review any changes to the adapters.
+The trial gives no evidence of live state transfer, concurrent safety, or production performance.
 
 ## Buffer Ownership
 
