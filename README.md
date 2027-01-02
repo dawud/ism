@@ -62,9 +62,9 @@ Omit `:z` if the host does not support SELinux labels.
 
 The default command in the final image is `make verify`.
 It verifies the Pulse inventory, including interfaces, proof clients, and shared models.
-Use `make everparse-verify` for the generated validator and the [DNS header proof](docs/PARSER_EQUIVALENCE.md#generated-header-correspondence).
+Use `make everparse-verify` for the generated validators and the [header](docs/PARSER_EQUIVALENCE.md#generated-header-correspondence) and [question](docs/PARSER_EQUIVALENCE.md#generated-question-correspondence) proofs.
 Use `make extract` for the C products and standalone tests.
-Use `make c-link-smoke` to test the generated C header validator and wrapper.
+Use `make c-link-smoke` to test the generated C validators and wrappers for headers and questions.
 Use `make check` for all these steps, the shell, and all six [MsQuic tests](docs/PLAN.md#5-verification-extraction-and-ci).
 The stream test uses test credentials on loopback.
 Outputs use the `pulse-v2026.09.13/` subdirectory of `obj/`, `dist/`, and `generated/`.

@@ -109,6 +109,11 @@ Its proof requires a bounded question window and unchanged request bytes.
 The contract describes final bytes, not a trace of memory operations.
 Its result relation does not establish DNS validity.
 
+The [separate F* proof](PARSER_EQUIVALENCE.md#generated-question-correspondence) covers every question that passes the worker eligibility test.
+The generated parser agrees with the reference parser on that slice.
+The generated validator consumes the slice on success. Its contract also permits an action error.
+These results do not specify the return value of the C callback.
+
 The candidate adapter passes `ism_pulse_worker_validate_question` as this callback.
 The neutral callback header is `migration/c/ism_pulse_worker_validator.h`.
 The arguments contain the request base, name length, offset 12, and question length.

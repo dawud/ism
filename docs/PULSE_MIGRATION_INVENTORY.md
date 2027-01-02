@@ -24,14 +24,14 @@ The inventory test fails if a new file or build root lacks a matching row.
 The Gate column names the original verification sets. `verify` denotes Low* inputs and `candidate-verify` denotes Pulse inputs.
 The default `make verify` selects the latter set.
 The suffix `+extract` identifies extraction inputs for that build. Extraction alone does not establish that the linker includes a symbol.
-The `everparse-verify` entries identify the three files in `EVERPARSE_PROOFS`.
-EverParse also compiles the six shared dependencies in `EVERPARSE_HEADER_MODEL`. The table retains their Low* and Pulse entries.
+The `everparse-verify` entries identify the eight files in `EVERPARSE_PROOFS`.
+EverParse also compiles the nine shared dependencies in `EVERPARSE_MODELS`. The table retains their Low* and Pulse entries.
 The inventory rejects an unlisted candidate dependency or a reference to a legacy API.
 
 ## Complete source inventory
 
 DR-0065, DR-0066, and DR-0069 add three proof inputs after M5. DR-0072 adds two files for the EverParse header proof.
-The current inventory has 90 files.
+DR-0073 adds five files for the uncompressed question proof. The current inventory has 95 files.
 Pulse verifies 68 files, including 36 that only Pulse verifies. The C extraction sets have the same sizes as in M5.
 The historical counts below describe the inputs at each review.
 
@@ -121,6 +121,11 @@ The historical counts below describe the inputs at each review.
 | `src/protocol/DNS.Protocol.Parser.EverParseAdapter.fst` | everparse-verify | The adapter names the generated validators. | The pinned EverParse compiler verifies this module. |
 | `src/protocol/DNS.Protocol.Parser.EverParseHeader.fsti` | everparse-verify | The header contract covers the six words, the consumed length, and the remaining bytes. | The validator contract permits an action error. |
 | `src/protocol/DNS.Protocol.Parser.EverParseHeader.fst` | everparse-verify | The proof relates the generated parser to the reference and verifies a call to the generated validator. | The C wrapper remains outside the proof. |
+| `src/protocol/DNS.Protocol.Parser.EverParseName.fst` | everparse-verify | The worker scan and the reference parser agree on the name and its length after a successful scan. | Preserve the byte and recursion limits. |
+| `src/protocol/DNS.Protocol.Parser.EverParseLabels.fsti` | everparse-verify | The interface hides the generated label representation. | Only the question proof needs access to the implementation. |
+| `src/protocol/DNS.Protocol.Parser.EverParseLabels.fst` | everparse-verify | The generated label parser preserves the length and bytes of each label. | The proof uses the generated grammar. |
+| `src/protocol/DNS.Protocol.Parser.EverParseQuestion.fsti` | everparse-verify | The contract covers questions that the worker selects. | The validator contract permits an action error. |
+| `src/protocol/DNS.Protocol.Parser.EverParseQuestion.fst` | everparse-verify | The proof covers the name, root, QTYPE, QCLASS, and exact consumption. | The C wrapper remains outside the proof. |
 | `src/protocol/DNS.Protocol.Parser.Tests.fst` | verify, candidate-verify | Parser, serializer, and subset regression lemmas. | Both builds retain all cases. |
 | `src/protocol/DNS.ProofAudit.Tests.fst` | verify | The stable tests include the shared audit cases and exercise the cache and stream adapters. | The candidate tests the same inputs through the shared models. |
 | `src/protocol/DNS.ProofAudit.Model.Tests.fst` | verify, candidate-verify | Both compilers verify the audit cases for parser offsets, names, records, and TTL aging. | Keep these tests outside both extraction sets. |

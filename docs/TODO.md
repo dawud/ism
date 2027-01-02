@@ -325,7 +325,7 @@ preserving the existing sequential ones.
   - [x] Extend the generated boundary to cover compressed SRV target-name pointers to the question name.
   - [x] Extend the generated boundary to cover compressed SRV target-name pointers to prior valid message-name offsets.
   - [x] Document the boundary/reference equivalence contract and generated-subset limits in [PARSER_EQUIVALENCE.md](PARSER_EQUIVALENCE.md).
-  - [/] Replace the handwritten parser or prove runtime equivalence before production use. The [header proof](PARSER_EQUIVALENCE.md#generated-header-correspondence) covers the generated parser. The runtime still needs a proof that the generated validators and C wrappers accept exactly the packets in the modeled subset.
+  - [/] Replace the handwritten parser or prove runtime equivalence before production use. The proofs cover the generated header parser and [eligible questions](PARSER_EQUIVALENCE.md#generated-question-correspondence). The runtime still needs a proof that the generated validators and C wrappers accept exactly the packets in the modeled subset.
 
 ## Next Technical Milestone
 
@@ -338,7 +338,8 @@ Prioritize Phase 1 parser closure before transport, cache, or worker work:
 - [x] Add proof obligations for header and question length safety. The parser is total, rejects short inputs structurally, and has admitted-free named lemmas for header, question, buffer parsing, and flag round-tripping.
 - [x] Re-run containerized `make verify` after each parser closure step.
 - [x] Prove that the [generated DNS header parser](PARSER_EQUIVALENCE.md#generated-header-correspondence) agrees with the reference parser. Test the C validator and wrapper in both builds.
-- [ ] Relate the generated uncompressed question parser to the reference parser for the QNAME length that the Pulse worker selects. Include the root byte, QTYPE, QCLASS, and the remaining bytes.
+- [x] Prove [question agreement](PARSER_EQUIVALENCE.md#generated-question-correspondence) for the QNAME length that the Pulse worker selects. Include the root byte, QTYPE, QCLASS, and the remaining bytes.
+- [ ] Prove the converse for requests with an eligible header and length. Show that the scan selects every uncompressed question that the reference parser accepts with no trailing bytes.
 
 ## Phase 1: Formalized Wire Format & Verified Parsing
 *Goal: Memory-safe parsing of DNS messages using EverParse.*

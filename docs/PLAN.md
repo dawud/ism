@@ -337,9 +337,9 @@ The Low* tests also inspect generated files and linked binaries for [retired sec
 
 | Target | Coverage |
 | --- | --- |
-| `everparse-verify` | Generate the validators. Prove [DNS header agreement](PARSER_EQUIVALENCE.md#generated-header-correspondence) and verify the call to the header validator. |
+| `everparse-verify` | Generate the validators. Prove agreement for [headers](PARSER_EQUIVALENCE.md#generated-header-correspondence) and [eligible questions](PARSER_EQUIVALENCE.md#generated-question-correspondence). Verify calls to both validators. |
 | `c-compile-smoke` | Compile the runtime, adapters, and generated EverParse validator. Inspect the selected operations. |
-| `c-link-smoke` | Link the Pulse archives. Test the C header validator and wrapper, ingress, pending sends, replay, allocation failures, and minimal responses. |
+| `c-link-smoke` | Link the Pulse archives. Test the C validators and wrappers for headers and questions. Test ingress, pending sends, replay, allocation failures, and minimal responses. |
 | `msquic-runtime-compile-smoke` | Compile listener, connection, and stream callbacks against the pinned MsQuic header. |
 | `msquic-runtime-connection-smoke` | Test connection and peer stream dispatch with a fake API. |
 | `msquic-runtime-link-smoke` | Open and close the MsQuic API table without network traffic. |

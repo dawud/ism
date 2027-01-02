@@ -73,8 +73,31 @@ Run `make everparse-verify` to verify these results with the F* compiler from Ev
 Run `make c-link-smoke` to test the generated C validator and wrapper at 66 combinations of starting offset and input length.
 The tests compare error codes, positions, and wrapper results. They also compare the input bytes before and after each call.
 
-These tests do not prove the C wrapper correct. The Pulse worker calls the uncompressed question validator.
-Header agreement alone gives no guarantee that the runtime accepts every packet in the modeled subset.
+## Generated question correspondence
+
+The [question contract](../src/protocol/DNS.Protocol.Parser.EverParseQuestion.fsti) applies when
+[`DNS.Worker.QuestionModel.eligible`](../src/concurrency/DNS.Worker.QuestionModel.fst) holds for a request and its declared length.
+The worker requires a zero ID, one question, and zero answer, authority, and additional records.
+It scans the name at offset 12. The name must occupy 1 to 255 bytes and leave exactly four bytes in the request.
+
+The proof follows the data from that scan to the generated parser.
+
+1. The [name proof](../src/protocol/DNS.Protocol.Parser.EverParseName.fst) reconstructs the labels from a successful scan.
+   Each label consumes at least two bytes. The reference parser has 128 steps for up to 127 labels and the root.
+2. The [label proof](../src/protocol/DNS.Protocol.Parser.EverParseLabels.fst) uses the generated grammar.
+   It proves that the generated parser reads each length byte and preserves each label byte in order.
+   It also proves that the simplified parser in the proof equals `DNSProtocol.parser__dns_uncompressed_question`.
+3. The [question proof](../src/protocol/DNS.Protocol.Parser.EverParseQuestion.fst) uses the length from the worker scan.
+   Both parsers accept the question. They agree on the name, the zero root byte, QTYPE after conversion, and QCLASS.
+   Both consume the entire question. Bytes beyond the declared request length stay outside the input slice.
+
+The proof calls `DNSProtocol.validate__dns_uncompressed_question` on a stream with exactly that unread slice.
+A successful call leaves no unread bytes. The only error that the contract permits for this input is `validator_error_action_failed`.
+The proof does not establish that the C wrapper returns true or that the worker selects every valid uncompressed question.
+
+In both builds, `make c-link-smoke` tests the generated validator at offset 12 and the C wrapper on the corresponding slice.
+It covers the root, up to 127 one-byte labels, the 63-byte label limit, invalid names, truncated fields, and input preservation.
+The tests also cover an extra trailing byte. The generated validator can accept a prefix, but the worker requires an exact length.
 
 ## Generated Subset
 

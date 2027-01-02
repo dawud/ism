@@ -275,7 +275,7 @@ class PromotionTests(unittest.TestCase):
         for option in ("--lax", "--codegen", "--admit_smt_queries"):
             self.assertNotIn(option, commands)
 
-    def test_everparse_checks_the_header_proof_with_its_own_compiler(self):
+    def test_everparse_checks_the_parser_proofs_with_its_own_compiler(self):
         for backend, output in (("pulse", "generated/pulse-v2026.09.13/everparse"),
                                 ("lowstar", "generated/everparse")):
             with self.subTest(backend=backend):
@@ -284,7 +284,7 @@ class PromotionTests(unittest.TestCase):
                 for option in ("--lax", "--admit_smt_queries"):
                     self.assertNotIn(option, commands)
 
-    def test_everparse_propagates_header_proof_failure(self):
+    def test_everparse_propagates_question_proof_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             for ext in (".fst", ".fsti", ".c", ".h", "Wrapper.c", "Wrapper.h"):
@@ -292,18 +292,29 @@ class PromotionTests(unittest.TestCase):
             compiler = root / "bin/fstar.exe"
             compiler.parent.mkdir()
             compiler.write_text('#!/bin/sh\nfor src do :; done\necho "$src"\n'
-                                'test "$src" != src/protocol/DNS.Protocol.Parser.EverParseHeader.fst\n')
+                                'test "$src" != src/protocol/DNS.Protocol.Parser.EverParseQuestion.fst\n')
             compiler.chmod(0o755)
             result = subprocess.run(["make", "-o", "everparse-generate", "everparse-verify",
                                      f"EVERPARSE_HOME={root}", f"EVERPARSE_OUT_DIR={root}"],
                                     cwd=ROOT, env=make_environment(), text=True,
                                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
             self.assertNotEqual(result.returncode, 0, result.stdout)
-            sources = [line for line in result.stdout.splitlines() if line.startswith("src/protocol/")]
-            self.assertEqual(sources[-4:], ["src/protocol/DNS.Protocol.ParserModel.fst",
-                                            "src/protocol/DNS.Protocol.Parser.EverParseAdapter.fst",
-                                            "src/protocol/DNS.Protocol.Parser.EverParseHeader.fsti",
-                                            "src/protocol/DNS.Protocol.Parser.EverParseHeader.fst"])
+            sources = [line for line in result.stdout.splitlines() if line.startswith("src/")]
+            expected = [
+                "src/protocol/DNS.Protocol.ParserModel.fst",
+                "src/transport/DNS.QUIC.StreamModel.fst",
+                "src/concurrency/DNS.Worker.MinimalModel.fst",
+                "src/concurrency/DNS.Worker.QuestionModel.fst",
+                "src/protocol/DNS.Protocol.Parser.EverParseAdapter.fst",
+                "src/protocol/DNS.Protocol.Parser.EverParseHeader.fsti",
+                "src/protocol/DNS.Protocol.Parser.EverParseHeader.fst",
+                "src/protocol/DNS.Protocol.Parser.EverParseName.fst",
+                "src/protocol/DNS.Protocol.Parser.EverParseLabels.fsti",
+                "src/protocol/DNS.Protocol.Parser.EverParseLabels.fst",
+                "src/protocol/DNS.Protocol.Parser.EverParseQuestion.fsti",
+                "src/protocol/DNS.Protocol.Parser.EverParseQuestion.fst",
+            ]
+            self.assertEqual(sources[-len(expected):], expected)
 
     def test_default_build_requires_guarded_ingress_and_all_smokes(self):
         commands = self.make("check", "PULSE_GUARDED_INGRESS_ENABLED=0", "PULSE_INGRESS_ENABLED=0")

@@ -1982,3 +1982,15 @@ Keep the proof out of the C extraction sets.
 Distinguish parser agreement from the contract of the generated validator.
 Preserve the exception for action errors in that contract.
 Test the C validator and wrapper in both builds. Keep the runtime wrapper in the trusted boundary until a proof covers its return value.
+
+## DR-0073 Use the worker scan to prove uncompressed question agreement
+
+Accepted on 2027-01-02 for Phase 1.
+
+Use the [worker eligibility rule](PARSER_EQUIVALENCE.md#generated-question-correspondence) to select the question slice and QNAME length.
+Keep the shared worker model and the reference parser in the EverParse verification step.
+Prove agreement with the generated parser for those inputs. Keep the generated label representation private to the proofs.
+
+Keep the error exception from DR-0072. The generated validator can accept a prefix of a larger input.
+The worker requires the question to end at the declared request length.
+Keep the C wrapper and the worker adapter in the trusted boundary. This proof changes no runtime behavior.
