@@ -52,6 +52,30 @@ The shared fixture tests
 also assert boundary/reference equality across the implemented valid and
 malformed packet examples.
 
+## Generated header correspondence
+
+The [header proof](../src/protocol/DNS.Protocol.Parser.EverParseHeader.fst) uses `DNSProtocol.parser__dns_header` from the generated F* module.
+It compares this parser with `DNS.Protocol.ParserModel.parse_header_bytes` on the same bytes.
+The [contract](../src/protocol/DNS.Protocol.Parser.EverParseHeader.fsti) covers every finite byte sequence.
+
+- Both parsers reject an input if and only if it has fewer than 12 bytes.
+- Otherwise, the generated parser consumes 12 bytes and returns six 16-bit words in network byte order.
+  The proof relates each word to its two input bytes.
+- After `raw_header_to_header` interprets the flags and other fields, the result equals the reference header.
+  The reference parser returns all bytes after the header in their original order.
+
+The proof also calls `DNSProtocol.validate__dns_header` in a function that the build excludes from extraction.
+On success, the reference parser accepts the initial unread bytes. The validator leaves exactly the suffix after the first 12 bytes.
+For each error except `validator_error_action_failed`, the proof establishes that the input was short and the reference parser rejected it.
+The EverParse contract permits that exception even though the header grammar has no actions.
+
+Run `make everparse-verify` to verify these results with the F* compiler from EverParse.
+Run `make c-link-smoke` to test the generated C validator and wrapper at 66 combinations of starting offset and input length.
+The tests compare error codes, positions, and wrapper results. They also compare the input bytes before and after each call.
+
+These tests do not prove the C wrapper correct. The Pulse worker calls the uncompressed question validator.
+Header agreement alone gives no guarantee that the runtime accepts every packet in the modeled subset.
+
 ## Generated Subset
 
 The generated validator gate is classified by `classify_generated_subset`.

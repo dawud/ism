@@ -419,7 +419,7 @@ candidate-toolchain-check:
 
 migration-inventory-check:
 	@mkdir -p $(CANDIDATE_DIST_DIR)
-	python3 migration/check_inventory.py --verified $(ALL_FST_FILES) \
+	python3 migration/check_inventory.py --everparse $(EVERPARSE_PROOFS) --verified $(ALL_FST_FILES) \
 	  --extracted $(EXTRACT_FST_FILES) \
 	  --candidate $(PULSE_PILOT_FST_FILES) $(CANDIDATE_STREAM_FILES) $(CANDIDATE_INGRESS_FILES) $(CANDIDATE_MULTIPLEXER_FILES) $(CANDIDATE_RESPONSE_FILES) $(CANDIDATE_SEND_FILES) $(CANDIDATE_WORKER_FILES) $(CANDIDATE_SCHEDULER_FILES) $(CANDIDATE_PARSER_FILES) $(CANDIDATE_FULL_WORKER_FILES) $(CANDIDATE_CACHE_FILES) $(CANDIDATE_AUDIT_FILES) \
 	  --candidate-extracted $(PULSE_VALUE_PILOT_FST_FILE) \

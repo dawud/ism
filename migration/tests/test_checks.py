@@ -87,6 +87,15 @@ class InventoryTests(unittest.TestCase):
     def run_check(self):
         return inventory(self.root, ["src/A.fst", "src/B.fst"], ["src/A.fst"])["modules"]
 
+    def test_everparse_requires_an_explicit_verification_root(self):
+        proof = "src/Header.fst"
+        (self.root / proof).write_text("module Header\nlet value = 0\n")
+        self.document.write_text(self.rows + f"| `{proof}` | everparse-verify | header | proof |\n")
+        with self.assertRaisesRegex(ValueError, "Header.fst: expected uncovered"):
+            self.run_check()
+        report = inventory(self.root, ["src/A.fst", "src/B.fst"], ["src/A.fst"], everparse=[proof])
+        self.assertEqual(report["modules"][proof]["gate"], "everparse-verify")
+
     def test_transitive_dependencies_and_callers(self):
         report = self.run_check()
         self.assertEqual(report["src/A.fst"]["local_callers"], ["src/B.fst"])
@@ -265,6 +274,36 @@ class PromotionTests(unittest.TestCase):
         self.assertIn("check_toolchain.py", commands)
         for option in ("--lax", "--codegen", "--admit_smt_queries"):
             self.assertNotIn(option, commands)
+
+    def test_everparse_checks_the_header_proof_with_its_own_compiler(self):
+        for backend, output in (("pulse", "generated/pulse-v2026.09.13/everparse"),
+                                ("lowstar", "generated/everparse")):
+            with self.subTest(backend=backend):
+                commands = self.make("everparse-verify", f"ISM_BACKEND={backend}", "EVERPARSE_HOME=/opt/everparse")
+                self.assertIn(f"/opt/everparse/bin/fstar.exe --odir {output} --cache_dir {output} ", commands)
+                for option in ("--lax", "--admit_smt_queries"):
+                    self.assertNotIn(option, commands)
+
+    def test_everparse_propagates_header_proof_failure(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for ext in (".fst", ".fsti", ".c", ".h", "Wrapper.c", "Wrapper.h"):
+                (root / ("DNSProtocol" + ext)).write_text("fixture")
+            compiler = root / "bin/fstar.exe"
+            compiler.parent.mkdir()
+            compiler.write_text('#!/bin/sh\nfor src do :; done\necho "$src"\n'
+                                'test "$src" != src/protocol/DNS.Protocol.Parser.EverParseHeader.fst\n')
+            compiler.chmod(0o755)
+            result = subprocess.run(["make", "-o", "everparse-generate", "everparse-verify",
+                                     f"EVERPARSE_HOME={root}", f"EVERPARSE_OUT_DIR={root}"],
+                                    cwd=ROOT, env=make_environment(), text=True,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            sources = [line for line in result.stdout.splitlines() if line.startswith("src/protocol/")]
+            self.assertEqual(sources[-4:], ["src/protocol/DNS.Protocol.ParserModel.fst",
+                                            "src/protocol/DNS.Protocol.Parser.EverParseAdapter.fst",
+                                            "src/protocol/DNS.Protocol.Parser.EverParseHeader.fsti",
+                                            "src/protocol/DNS.Protocol.Parser.EverParseHeader.fst"])
 
     def test_default_build_requires_guarded_ingress_and_all_smokes(self):
         commands = self.make("check", "PULSE_GUARDED_INGRESS_ENABLED=0", "PULSE_INGRESS_ENABLED=0")

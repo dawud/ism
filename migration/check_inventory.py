@@ -34,7 +34,7 @@ def strip_block_comments(source):
     return "".join(result)
 
 
-def inventory(root, verified, extracted, candidate=(), candidate_extracted=()):
+def inventory(root, verified, extracted, candidate=(), candidate_extracted=(), everparse=()):
     paths = sorted(path.relative_to(root).as_posix()
                    for directory in ("src", "spec", "migration")
                    for path in (root / directory).rglob("*.fst*")
@@ -53,7 +53,7 @@ def inventory(root, verified, extracted, candidate=(), candidate_extracted=()):
     verified, extracted, candidate = set(verified), set(extracted), set(candidate)
     candidate_extracted = set(candidate_extracted)
     if (not extracted <= verified or not candidate_extracted <= candidate or
-            not (verified | candidate) <= set(paths)):
+            not (verified | candidate | set(everparse)) <= set(paths)):
         raise ValueError("Make verification/extraction roots are inconsistent with inventory")
     sources = {path: without_comments((root / path).read_text()) for path in paths}
     names = {path: re.search(r"^module\s+([\w.]+)", source).group(1)
@@ -75,7 +75,6 @@ def inventory(root, verified, extracted, candidate=(), candidate_extracted=()):
     direct = {path: sorted(set(re.findall(
         r"\b(?:LowStar(?:\.[A-Z]\w*)+|FStar\.(?:Monotonic\.)?HyperStack(?:\.[A-Z]\w*)*|Steel(?:\.[A-Z]\w*)+)",
         source))) for path, source in sources.items()}
-    adapter = "src/protocol/DNS.Protocol.Parser.EverParseAdapter.fst"
     result = {}
     for path in paths:
         gates = []
@@ -83,7 +82,7 @@ def inventory(root, verified, extracted, candidate=(), candidate_extracted=()):
             gates.append("verify+extract" if path in extracted else "verify")
         if path in candidate:
             gates.append("candidate-verify+extract" if path in candidate_extracted else "candidate-verify")
-        if path == adapter:
+        if path in everparse:
             gates.append("everparse-verify")
         expected = ", ".join(gates) or "uncovered"
         if not gates or rows[path]["gate"] != expected:
@@ -113,6 +112,7 @@ def inventory(root, verified, extracted, candidate=(), candidate_extracted=()):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path("."))
+    parser.add_argument("--everparse", nargs="+", default=[])
     parser.add_argument("--verified", nargs="+", required=True)
     parser.add_argument("--extracted", nargs="+", required=True)
     parser.add_argument("--candidate", nargs="+", default=[])
@@ -120,7 +120,7 @@ def main():
     args = parser.parse_args()
     try:
         print(json.dumps(inventory(args.root, args.verified, args.extracted, args.candidate,
-                                   args.candidate_extracted), indent=2))
+                                   args.candidate_extracted, args.everparse), indent=2))
     except (OSError, ValueError) as error:
         print("Migration inventory check failed: " + str(error), file=sys.stderr)
         return 1

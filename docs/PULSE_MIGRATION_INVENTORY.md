@@ -11,7 +11,7 @@ and the [trusted inventory](THREAT_MODEL.md).
 
 `make migration-inventory-check` checks that **every** F* source/interface under
 `src/`, `spec/`, and `migration/` appears exactly once below, and that its gate
-agrees with the Makefile's stable and candidate verification/extraction roots.
+agrees with the Makefile lists for Low*, Pulse, and the separate EverParse proofs.
 It also records candidate verification and extraction for shared stable modules.
 The default build writes the report to `dist/pulse-v2026.09.13/inventory.json`. The standalone image uses `dist/candidate-v2026.09.13/inventory.json`.
 Both reports list callers and direct and transitive dependencies on LowStar, HyperStack, and Steel.
@@ -24,11 +24,14 @@ The inventory test fails if a new file or build root lacks a matching row.
 The Gate column names the original verification sets. `verify` denotes Low* inputs and `candidate-verify` denotes Pulse inputs.
 The default `make verify` selects the latter set.
 The suffix `+extract` identifies extraction inputs for that build. Extraction alone does not establish that the linker includes a symbol.
-The separate EverParse build uses `everparse-verify`. The inventory rejects an unlisted candidate dependency or a reference to a legacy API.
+The `everparse-verify` entries identify the three files in `EVERPARSE_PROOFS`.
+EverParse also compiles the six shared dependencies in `EVERPARSE_HEADER_MODEL`. The table retains their Low* and Pulse entries.
+The inventory rejects an unlisted candidate dependency or a reference to a legacy API.
 
 ## Complete source inventory
 
-DR-0065, DR-0066, and DR-0069 add three proof inputs after M5. The current inventory has 88 files.
+DR-0065, DR-0066, and DR-0069 add three proof inputs after M5. DR-0072 adds two files for the EverParse header proof.
+The current inventory has 90 files.
 Pulse verifies 68 files, including 36 that only Pulse verifies. The C extraction sets have the same sizes as in M5.
 The historical counts below describe the inputs at each review.
 
@@ -115,7 +118,9 @@ The historical counts below describe the inputs at each review.
 | `src/protocol/DNS.Protocol.Serializer.fst` | verify+extract, candidate-verify | The reference parser reads the exact packet after successful serialization. The serializer rejects opaque compressed names. | The full worker proof uses the serializer. The candidate C build excludes it. |
 | `src/protocol/DNS.Protocol.Parser.EverParseGenerated.fst` | verify+extract, candidate-verify | This handwritten model describes the subset. | Keep the generated validators in the separate EverParse build. |
 | `src/protocol/DNS.Protocol.Parser.EverParseBoundary.fst` | verify+extract, candidate-verify | The pure boundary agrees with the reference parser on the modeled subset. | Keep the reference lemmas separate from the C validator. |
-| `src/protocol/DNS.Protocol.Parser.EverParseAdapter.fst` | everparse-verify | Links to separately generated DNSProtocol validators; availability constants are not semantic correspondence | Keep separately pinned generator; do not mix its checked files with candidate |
+| `src/protocol/DNS.Protocol.Parser.EverParseAdapter.fst` | everparse-verify | The adapter names the generated validators. | The pinned EverParse compiler verifies this module. |
+| `src/protocol/DNS.Protocol.Parser.EverParseHeader.fsti` | everparse-verify | The header contract covers the six words, the consumed length, and the remaining bytes. | The validator contract permits an action error. |
+| `src/protocol/DNS.Protocol.Parser.EverParseHeader.fst` | everparse-verify | The proof relates the generated parser to the reference and verifies a call to the generated validator. | The C wrapper remains outside the proof. |
 | `src/protocol/DNS.Protocol.Parser.Tests.fst` | verify, candidate-verify | Parser, serializer, and subset regression lemmas. | Both builds retain all cases. |
 | `src/protocol/DNS.ProofAudit.Tests.fst` | verify | The stable tests include the shared audit cases and exercise the cache and stream adapters. | The candidate tests the same inputs through the shared models. |
 | `src/protocol/DNS.ProofAudit.Model.Tests.fst` | verify, candidate-verify | Both compilers verify the audit cases for parser offsets, names, records, and TTL aging. | Keep these tests outside both extraction sets. |

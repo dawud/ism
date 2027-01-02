@@ -1969,3 +1969,16 @@ On 2027-01-01, the local check passed on x86-64 Linux for [`ac8b654`](https://gi
 Rust processed the live 35-byte query with one FIN. Both builds passed 133 guarded ingress comparisons and all seven runtime tests.
 The clean C build passed `make -j2 check` with the [existing warnings](PULSE_MIGRATION_INVENTORY.md#warnings-and-resource-use).
 The symbol checks found no Rust ingress in the seven C binaries.
+
+## DR-0072 Prove agreement with the generated DNS header parser
+
+Accepted on 2027-01-02 for Phase 1.
+
+Use the F* compiler from EverParse to verify the shared reference model and the [header proof](PARSER_EQUIVALENCE.md#generated-header-correspondence).
+Keep the compiler cache in the EverParse output directory for each build.
+Use the generated parser definition directly so a change to the grammar can invalidate the proof.
+Keep the proof out of the C extraction sets.
+
+Distinguish parser agreement from the contract of the generated validator.
+Preserve the exception for action errors in that contract.
+Test the C validator and wrapper in both builds. Keep the runtime wrapper in the trusted boundary until a proof covers its return value.

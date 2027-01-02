@@ -197,6 +197,12 @@ EXTRACT_FST_FILES = $(filter-out src/protocol/%.Tests.fst, $(PROTOCOL_FST_FILES)
                     $(wildcard spec/*.fsti)
 
 EVERPARSE_3D_FILES = $(wildcard $(EVERPARSE_SRC_DIR)/*.3d)
+EVERPARSE_HEADER_MODEL = src/protocol/DNS.Name.fst src/protocol/DNS.Protocol.fst \
+                         src/protocol/DNS.Constants.fst src/protocol/DNS.Protocol.Payload.fst \
+                         src/protocol/DNS.Protocol.OPT.fst src/protocol/DNS.Protocol.ParserModel.fst
+EVERPARSE_PROOFS = src/protocol/DNS.Protocol.Parser.EverParseAdapter.fst \
+                   src/protocol/DNS.Protocol.Parser.EverParseHeader.fsti \
+                   src/protocol/DNS.Protocol.Parser.EverParseHeader.fst
 
 .PHONY: all verify verify-pulse-pilot assess-pulse-pilot-rust pulse-rust-smoke extract c-compile-smoke c-link-smoke msquic-runtime-compile-smoke msquic-runtime-link-smoke msquic-runtime-lifecycle-smoke msquic-runtime-listener-smoke msquic-runtime-connection-smoke msquic-runtime-stream-smoke everparse-generate everparse-verify clean
 
@@ -487,7 +493,10 @@ everparse-verify: everparse-generate
 	@test -s $(EVERPARSE_OUT_DIR)/DNSProtocol.h
 	@test -s $(EVERPARSE_OUT_DIR)/DNSProtocolWrapper.c
 	@test -s $(EVERPARSE_OUT_DIR)/DNSProtocolWrapper.h
-	$(EVERPARSE_HOME)/bin/fstar.exe $(EVERPARSE_FSTAR_OPTS) src/protocol/DNS.Protocol.Parser.EverParseAdapter.fst
+	@for src in $(EVERPARSE_HEADER_MODEL) $(EVERPARSE_PROOFS); do \
+	  $(EVERPARSE_HOME)/bin/fstar.exe $(EVERPARSE_FSTAR_OPTS) --include src/protocol \
+	    --cache_checked_modules $$src || exit $$?; \
+	done
 	@echo "EverParse DNSProtocol subset generated and verified."
 
 # 4. Cleanup
